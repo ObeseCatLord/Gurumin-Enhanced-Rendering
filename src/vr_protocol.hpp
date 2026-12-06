@@ -8,7 +8,7 @@
 
 namespace gurumin::vr {
 constexpr uint32_t Magic = 0x52565247; // "GRVR"
-constexpr uint32_t Abi = 2;
+constexpr uint32_t Abi = 5;
 constexpr uint32_t MaxDimension = 8192;
 // Per slot: left eye, right eye, then the HUD / flat screen image.
 constexpr unsigned ImageCount = 3;
@@ -28,6 +28,9 @@ enum Content : uint32_t {
   World = 1,  // Both eye images hold the stereo world.
   Hud = 2,    // HUD image is premultiplied overlay for the world.
   Screen = 4, // HUD image is an opaque flat screen (title, menus, book).
+  // With Hud: GameState's hidden rectangles are blanked on the HUD panel and
+  // the palm rectangle is shown on a hand (gameplay in first person).
+  HudSplit = 8,
 };
 enum class SlotState : uint32_t { Empty, Requested, Rendering, Ready };
 
@@ -54,6 +57,10 @@ struct Input {
   float trigger[2]{};    // 0..1
   float squeeze[2]{};    // 0..1
   uint32_t buttons[2]{}; // Button bits per hand
+  // HUD split: the palm panel (centre, +Z towards the viewer, +Y up) while
+  // the palm faces the eyes; the game draws the palm part of the HUD there.
+  uint32_t palmShown = 0;
+  Pose palm;
 };
 struct Request {
   uint64_t sequence = 0;
@@ -93,6 +100,14 @@ struct GameState {
   float hudDistance = 1.4f, hudWidthMeters = 1.1f;
   float screenDistance = 2.2f, screenWidthMeters = 2.4f;
   float hudDropDegrees = 0, reserved = 0; // HUD below the gaze
+  // HUD split (content HudSplit): parts of the HUD image (u0, v0, u1, v1 in
+  // 0..1, v down) blanked on the head panel. The game draws the palm part
+  // into the eyes at the palm of palmHand (0 none, 1 left, 2 right), whose
+  // panel the host reports (Input::palm) palmLiftMeters above the grip.
+  uint32_t palmHand = 0, hiddenRectCount = 0;
+  float hiddenRect[2][4]{};
+  float palmLiftMeters = .05f;
+  uint32_t pad1 = 0;
 };
 struct Shared {
   uint32_t magic = Magic, abi = Abi, bytes = sizeof(Shared), gamePid = 0;
@@ -105,14 +120,15 @@ struct Shared {
   GameState game;
 };
 static_assert(sizeof(Vec3) == 12 && sizeof(Quat) == 16 && sizeof(Pose) == 28);
-static_assert(sizeof(Input) == 104 && offsetof(Input, head) == 32);
-static_assert(sizeof(Request) == 224 && offsetof(Request, input) == 120);
-static_assert(sizeof(Slot) == 248 && offsetof(Slot, request) == 24);
+static_assert(sizeof(Input) == 136 && offsetof(Input, head) == 32 &&
+              offsetof(Input, palm) == 108);
+static_assert(sizeof(Request) == 256 && offsetof(Request, input) == 120);
+static_assert(sizeof(Slot) == 280 && offsetof(Slot, request) == 24);
 static_assert(sizeof(SharedImages) == 48 && sizeof(PixelSections) == 24);
-static_assert(sizeof(GameState) == 56);
-static_assert(offsetof(Shared, latest) == 32 && offsetof(Shared, slot) == 136 &&
-              offsetof(Shared, images) == 640 &&
-              offsetof(Shared, game) == 712 && sizeof(Shared) == 768);
+static_assert(sizeof(GameState) == 104);
+static_assert(offsetof(Shared, latest) == 32 && offsetof(Shared, slot) == 168 &&
+              offsetof(Shared, images) == 736 &&
+              offsetof(Shared, game) == 808 && sizeof(Shared) == 912);
 static_assert(std::is_trivially_copyable_v<Shared> &&
               std::is_standard_layout_v<Shared>);
 

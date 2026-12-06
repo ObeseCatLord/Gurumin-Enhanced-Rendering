@@ -259,6 +259,10 @@ static unsigned __fastcall shaderDrawHook(void *obj, void *, const float *model,
                                           const float *view, unsigned mode,
                                           unsigned a, const void *b,
                                           const void *c) {
+  // VR first person: Parin's own model stays out of the eye views. The
+  // native caller ignores the result.
+  if (vrPass && vrHidePlayerDraw(view))
+    return 0;
   // Single-pass stereo: one traversal, each eye-dependent scene draw issued
   // per view region. The native entry rebuilds every constant from (world, VP).
   if (vrPass && vrCurrentRegion() < 0 && visibleSceneView(view))
@@ -725,6 +729,10 @@ static bool smoothedMainVP(float *out) {
 using ReflectionMatrixFn = void *(__cdecl *)(float *, const float *);
 static ReflectionMatrixFn reflectionMatrix;
 static void *__cdecl reflectionMatrixHook(float *out, const float *vp) {
+  // VR: the reflection pass runs per eye (vr.hpp); mirror that eye's view.
+  if (vrSession && vrPass && vrCurrentRegion() >= 0 &&
+      vp == reinterpret_cast<const float *>(gameBase + 0x9a7900))
+    return reflectionMatrix(out, vrRegionMatrix(vrCurrentRegion(), vp));
   float smooth[16];
   if (interpolateMotion && !vrSession &&
       vp == reinterpret_cast<const float *>(gameBase + 0x9a7900) && smoothedMainVP(smooth)) {
@@ -933,6 +941,9 @@ static unsigned __fastcall spriteHook(void *texture, void *, int x0, int y0,
                                       float u1, float v1, float z, float alpha,
                                       float angle, float other, int mode) {
   uintptr_t caller = uintptr_t(__builtin_return_address(0)) - gameBase;
+  if (vrSession && vrAnchoredSprite(texture, x0, y0, x1, y1, u0, v0, u1, v1, z, alpha, angle,
+                                    other, mode, caller))
+    return 0;
   if(caller==0x22d463 || caller==0x22d53d) {
     uintptr_t offset=uintptr_t(texture)-(gameBase+0x198f6a0);
     if(offset<1600*0x38u && offset%0x38u==0) {
@@ -1114,7 +1125,10 @@ static unsigned __cdecl bubbleHook(void *m, int a, int b) {
   bubbleScope=a==0 && interpolateMotion; bubbleProjected=false;
   bubbleSavedX=savedX; bubbleSavedY=savedY;
   ++worldDepth;
+  bool vrPopup = vrSession && vrPopupBegin(m);
   auto r = bubble(m, a, b);
+  if (vrPopup)
+    vrPopupEnd();
   --worldDepth;
   spriteXDelta=savedX; spriteYDelta=savedY;
   bubbleScope=savedScope; bubbleProjected=savedProjected;
@@ -1125,6 +1139,10 @@ using VectorFn = float *(__cdecl *)(float *, const float *, const float *);
 static VectorFn projectVector;
 static float *__cdecl vectorHook(float *out, const float *in,
                                  const float *matrix) {
+  uintptr_t caller=uintptr_t(__builtin_return_address(0))-gameBase;
+  // VR: markers over the current target are drawn in the eyes at the target.
+  if (vrSession && vrMarkerProjection(out, in, matrix, caller))
+    return out;
   bool vrHud = false;
   if (vrPass && vrCurrentRegion() >= 0 && matrix && vrSceneMatrix(matrix))
     matrix = vrRegionMatrix(vrCurrentRegion(), matrix);
@@ -1136,7 +1154,6 @@ static float *__cdecl vectorHook(float *out, const float *in,
       !memcmp(matrix, cameraNative, 64)) matrix = cameraRendered;
   auto r = projectVector(out, in, matrix);
   if (worldDepth && !vrHud) out[0] *= float(outputWidth) / uiWidth();
-  uintptr_t caller=uintptr_t(__builtin_return_address(0))-gameBase;
   if(bubbleScope && caller==0x1cd5b4 && std::isfinite(out[0]) && std::isfinite(out[1])) {
     bubbleX=(out[0]+1.f)*320.f;
     bubbleY=(1.f-out[1])*240.f;
@@ -1727,8 +1744,9 @@ static HRESULT WINAPI drawHook(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, UINT n,
       }
       float x = (xmin + xmax) * 320.f / uiWidth(),
             y = (ymin + ymax) * 240.f / outputHeight;
-      // VR keeps the whole HUD on its centred 4:3 panel canvas.
-      if (hudDepth && !worldDepth && !cursorDepth && !vrHudRedirected) {
+      // VR keeps the whole HUD (and full-screen menus such as the map) on
+      // its centred 4:3 canvas: the headset shows only that part.
+      if (hudDepth && !worldDepth && !cursorDepth && !(vrSession && vrHostConnected())) {
         if (x >= 480.f || (y < 23.f && x >= 390.f))
           offset = gap;
         else if ((y < 55.f && x < 165.f) ||
@@ -1910,7 +1928,16 @@ static HRESULT WINAPI depthHook(IDirect3DDevice9 *d, UINT w, UINT h,
                                 HANDLE *shared) {
   auto extent=shadowDepthSize(w,h,uintptr_t(__builtin_return_address(0))-gameBase);
   w=extent.width; h=extent.height;
-  HRESULT hr = createDepth(d, w, h, f, m, q, discard, o, shared);
+  HRESULT hr = E_FAIL;
+  // VR draws the eyes with a closer near plane; 16-bit depth (the game's
+  // D16) would then z-fight in the distance. Same no-stencil layout.
+  if (vrSession && vrDepth24() && f == D3DFMT_D16) {
+    hr = createDepth(d, w, h, D3DFMT_D24X8, m, q, discard, o, shared);
+    if (SUCCEEDED(hr))
+      f = D3DFMT_D24X8;
+  }
+  if (FAILED(hr))
+    hr = createDepth(d, w, h, f, m, q, discard, o, shared);
   log("Depth %ux%u format=%u msaa=%u hr=%08lx", w, h, f, m, (unsigned long)hr);
   return hr;
 }

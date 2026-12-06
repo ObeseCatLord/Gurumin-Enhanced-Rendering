@@ -60,9 +60,25 @@ struct ModernSettings {
   int antiAliasing = 0; // Native, FXAA Low, FXAA High.
   bool uiFiltering = true, worldFiltering = true;
   bool vrEnabled = false;
-  int vrScale = 0; // 0 life size, 1 diorama.
+  int vrScale = 0; // 0 life size, 1 diorama, 2 first person (Parin's eyes).
+  // First person: the right stick turns in 30 degree steps (or smoothly).
+  bool vrSnapTurn = true;
+  // First person: the map and money ride on a palm: 0 off, 1 left, 2 right.
+  int vrPalmHud = 1;
+  // First person smooth turning, degrees per second.
+  int vrTurnSpeed = 120;
 };
-inline bool validVrScale(int scale) { return scale == 0 || scale == 1; }
+constexpr int VrScaleLife = 0, VrScaleDiorama = 1, VrScaleFirstPerson = 2;
+inline bool validVrScale(int scale) { return scale >= VrScaleLife && scale <= VrScaleFirstPerson; }
+constexpr int VrPalmOff = 0, VrPalmLeft = 1, VrPalmRight = 2;
+inline bool validVrPalmHud(int hand) { return hand >= VrPalmOff && hand <= VrPalmRight; }
+constexpr int VrTurnSpeeds[] = {45, 90, 120, 180, 270};
+inline bool validVrTurnSpeed(int speed) {
+  for (int choice : VrTurnSpeeds)
+    if (speed == choice)
+      return true;
+  return false;
+}
 // Whether a whole command-line token (quote-aware, case-insensitive) is one
 // of `words` (a null-terminated list of lowercase spellings).
 inline bool commandLineHasFlag(const char *line, const char *const *words) {
