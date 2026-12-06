@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-06
 
 - **VR first person.** A third VR scale, *First person*, in the launcher's
   *Display / Camera / VR* group (`VRScale=2`): the headset is Parin's head.

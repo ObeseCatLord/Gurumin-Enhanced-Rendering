@@ -1375,6 +1375,8 @@ static void vrDrawPalm(IDirect3DDevice9 *d) {
       for (int i = 0; i < 4 && inView; ++i) {
         float x, y, rhw;
         inView = gurumin::vr::eyeImagePoint(request.eye[h], request.fov[h], corners[i], x, y, rhw);
+        if (!inView)
+          break;
         quad[i] = {float(v.X) + x * v.Width - .5f, float(v.Y) + y * v.Height - .5f, .5f, rhw,
                    uv[i][0], uv[i][1]};
       }
