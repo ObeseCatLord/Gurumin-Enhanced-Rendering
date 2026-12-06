@@ -1,5 +1,67 @@
 # Changelog
 
+## Unreleased
+
+- **VR first person.** A third VR scale, *First person*, in the launcher's
+  *Display / Camera / VR* group (`VRScale=2`): the headset is Parin's head.
+  - All of Parin but her drill, including worn hats and goggles, is hidden
+    from the eye views while her shadow stays (`VRFirstPersonHideParin`
+    0/1/2).
+  - The left stick walks where you look and Parin faces where you look, so
+    sideways input strafes (`VRFirstPersonStrafe`). Pulling the stick back
+    lets her turn to walk away, and holding GUARD while moving dodges in the
+    stick's direction (`VRFirstPersonDodge`).
+  - The right stick only turns you: in 30 degree steps or smoothly at 45 to
+    270 degrees per second. Holding it straight up or down adjusts the eye
+    height (`VRFirstPersonHeight`, saved).
+  - Scripted scenes (an event script running or no gameplay HUD) use the
+    life-size third-person view unless `VRFirstPersonCutscenes=1`.
+  - The map and money counters move from the HUD panel to the left palm,
+    shown when it faces your eyes (`VRPalmHud`, `VRPalmWidth`). The Menu
+    button is left out during play; menus and dialogue keep the whole HUD
+    panel. The OpenXR host reads the controllers' grip poses and sends the
+    palm's pose with each frame request (protocol ABI 5); the game draws the
+    palm part into the eyes, as SteamVR through Proton's wineopenxr rejects
+    any frame with a second quad layer.
+  - Parin's own dialogue lines, and lines with no speaker in the world, show
+    on the HUD panel in front of you.
+  - The launcher's *More graphics and VR settings* (formerly *More graphics
+    settings*) chooses snap or smooth turning, the smooth turning speed and
+    the wrist HUD's hand, or turns the wrist HUD off (`VRFirstPersonSnapTurn`,
+    `VRSmoothTurnSpeed`, `VRPalmHud`).
+- VR: LB (the left grip, and the left bumper on the Steam Frame) is a second
+  attack button. It presses whichever pad button the launcher binds to
+  ATTACK (A by default) instead of LB, which only turns the flat camera
+  (`VRLeftBumperAttack=0` keeps LB).
+- VR: the icon bubbles over enemies and the current target, and the speech
+  popups over characters (such as an enemy's heart bubble), are drawn in
+  each eye at the character, at the HUD's angular size, instead of on the
+  floating panel placed for the left eye (`VRWorldMarkers`).
+- VR under Proton (Steam Frame, Linux): the new game name screen takes the
+  controllers. The game uses the pad there, and opens Steam's on-screen
+  keyboard to type the name, only when it finds Steam's gamepad UI window,
+  which it cannot see under Proton. In VR there it now always takes that
+  path; if the keyboard does not show in the headset, releasing B closes it
+  and keeps the default name. The in-game password prompt uses the same
+  path. Windows keeps the game's own check.
+- VR: water reflections are drawn per eye with that eye's mirrored view
+  (each eye showed the flat camera's reflection at a different place).
+- VR: full-screen menus such as the map keep their right-hand information on
+  the headset's 4:3 screen instead of being pushed to the edge of the
+  widescreen pass (outside what the headset shows).
+- VR: the map's chunked meshes and the shaded scenery meshes are no longer
+  limited to the game's 32-degree view cone (drawn for the flat screen), which
+  turned scenery at the sides of the headset view into sky. Chunked map
+  meshes (grass) are drawn once per eye with that eye's matrix instead of
+  once across both eye regions.
+- VR: fix pieces of scenery vanishing while in view. The game's cull ignores
+  the size of an object whose centre is behind the camera, which in VR (close
+  to the scenery, wide view) dropped walls and props centred beside or behind
+  the head; such objects are now also tested as spheres against each eye.
+- VR: the eyes clip at 5 game units instead of the game's 20 (`VRNearPlane`),
+  so walls right in front of you are no longer cut open, with a 24-bit depth
+  buffer (`VRDepth24`). Culling keeps the native near plane.
+
 ## 1.3.0 — 2026-11-23
 
 - **Steam Frame support.** Gurumin runs standalone on the Steam Frame (Proton

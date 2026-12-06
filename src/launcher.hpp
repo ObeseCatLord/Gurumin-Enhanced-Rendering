@@ -65,6 +65,18 @@ static void loadModernSettings() {
   int vrScale = read("VRScale", 0);
   if (gurumin::validVrScale(vrScale))
     modernSettings.vrScale = vrScale;
+  modernSettings.vrSnapTurn = read("VRFirstPersonSnapTurn", 1) != 0;
+  int palm = read("VRPalmHud", 1);
+  if (gurumin::validVrPalmHud(palm))
+    modernSettings.vrPalmHud = palm;
+  int turn = read("VRSmoothTurnSpeed", 120);
+  if (gurumin::validVrTurnSpeed(turn))
+    modernSettings.vrTurnSpeed = turn;
+}
+// Proton (Wine): Linux PCs, Steam Deck and Steam Frame.
+static bool runningUnderWine() {
+  HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+  return ntdll && GetProcAddress(ntdll, "wine_get_version");
 }
 // Steam Frame: the Windows game runs under Proton (Wine) with x86 emulation
 // on an Arm64 device. Only there does VR default to on; Windows PCs, Linux PCs
@@ -73,8 +85,7 @@ static bool steamFrame() {
   static int cached = -1;
   if (cached >= 0)
     return cached != 0;
-  HMODULE ntdll = GetModuleHandleA("ntdll.dll");
-  bool wine = ntdll && GetProcAddress(ntdll, "wine_get_version");
+  bool wine = runningUnderWine();
   USHORT process = 0, native = 0;
   using IsWow64Process2Fn = BOOL(WINAPI *)(HANDLE, USHORT *, USHORT *);
   auto query = reinterpret_cast<IsWow64Process2Fn>(reinterpret_cast<void *>(
@@ -131,6 +142,9 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
   write("WorldFiltering", s.worldFiltering);
   write("VREnabled", s.vrEnabled);
   write("VRScale", s.vrScale);
+  write("VRFirstPersonSnapTurn", s.vrSnapTurn);
+  write("VRPalmHud", s.vrPalmHud);
+  write("VRSmoothTurnSpeed", s.vrTurnSpeed);
   // Keep unrelated settings, comments and advanced controller preferences.
   if (ok) {
     // The profile-cache flush returns zero even on success (Win32 contract).
@@ -185,8 +199,9 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       return c;
     };
     const char *labels[] = {"Shadow resolution", "Anti-aliasing", "UI textures",
-                            "World textures"};
-    for(int row=0; row<4; ++row) {
+                            "World textures", "First-person turn", "Smooth turn speed",
+                            "First-person wrist HUD"};
+    for(int row=0; row<7; ++row) {
       control("STATIC",labels[row],0,6100+row,12,16+row*28,104,12);
       if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
                   6110+row,120,12+row*28,156,150)) {
@@ -212,10 +227,21 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       choice(id,"Native filtering",1,selected);
       choice(id,"Nearest (pixelated)",0,selected);
     }
+    // VR, first person: right-stick turning and the map / money palm panel.
+    choice(6114,"Snap (30 degree steps)",1,launcherDraft.vrSnapTurn);
+    choice(6114,"Smooth",0,launcherDraft.vrSnapTurn);
+    for(int speed : gurumin::VrTurnSpeeds) {
+      char label[40];
+      snprintf(label,sizeof(label),"%d degrees per second%s",speed,speed==120?" (default)":"");
+      choice(6115,label,speed,launcherDraft.vrTurnSpeed);
+    }
+    choice(6116,"Left palm",gurumin::VrPalmLeft,launcherDraft.vrPalmHud);
+    choice(6116,"Right palm",gurumin::VrPalmRight,launcherDraft.vrPalmHud);
+    choice(6116,"Off (on the HUD)",gurumin::VrPalmOff,launcherDraft.vrPalmHud);
     control("STATIC","Changes apply when you accept the main settings window.",
-            0,6120,12,128,264,24);
-    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,160,68,18);
-    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,160,68,18);
+            0,6120,12,212,264,24);
+    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,244,68,18);
+    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,244,68,18);
     return TRUE;
   }
   if(message==WM_CLOSE) { EndDialog(window,IDCANCEL); return TRUE; }
@@ -223,8 +249,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     EndDialog(window,IDCANCEL); return TRUE;
   }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[4];
-    for(int row=0;row<4;++row) {
+    int values[7];
+    for(int row=0;row<7;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -232,11 +258,16 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     }
     if(!gurumin::validShadowResolution(values[0]) ||
        !gurumin::validAntiAliasing(values[1]) ||
-       values[2]<0 || values[2]>1 || values[3]<0 || values[3]>1) return TRUE;
+       values[2]<0 || values[2]>1 || values[3]<0 || values[3]>1 ||
+       values[4]<0 || values[4]>1 || !gurumin::validVrTurnSpeed(values[5]) ||
+       !gurumin::validVrPalmHud(values[6])) return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
     launcherDraft.uiFiltering=values[2]!=0;
     launcherDraft.worldFiltering=values[3]!=0;
+    launcherDraft.vrSnapTurn=values[4]!=0;
+    launcherDraft.vrTurnSpeed=values[5];
+    launcherDraft.vrPalmHud=values[6];
     EndDialog(window,IDOK); return TRUE;
   }
   return FALSE;
@@ -244,11 +275,11 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
 static void openMoreGraphics() {
   // A standard native modal, with an empty template and controls created in
   // WM_INITDIALOG. No parallel settings store or acceptance path.
-  const wchar_t title[]=L"Gurumin Enhanced Rendering - Graphics";
+  const wchar_t title[]=L"Gurumin Enhanced Rendering - Graphics and VR";
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=288; t->cy=190;
+  t->cx=288; t->cy=274;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);
@@ -375,7 +406,8 @@ static LRESULT CALLBACK modernLauncherProc(HWND window, UINT message,
     launcherDraft.vrEnabled =
         SendMessageA(vrCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
     LRESULT vrScaleIndex = SendMessageA(vrScaleCombo, CB_GETCURSEL, 0, 0);
-    launcherDraft.vrScale = vrScaleIndex == 1 ? 1 : 0;
+    launcherDraft.vrScale =
+        gurumin::validVrScale(int(vrScaleIndex)) ? int(vrScaleIndex) : gurumin::VrScaleLife;
     pendingAcceptance = true;
     acceptedSettings = false;
     int oldNative = game<int>(0x1213568);
@@ -567,8 +599,8 @@ static void customizeLauncher(HWND window) {
   vrCheck = modernControl("BUTTON", "VR (OpenXR)", WS_TABSTOP | BS_AUTOCHECKBOX,
                           6009, 276, 212, 84, 12, font);
   vrScaleCombo = modernControl("COMBOBOX", "",
-      WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 6010, 362, 210, 92, 60, font);
-  HWND more = modernControl("BUTTON", "More graphics settings...",
+      WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 6010, 362, 210, 92, 72, font);
+  HWND more = modernControl("BUTTON", "More graphics and VR settings...",
                 WS_TABSTOP,6007,276,233,178,18,font);
   if (!capCombo || !freeCameraCheck || !outOfTownOnlyCheck || !invertXCheck ||
       !invertYCheck || !vrCheck || !vrScaleCombo || !more) {
@@ -612,6 +644,9 @@ static void customizeLauncher(HWND window) {
                reinterpret_cast<LPARAM>("Life size scale"));
   SendMessageA(vrScaleCombo, CB_ADDSTRING, 0,
                reinterpret_cast<LPARAM>("Diorama scale"));
+  // Index order matches the saved VRScale value.
+  SendMessageA(vrScaleCombo, CB_ADDSTRING, 0,
+               reinterpret_cast<LPARAM>("First person"));
   SendMessageA(vrScaleCombo, CB_SETCURSEL, modernSettings.vrScale, 0);
   SendMessageA(vrCheck, BM_SETCHECK,
                modernSettings.vrEnabled ? BST_CHECKED : BST_UNCHECKED, 0);

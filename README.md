@@ -73,8 +73,9 @@ the selected texture category.
 
 Tick **VR (OpenXR)** in the launcher's *Display / Camera / VR* group, or start the
 game with `-vr` (e.g. in Steam's launch options after `%command%`) to use VR for
-that launch only. Pick **Life size scale** (stand in the world behind Parin) or
-**Diorama scale** (the level as a tabletop model in front of you). VR is off by
+that launch only. Pick **Life size scale** (stand in the world behind Parin),
+**Diorama scale** (the level as a tabletop model in front of you) or
+**First person** (see the world through Parin's eyes). VR is off by
 default (except on a [Steam Frame](#steam-frame)) and nothing VR-related runs
 when it is off.
 
@@ -89,6 +90,40 @@ after the game; the mod launches its small OpenXR host
 | Raise / lower the rig | Right stick up/down | Right stick up/down |
 | Recenter | Click both sticks | Click both sticks |
 | Game buttons | As configured in the launcher | A/B/X/Y, grips = LB/RB, triggers = LT/RT, left menu = Start, right menu = Back |
+| Attack (second button) | — | Left grip, instead of LB (`VRLeftBumperAttack=0` keeps LB) |
+
+### First person
+
+With **First person** chosen, your head is Parin's: you look around freely,
+the left stick walks her where you look, and there is no camera to steer: the
+right stick snap-turns you in 30° steps (choose *Smooth* under *First-person
+turn* in the launcher's *More graphics and VR settings*, or
+`VRFirstPersonSnapTurn=0`; *Smooth turn speed* sets its speed,
+`VRSmoothTurnSpeed`, 45 to 270 degrees per second). Parin always faces where you look, so attacks go where you are
+looking and pushing the left stick sideways strafes; pulling it back lets her
+turn to walk away, and holding GUARD while moving dodges in the stick's
+direction (`VRFirstPersonDodge=0` keeps her facing where you look;
+`VRFirstPersonStrafe=0` lets her turn toward where she walks,
+`VRFirstPersonTurnParin=0` stops her turning with your head while standing).
+Hold the right stick straight up or
+down to raise or lower your eye height; it is saved as `VRFirstPersonHeight`
+(game units above her feet, about 100 per metre). Click both sticks to
+recenter. Parin herself is hidden from your eyes except her drill, which you
+see in her hand; her shadow stays (`VRFirstPersonHideParin`: 0 shows all of
+her, 1 hides only her head).
+Her equipment (hats, goggles) is hidden too. During play the map and money
+counters leave the HUD panel and sit on your left palm: turn your wrist palm
+up towards your eyes to read them (*First-person wrist HUD* in *More graphics
+and VR settings* picks the left or right palm or turns it off, `VRPalmHud`;
+`VRPalmWidth` sets its width, 0.32 m). The bubbles and icons the game shows
+over enemies and over the current target, and the speech popups over
+characters (an enemy's heart bubble), are drawn at the character, in both
+eyes, rather than on the panel (`VRWorldMarkers`, 0 keeps them on the panel). The Menu button corner is left out; the top
+of the HUD stays where it was, and menus and dialogue show the whole HUD as
+before.
+Scripted scenes switch to the life-size third-person
+view, so you still see what the scene shows, and you return to Parin's eyes
+when gameplay resumes; set `VRFirstPersonCutscenes=1` to stay in her eyes.
 
 The HUD floats in front of you and follows your head with a soft, trailing lag;
 menus, the title and loading screens appear on a larger virtual screen.
@@ -113,6 +148,14 @@ the rig with the right stick.
 The game keeps running when its window is not focused. While VR is active the
 desktop window is not updated (a covered window would be throttled by the
 compositor and slow the game); set `VRDesktopMirror=1` to mirror the eyes there.
+
+The eyes clip much closer than the game's own camera (`VRNearPlane`, 5 game
+units instead of 20), so a wall you walk up to stays solid, and use a 24-bit
+depth buffer to keep distant surfaces stable (`VRDepth24`). Large pieces of
+scenery centred beside or behind your head stay drawn while part of them is
+in view, and the map and scenery meshes are no longer cut down to the narrow
+cone the game draws for the flat screen. Grass and other chunked map meshes
+are drawn for each eye.
 
 VR limitations: water reflections are rendered once, from the centre of your
 head, rather than per eye.
@@ -140,7 +183,7 @@ unless you enable it.
 | A / B / X / Y | A / B / X / Y (right controller) |
 | Start (pause menu) / Back | Menu (right) / View (left) |
 | D-pad | D-pad (left controller) |
-| LB / RB | Bumpers or grips |
+| LB / RB | Bumpers or grips; the left ones attack instead of LB (`VRLeftBumperAttack`) |
 | LT / RT | Triggers |
 | Recenter | Click both sticks |
 

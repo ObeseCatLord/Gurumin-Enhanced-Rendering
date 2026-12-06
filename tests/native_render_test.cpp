@@ -24,6 +24,12 @@ static unsigned __thiscall verifyNativeDraw(void *, const float *world,
   assert(!memcmp(view,cameraRendered,64));
   return 123;
 }
+static char *updated;
+static uintptr_t __thiscall recordActorUpdate(char *actor, uintptr_t, uintptr_t, uintptr_t,
+                                              uintptr_t, uintptr_t) {
+  updated = actor;
+  return 7;
+}
 static char *casterRoot,*casterChild;
 static float casterNative[12],casterSubmitted[12],unchangedCamera[32];
 static unsigned unchangedCameraFrame;
@@ -1141,6 +1147,221 @@ int main() {
   D3DPRESENT_PARAMETERS off{}; off.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
   expectedPresentation=D3DPRESENT_INTERVAL_IMMEDIATE;
   assert(resetHook(nullptr,&off)==D3DERR_INVALIDCALL);
+  // VR first person: Parin's head (char02?h.lwo, face_char02*, head
+  // accessories) leaves the eye views; mode 2 hides all of her but the drill
+  // (char02-d and what hangs below it). Other models, her shadow pass and the
+  // third-person rig keep drawing.
+  {
+    char parin[0x800]{}, body[0x800]{}, child[0x800]{}, npc[0x800]{}, head[0x800]{},
+        face[0x800]{}, cap[0x800]{}, otherHead[0x800]{}, drill[0x800]{}, gear[0x800]{},
+        bit[0x800]{}, tail[0x800]{}, cape[0x800]{};
+    strcpy(parin, "char02b.lwo");
+    strcpy(head, "char02bh.lwo");
+    strcpy(face, "face_char02bf.lwo");
+    strcpy(cap, "nursecap.lwo");
+    strcpy(otherHead, "char05h.lwo");
+    strcpy(drill, "char02-d");
+    strcpy(gear, "drill_gear2:Layer1(2)");
+    strcpy(tail, "rusippo.lwo");
+    strcpy(cape, "char02bp.lwo");
+    *reinterpret_cast<char **>(body + 0x74c) = parin;
+    *reinterpret_cast<char **>(child + 0x74c) = body;
+    *reinterpret_cast<char **>(drill + 0x74c) = child;
+    *reinterpret_cast<char **>(gear + 0x74c) = drill;
+    *reinterpret_cast<char **>(bit + 0x74c) = gear; // Unnamed drill part.
+    game<char *>(vrconst::PlayerModel) = parin;
+    auto sceneView = reinterpret_cast<const float *>(gameBase + vrconst::MainVP);
+    actualViewport = {0, 0, outputWidth, outputHeight, 0, 1};
+    ++frames;
+    vrPass = vrFirstPersonActive = true;
+    auto hidden = [&](char *node, const float *view) {
+      modelOwner = node;
+      return vrHidePlayerDraw(view);
+    };
+    assert(vrConfig.firstPersonHide == 2); // Default: all but the drill.
+    vrConfig.firstPersonHide = 1;
+    for (char *node : {head, face, cap})
+      assert(hidden(node, sceneView));
+    for (char *node : {parin, body, child, drill, gear, bit, npc, otherHead, tail, cape})
+      assert(!hidden(node, sceneView));
+    vrConfig.firstPersonHide = 2;
+    for (char *node : {head, face, cap, parin, body, child, tail, cape})
+      assert(hidden(node, sceneView));
+    for (char *node : {drill, gear, bit, npc, otherHead})
+      assert(!hidden(node, sceneView));
+    // Worn equipment (goggles, hats) is hidden; the same model away from
+    // Parin (a shop shelf) is not.
+    {
+      static char goggles[0x800]{}, shelf[0x800]{};
+      strcpy(goggles, "EEQ_04:Layer1(2)");
+      strcpy(shelf, "EEQ_04:Layer1(2)");
+      auto feet = reinterpret_cast<float *>(gameBase + vrconst::PlayerPosition);
+      feet[0] = 100, feet[1] = 200, feet[2] = 10;
+      auto place = [](char *node, float x, float y, float z) {
+        auto world = reinterpret_cast<float *>(node + 0x24c);
+        world[0] = world[5] = world[10] = world[15] = 1;
+        world[12] = x, world[13] = y, world[14] = z;
+      };
+      place(goggles, 105, 198, 120);
+      place(shelf, 400, 200, 60);
+      for (int mode : {1, 2}) {
+        vrConfig.firstPersonHide = mode;
+        assert(hidden(goggles, sceneView) && !hidden(shelf, sceneView));
+      }
+      // Anything worn below a head bone on Parin, whatever its name; another
+      // character's head bone a step away keeps its hat.
+      static char bone[0x800]{}, hat[0x800]{}, npcHat[0x800]{};
+      strcpy(bone, "Bip01 Head");
+      strcpy(hat, "NoName");
+      strcpy(npcHat, "NoName");
+      *reinterpret_cast<char **>(hat + 0x74c) = bone;
+      *reinterpret_cast<char **>(npcHat + 0x74c) = bone;
+      place(hat, 102, 203, 115);
+      place(npcHat, 180, 200, 115);
+      ++frames;
+      assert(hidden(hat, sceneView) && !hidden(npcHat, sceneView));
+      // The goggles as the game logged them: eq_000.lwo, a skinned part whose
+      // node sits at her feet, under root / helmet / Bip01 Head.
+      static char skinned[0x800]{}, root[0x800]{}, helmet[0x800]{}, unnamed[0x800]{},
+          shelfEq[0x800]{};
+      strcpy(skinned, "eq_000.lwo");
+      strcpy(root, "root");
+      strcpy(helmet, "helmet");
+      strcpy(unnamed, "NoName");
+      strcpy(shelfEq, "eq_000.lwo");
+      *reinterpret_cast<char **>(helmet + 0x74c) = bone;
+      *reinterpret_cast<char **>(root + 0x74c) = helmet;
+      *reinterpret_cast<char **>(skinned + 0x74c) = root;
+      *reinterpret_cast<char **>(unnamed + 0x74c) = root;
+      place(skinned, 102, 199, 11);
+      place(unnamed, 101, 201, 11);
+      place(shelfEq, 400, 200, 11);
+      // Another character's mesh under its own head bone, standing close.
+      static char visitor[0x800]{};
+      strcpy(visitor, "char13:Layer3(3)");
+      *reinterpret_cast<char **>(visitor + 0x74c) = bone;
+      place(visitor, 120, 210, 60);
+      ++frames;
+      for (int mode : {1, 2}) {
+        vrConfig.firstPersonHide = mode;
+        assert(hidden(skinned, sceneView) && hidden(unnamed, sceneView) &&
+               !hidden(shelfEq, sceneView) && !hidden(visitor, sceneView));
+      }
+      feet[0] = feet[1] = feet[2] = 0;
+    }
+    // A new player model (area change) is noticed within the same frame.
+    game<char *>(vrconst::PlayerModel) = npc;
+    assert(!hidden(child, sceneView) && hidden(npc, sceneView));
+    game<char *>(vrconst::PlayerModel) = parin;
+    vrConfig.firstPersonHide = 1;
+    ++shadowCasterDepth;
+    assert(!hidden(head, sceneView));
+    --shadowCasterDepth;
+    float lightView[16]{};
+    assert(!hidden(head, lightView));
+    vrConfig.firstPersonHide = 0;
+    assert(!hidden(head, sceneView));
+    vrConfig.firstPersonHide = 1;
+    vrFirstPersonActive = false;
+    assert(!hidden(head, sceneView));
+    vrFirstPersonActive = true;
+    vrPass = false;
+    assert(!hidden(head, sceneView));
+    vrPass = true;
+    // The per-node cull of a model draw reports the head outside the eye
+    // views; other cull callers and other nodes keep the native answer.
+    vrSession = vrLastEyesValid = true;
+    vrNativeCull = [](const float *, const float *, float) -> int { return 1; };
+    using CullThunk = int(__stdcall *)(const float *, const float *, float);
+    float center[4]{};
+    for (unsigned returnRva : {0x350e78u, 0x351a7fu, 0x352cfcu}) {
+      auto cull = reinterpret_cast<CullThunk>(
+          callerThunk(returnRva, reinterpret_cast<void *>(vrCullHook), 3, false));
+      modelOwner = head;
+      assert(cull(center, sceneView, 10) == 0);
+      modelOwner = body;
+      assert(cull(center, sceneView, 10) == 1);
+      modelOwner = head;
+      vrFirstPersonActive = false;
+      assert(cull(center, sceneView, 10) == 1);
+      vrFirstPersonActive = true;
+    }
+    auto otherCull = reinterpret_cast<CullThunk>(
+        callerThunk(0x1b6c6e, reinterpret_cast<void *>(vrCullHook), 3, false));
+    modelOwner = head;
+    assert(otherCull(center, sceneView, 10) == 1);
+    // Scenery centred just behind the eye but reaching into view stays,
+    // although the native test (ignoring the radius there) drops it.
+    modelOwner = nullptr;
+    vrNativeCull = [](const float *, const float *, float) -> int { return 0; };
+    {
+      float id[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, projection[16];
+      gurumin::vr::Fov square{-0.7f, 0.7f, 0.7f, -0.7f};
+      assert(gurumin::vr::projection(square, 10000.f / 9980, -20 * 10000.f / 9980, projection));
+      for (int eye = 0; eye < 2; ++eye) {
+        gurumin::vr::multiply(id, projection, vrLastEye[eye]);
+        memcpy(vrLastEyeAlt[eye], vrLastEye[eye], 64);
+      }
+      const float wall[4]{3, 0, -1, 1}, away[4]{30, 0, -10, 1};
+      assert(otherCull(wall, sceneView, 5) == 1);
+      assert(otherCull(wall, sceneView, 0) == 0);
+      assert(otherCull(away, sceneView, 5) == 0);
+      memset(vrLastEye, 0, sizeof(vrLastEye));
+      memset(vrLastEyeAlt, 0, sizeof(vrLastEyeAlt));
+    }
+    vrNativeCull = [](const float *, const float *, float) -> int { return 1; };
+    vrSession = vrLastEyesValid = vrPass = vrFirstPersonActive = false;
+    modelOwner = nullptr;
+    game<char *>(vrconst::PlayerModel) = nullptr;
+    // Parin's target yaw follows the gaze in the convention of the native
+    // face-a-point helper (0x339110): yaw = atan2(pos - point).
+    vrRig = {};
+    vrRig.yaw = 0; // Gaze along +X.
+    vrLastHead = {};
+    vrRig.recenter(vrLastHead);
+    vrHeadValid = true;
+    vrMoveTime = 0;
+    game<int>(vrconst::MenuOpen) = 0;
+    float awayX = -1, awayY = 0; // Parin minus a point ahead of her.
+    float gazeYaw = std::atan2(awayX, awayY);
+    vrFacePlayerToGaze(100);
+    assert(std::abs(game<float>(vrconst::PlayerTargetYaw) - gazeYaw) < 1e-5f);
+    // Walking: strafing keeps her facing the gaze; without it the game's own
+    // facing (along the walk) stays.
+    vrMoveTime = 99.9;
+    game<float>(vrconst::PlayerTargetYaw) = 1;
+    vrFacePlayerToGaze(100);
+    assert(std::abs(game<float>(vrconst::PlayerTargetYaw) - gazeYaw) < 1e-5f);
+    vrConfig.firstPersonStrafe = false;
+    game<float>(vrconst::PlayerTargetYaw) = 1;
+    vrFacePlayerToGaze(100);
+    assert(game<float>(vrconst::PlayerTargetYaw) == 1);
+    vrConfig.firstPersonStrafe = true;
+    // The actor update applies it for Parin only, in first-person gameplay.
+    vrNativeActorUpdate = recordActorUpdate;
+    auto *player = reinterpret_cast<char *>(gameBase + vrconst::PlayerActor);
+    vrSession = vrFaceGameplay = true;
+    game<float>(vrconst::PlayerTargetYaw) = 1;
+    assert(vrActorUpdateHook(player + 0x249c, nullptr, 0, 0, 0, 0, 0) == 7 &&
+           updated == player + 0x249c && game<float>(vrconst::PlayerTargetYaw) == 1);
+    assert(vrActorUpdateHook(player, nullptr, 0, 0, 0, 0, 0) == 7 && updated == player &&
+           std::abs(game<float>(vrconst::PlayerTargetYaw) - gazeYaw) < 1e-5f);
+    vrFaceGameplay = false;
+    game<float>(vrconst::PlayerTargetYaw) = 1;
+    vrActorUpdateHook(player, nullptr, 0, 0, 0, 0, 0);
+    assert(game<float>(vrconst::PlayerTargetYaw) == 1);
+    vrSession = false;
+    // Gameplay view: HUD drawn and no script, held for a moment either way.
+    hudSeen = true;
+    lastHudFrame = frames;
+    game<int>(vrconst::Script) = 0;
+    assert(vrGameplayView(200));
+    game<int>(vrconst::Script) = 1;
+    assert(vrGameplayView(200.1) && !vrGameplayView(200.7));
+    game<int>(vrconst::Script) = 0;
+    assert(!vrGameplayView(200.8) && vrGameplayView(201.1));
+    vrHeadValid = hudSeen = false;
+  }
   DeleteFileA(iniFile);
   puts(
       "Native rendering, camera ABI/reset and accepted settings checks passed");

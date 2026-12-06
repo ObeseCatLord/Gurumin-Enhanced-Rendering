@@ -164,7 +164,13 @@ int main() {
   assert(validAntiAliasing(0) && validAntiAliasing(2) && !validAntiAliasing(3));
   ModernSettings defaults;
   assert(!defaults.vrEnabled && defaults.vrScale == 0);
-  assert(validVrScale(0) && validVrScale(1) && !validVrScale(2));
+  assert(validVrScale(0) && validVrScale(1) && validVrScale(VrScaleFirstPerson) &&
+         !validVrScale(3) && !validVrScale(-1));
+  assert(defaults.vrSnapTurn && defaults.vrPalmHud == VrPalmLeft);
+  assert(defaults.vrTurnSpeed == 120 && validVrTurnSpeed(120) && validVrTurnSpeed(45) &&
+         !validVrTurnSpeed(100) && !validVrTurnSpeed(0));
+  assert(validVrPalmHud(VrPalmOff) && validVrPalmHud(VrPalmLeft) &&
+         validVrPalmHud(VrPalmRight) && !validVrPalmHud(3) && !validVrPalmHud(-1));
   assert(commandLineRequestsVr("game.exe -vr"));
   assert(commandLineRequestsVr("\"C:\\Games\\Gurumin A\\game.exe\" -VR -foo"));
   assert(commandLineRequestsVr("game.exe\t--vr"));

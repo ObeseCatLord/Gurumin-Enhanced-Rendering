@@ -124,7 +124,8 @@ struct Mutex {
   X(CreateActionSet) X(DestroyActionSet) X(CreateAction)                       \
   X(SuggestInteractionProfileBindings) X(AttachSessionActionSets)              \
   X(SyncActions) X(GetActionStateBoolean) X(GetActionStateFloat)              \
-  X(GetActionStateVector2f) X(GetCurrentInteractionProfile) X(PathToString)
+  X(GetActionStateVector2f) X(GetCurrentInteractionProfile) X(PathToString)    \
+  X(CreateActionSpace)
 
 struct Api {
   HMODULE loader = nullptr;
@@ -380,6 +381,10 @@ struct Actions {
   XrAction stick{}, trigger{}, squeeze{}, primary{}, secondary{}, thumb{}, menu{};
   // Steam Frame controller: full gamepad layout (XR_VALVE_frame_controller_interaction).
   XrAction faceX{}, faceY{}, start{}, back{}, dpad[4]{};
+  // Controller grip poses (palm HUD); a profile whose runtime rejects them
+  // keeps its buttons.
+  XrAction grip{};
+  XrSpace gripSpace[2]{};
   bool frameProfile = false;
   XrPath path(Api &api, XrInstance instance, const char *name) {
     XrPath result = XR_NULL_PATH;
@@ -423,11 +428,34 @@ struct Actions {
                                    {"dpad_down", "D-pad down"}, {"dpad_left", "D-pad left"}};
     for (int i = 0; i < 4; ++i)
       dpad[i] = action(api, dpadNames[i][0], dpadNames[i][1], XR_ACTION_TYPE_BOOLEAN_INPUT);
+    grip = action(api, "grip_pose", "Hand pose (palm HUD)", XR_ACTION_TYPE_POSE_INPUT);
     suggest(api, instance);
     XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     attach.countActionSets = 1;
     attach.actionSets = &set;
     api.check(api.AttachSessionActionSets(session, &attach), "xrAttachSessionActionSets");
+    for (unsigned h = 0; h < 2; ++h) {
+      XrActionSpaceCreateInfo space{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+      space.action = grip;
+      space.subactionPath = hand[h];
+      space.poseInActionSpace.orientation.w = 1;
+      if (XR_FAILED(api.CreateActionSpace(session, &space, &gripSpace[h])))
+        gripSpace[h] = XR_NULL_HANDLE;
+    }
+  }
+  // The grip pose of a hand in `base` at `time`, if tracked.
+  bool locateGrip(Api &api, XrSpace base, XrTime time, unsigned h, Pose &out) const {
+    if (!gripSpace[h])
+      return false;
+    XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
+    if (XR_FAILED(api.LocateSpace(gripSpace[h], base, time, &location)))
+      return false;
+    constexpr auto needed =
+        XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+    if ((location.locationFlags & needed) != needed)
+      return false;
+    out = pose(location.pose);
+    return finite(out);
   }
   void suggest(Api &api, XrInstance instance) {
     struct Binding {
@@ -479,21 +507,34 @@ struct Actions {
     for (const auto &profile : profiles) {
       if (&profile == &profiles[0] && !frameProfile)
         continue;
-      std::vector<XrActionSuggestedBinding> bindings;
-      for (const auto &b : profile.bindings)
-        for (int h = 0; h < 2; ++h)
-          if (b.hand == 2 || b.hand == h) {
-            std::string name = std::string(h ? "/user/hand/right/input/"
-                                             : "/user/hand/left/input/") +
-                               b.component;
-            bindings.push_back({*b.action, path(api, instance, name.c_str())});
-          }
-      XrInteractionProfileSuggestedBinding suggestion{
-          XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-      suggestion.interactionProfile = path(api, instance, profile.name);
-      suggestion.countSuggestedBindings = uint32_t(bindings.size());
-      suggestion.suggestedBindings = bindings.data();
-      XrResult result = api.SuggestInteractionProfileBindings(instance, &suggestion);
+      auto suggestWith = [&](bool withGrip) {
+        std::vector<XrActionSuggestedBinding> bindings;
+        auto add = [&](XrAction a, int h, const char *component) {
+          std::string name = std::string(h ? "/user/hand/right/input/"
+                                           : "/user/hand/left/input/") +
+                             component;
+          bindings.push_back({a, path(api, instance, name.c_str())});
+        };
+        for (const auto &b : profile.bindings)
+          for (int h = 0; h < 2; ++h)
+            if (b.hand == 2 || b.hand == h)
+              add(*b.action, h, b.component);
+        if (withGrip)
+          for (int h = 0; h < 2; ++h)
+            add(grip, h, "grip/pose");
+        XrInteractionProfileSuggestedBinding suggestion{
+            XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+        suggestion.interactionProfile = path(api, instance, profile.name);
+        suggestion.countSuggestedBindings = uint32_t(bindings.size());
+        suggestion.suggestedBindings = bindings.data();
+        return api.SuggestInteractionProfileBindings(instance, &suggestion);
+      };
+      XrResult result = suggestWith(true);
+      if (result == XR_ERROR_PATH_UNSUPPORTED) {
+        api.log.format("Binding profile %s has no grip pose; palm HUD unavailable there",
+                       profile.name);
+        result = suggestWith(false);
+      }
       if (XR_SUCCEEDED(result))
         ++accepted;
       else {
@@ -564,6 +605,11 @@ struct Actions {
     }
   }
   void destroy(Api &api) noexcept {
+    for (auto &space : gripSpace) {
+      if (space)
+        api.cleanup(api.DestroySpace(space), "xrDestroySpace grip");
+      space = XR_NULL_HANDLE;
+    }
     if (set)
       api.cleanup(api.DestroyActionSet(set), "xrDestroyActionSet");
     set = XR_NULL_HANDLE;
@@ -603,6 +649,7 @@ struct Host {
   bool cachedWorld = false, cachedHud = false, cachedScreen = false;
   GameState game{};
   SoftFollow follow;
+  std::vector<uint8_t> zeros; // Blanking source for the HUD split.
   uint32_t sessionGeneration = 0;
   uint64_t inputSequence = 0, requestSequence = 0;
   uint64_t completed = 0, zeroCopy = 0, pixelPairs = 0, screens = 0,
@@ -1043,6 +1090,24 @@ struct Host {
       hud.create(api, session, game.hudWidth, game.hudHeight);
     }
   }
+  // First-person gameplay: the palm panel's pose on the chosen hand while the
+  // palm is turned up and faces the eyes, at the eyes' predicted time; the
+  // game draws the HUD's palm part there.
+  void locatePalm(XrTime time, Input &input) {
+    input.palmShown = 0;
+    Pose grip;
+    unsigned h = game.palmHand - 1;
+    if (game.palmHand < 1 || game.palmHand > 2 || !input.headValid ||
+        !actions.locateGrip(api, local, time, h, grip))
+      return;
+    Pose hand = gurumin::vr::palmPanel(grip, h == 1, game.palmLiftMeters);
+    hand.q = gurumin::vr::normalize(hand.q);
+    // Palm turned up and facing the eyes.
+    if (rotate(hand.q, {0, 0, 1}).y > .4f && gurumin::vr::facing(hand, input.head.p, .6f)) {
+      input.palmShown = 1;
+      input.palm = hand;
+    }
+  }
   bool viewsAt(XrTime time, std::array<XrView, 2> &views) {
     for (auto &view : views)
       view = {XR_TYPE_VIEW};
@@ -1159,6 +1224,25 @@ struct Host {
       else
         hud.upload(context.p, pixels.view[pixelBuffer(candidate, HudImage)]);
     }
+    // Gameplay split: the parts that left the panel are blanked
+    // (premultiplied: zero is transparent). The game draws the palm part into
+    // the eyes itself: SteamVR through wineopenxr rejects any frame with a
+    // second quad layer, whatever its swapchain or space.
+    bool split = overlay && (content & Hud) && (content & HudSplit);
+    if (split)
+      for (unsigned i = 0; i < std::min(game.hiddenRectCount, 2u); ++i) {
+        const float *r = game.hiddenRect[i];
+        auto at = [](float t, uint32_t size) {
+          return uint32_t(std::lround(std::clamp(t, 0.f, 1.f) * float(size)));
+        };
+        D3D11_BOX box{at(r[0], hud.width), at(r[1], hud.height), 0, at(r[2], hud.width),
+                      at(r[3], hud.height), 1};
+        if (box.right <= box.left || box.bottom <= box.top)
+          continue;
+        zeros.assign(size_t(box.right - box.left) * (box.bottom - box.top) * 4, 0);
+        context->UpdateSubresource(hud.target(), 0, &box, zeros.data(),
+                                   (box.right - box.left) * 4, 0);
+      }
     // Copies from shared images must finish before the game may render into
     // them again, which it can as soon as this thread requests the slot.
     if ((world || overlay) && probeDue()) {
@@ -1325,6 +1409,7 @@ struct Host {
       std::array<XrView, 2> views;
       bool validViews = viewsAt(frameState.predictedDisplayTime, views);
       Input input = sample(frameState.predictedDisplayTime);
+      locatePalm(frameState.predictedDisplayTime, input);
       std::vector<const XrCompositionLayerBaseHeader *> layers;
       XrCompositionLayerProjection projection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
       std::array<XrCompositionLayerProjectionView, 2> projectionViews{};

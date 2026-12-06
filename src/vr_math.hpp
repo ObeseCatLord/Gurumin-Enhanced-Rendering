@@ -84,6 +84,50 @@ inline bool projection(const Fov &f, float p10, float p14, float *out) {
   out[14] = p14;
   return true;
 }
+// Depth terms p10/p14 of the same LH projection with its near plane moved to
+// `nearPlane` (never further out than the native one), far plane kept.
+inline bool nearDepthTerms(float p10, float p14, float nearPlane, float &out10,
+                           float &out14) {
+  if (!(p10 > 1) || !(p14 < 0) || !std::isfinite(p10) || !std::isfinite(p14))
+    return false;
+  float n = -p14 / p10, f = p14 / (1 - p10);
+  if (!(n > 0) || !(f > n) || !std::isfinite(f))
+    return false;
+  float n2 = std::min(n, nearPlane);
+  if (!(n2 > 0))
+    return false;
+  out10 = f / (f - n2);
+  out14 = -n2 * f / (f - n2);
+  return true;
+}
+// Whether a sphere touches the side planes of a row-vector view * projection
+// (D3D clip: |x|,|y| <= w) in front of the eye (w >= 0). Neither near nor far
+// plane is tested, like the game's own cull, so a closer render near plane
+// keeps what it shows.
+inline bool sphereInFrustum(const float *m, const float *c, float radius) {
+  if (!(radius >= 0))
+    radius = 0;
+  auto column = [&](int j, float *out) {
+    out[0] = m[j], out[1] = m[4 + j], out[2] = m[8 + j], out[3] = m[12 + j];
+  };
+  float x[4], y[4], w[4];
+  column(0, x);
+  column(1, y);
+  column(3, w);
+  const float planes[5][4] = {{w[0] + x[0], w[1] + x[1], w[2] + x[2], w[3] + x[3]},
+                              {w[0] - x[0], w[1] - x[1], w[2] - x[2], w[3] - x[3]},
+                              {w[0] + y[0], w[1] + y[1], w[2] + y[2], w[3] + y[3]},
+                              {w[0] - y[0], w[1] - y[1], w[2] - y[2], w[3] - y[3]},
+                              {w[0], w[1], w[2], w[3]}};
+  for (const auto &p : planes) {
+    float length = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    if (!(length > 0))
+      continue;
+    if (p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3] < -radius * length)
+      return false;
+  }
+  return true;
+}
 // View for a camera at `position` with right/up/forward world axes.
 inline void viewMatrix(Vec3 position, Vec3 right, Vec3 up, Vec3 forward,
                        float *out) {
@@ -109,6 +153,11 @@ struct RigConfig {
   float snapUnits = 400;       // Anchor jump treated as a teleport.
   bool diorama = false, snapTurn = false, invertX = true, invertY = false;
   float snapAngle = 30 * Pi / 180;
+  // First person: the recentred head is Parin's eyes, at life size. The
+  // anchor is then the eye point itself and follows her closely.
+  bool firstPerson = false;
+  float eyeHeight = 80; // Game units above Parin's position (her feet).
+  float firstHorizontalTime = .03f, firstVerticalTime = .1f;
 };
 
 // Smoothly follows the player position: light horizontal smoothing, slower
@@ -127,8 +176,10 @@ struct AnchorFilter {
       initialized = true;
       return value;
     }
-    float h = 1 - std::exp(-dt / std::max(c.horizontalTime, 1e-3f));
-    float v = 1 - std::exp(-dt / std::max(c.verticalTime, 1e-3f));
+    float horizontal = c.firstPerson ? c.firstHorizontalTime : c.horizontalTime;
+    float vertical = c.firstPerson ? c.firstVerticalTime : c.verticalTime;
+    float h = 1 - std::exp(-dt / std::max(horizontal, 1e-3f));
+    float v = 1 - std::exp(-dt / std::max(vertical, 1e-3f));
     value.x += delta.x * h;
     value.y += delta.y * h;
     value.z += delta.z * v;
@@ -151,7 +202,8 @@ struct Rig {
 
   float unitsPerMeter() const {
     float k = std::max(config.unitsPerMeter, 1e-3f);
-    return config.diorama ? k * std::max(config.dioramaScale, 1e-3f) : k;
+    return config.diorama && !config.firstPerson ? k * std::max(config.dioramaScale, 1e-3f)
+                                                 : k;
   }
   void resetFraming() {
     float d = config.diorama ? config.dioramaDistance : config.lifeDistance;
@@ -187,6 +239,9 @@ struct Rig {
       }
     } else
       yaw = wrapAngle(yaw - turn * config.yawSpeed * dt);
+    // First person has no orbit to raise; the caller uses y for eye height.
+    if (config.firstPerson)
+      return;
     float lift = config.invertY ? -y : y;
     elevation = std::clamp(elevation + lift * config.elevationSpeed * dt,
                            -10 * Pi / 180, 80 * Pi / 180);
@@ -203,8 +258,11 @@ struct Rig {
   Quat recenterRotation(Quat q) const {
     return normalize(yawRotation(-recenterYaw) * normalize(q));
   }
-  // Anchor sits below and ahead of the recentered head.
+  // Anchor sits below and ahead of the recentered head; in first person the
+  // recentered head is the anchor.
   Vec3 anchorOffset() const {
+    if (config.firstPerson)
+      return {};
     return {0, -radius * std::sin(elevation), -radius * std::cos(elevation)};
   }
   Vec3 worldPosition(Vec3 tracking) const {
@@ -264,4 +322,104 @@ struct SoftFollow {
     return {q, position + rotate(q, {0, 0, -distance})};
   }
 };
+// Rotation whose local x/y/z axes are the given orthonormal right-handed axes.
+inline Quat fromAxes(Vec3 x, Vec3 y, Vec3 z) {
+  float trace = x.x + y.y + z.z;
+  Quat q;
+  if (trace > 0) {
+    float s = std::sqrt(trace + 1) * 2;
+    q = {(y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, s / 4};
+  } else if (x.x > y.y && x.x > z.z) {
+    float s = std::sqrt(1 + x.x - y.y - z.z) * 2;
+    q = {s / 4, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s};
+  } else if (y.y > z.z) {
+    float s = std::sqrt(1 + y.y - x.x - z.z) * 2;
+    q = {(y.x + x.y) / s, s / 4, (z.y + y.z) / s, (z.x - x.z) / s};
+  } else {
+    float s = std::sqrt(1 + z.z - x.x - y.y) * 2;
+    q = {(z.x + x.z) / s, (z.y + y.z) / s, s / 4, (x.y - y.x) / s};
+  }
+  return normalize(q);
+}
+// A HUD panel lying on the palm of an OpenXR grip pose. In grip space the
+// palm faces +X on the left hand and -X on the right, and the fingers point
+// along -Z. The panel faces out of the palm (+Z towards the viewer, like any
+// quad layer) with its image top towards the fingertips, `lift` metres above
+// the grip.
+inline Pose palmPanel(const Pose &grip, bool right, float lift) {
+  Vec3 z{right ? -1.f : 1.f, 0, 0}, y{0, 0, -1};
+  Quat local = fromAxes(cross(y, z), y, z);
+  return {normalize(grip.q * local), grip.p + rotate(grip.q, z * lift)};
+}
+// Whether a panel faces a viewer at `eye` within acos(cosine).
+inline bool facing(const Pose &panel, Vec3 eye, float cosine) {
+  Vec3 to = eye - panel.p;
+  float length = std::sqrt(dot(to, to));
+  return length > 1e-4f && dot(rotate(panel.q, {0, 0, 1}), to) > cosine * length;
+}
+// Where a LOCAL-space point lands in an OpenXR eye (looking down -Z): 0..1
+// across the eye's image (y down) and 1 / depth; false at or behind the eye.
+inline bool eyeImagePoint(const Pose &eye, const Fov &fov, Vec3 p, float &x, float &y,
+                          float &rhw) {
+  Quat inverse{-eye.q.x, -eye.q.y, -eye.q.z, eye.q.w};
+  Vec3 e = rotate(inverse, p - eye.p);
+  if (!(-e.z > 1e-3f))
+    return false;
+  float left = std::tan(fov.left), right = std::tan(fov.right), up = std::tan(fov.up),
+        down = std::tan(fov.down);
+  float tx = e.x / -e.z, ty = e.y / -e.z;
+  x = (tx - left) / (right - left);
+  y = (up - ty) / (up - down);
+  rhw = 1 / -e.z;
+  return std::isfinite(x) && std::isfinite(y) && std::isfinite(rhw);
+}
+// Corners of a width x height quad at `panel` (+X right, +Y up): top left,
+// top right, bottom left, bottom right (a triangle strip).
+inline void panelCorners(const Pose &panel, float width, float height, Vec3 (&out)[4]) {
+  Vec3 r = rotate(panel.q, {1, 0, 0}) * (width / 2), u = rotate(panel.q, {0, 1, 0}) * (height / 2);
+  out[0] = panel.p - r + u;
+  out[1] = panel.p + r + u;
+  out[2] = panel.p - r - u;
+  out[3] = panel.p + r - u;
+}
+// A world point's place in one eye, in the 640x480 canvas units the game's 2D
+// sprites use over that eye's viewport, and the canvas units there per canvas
+// unit of an element `radians` wide per unit (row-vector game view and
+// view-projection; the view may carry a uniform scale).
+struct CanvasAnchor {
+  float x = 0, y = 0, kx = 0, ky = 0;
+};
+inline bool canvasAnchor(const float *view, const float *vp, const float *p, float radians,
+                         CanvasAnchor &out) {
+  auto clip = [vp](const float *q, float *c) {
+    for (int j = 0; j < 4; ++j)
+      c[j] = q[0] * vp[j] + q[1] * vp[4 + j] + q[2] * vp[8 + j] + vp[12 + j];
+  };
+  float c[4], cr[4], cu[4];
+  clip(p, c);
+  if (!(c[3] > 1e-3f))
+    return false;
+  Vec3 right{view[0], view[4], view[8]}, up{view[1], view[5], view[9]};
+  Vec3 eye{p[0] * view[0] + p[1] * view[4] + p[2] * view[8] + view[12],
+           p[0] * view[1] + p[1] * view[5] + p[2] * view[9] + view[13],
+           p[0] * view[2] + p[1] * view[6] + p[2] * view[10] + view[14]};
+  float scale = std::sqrt(dot(right, right)), upScale = std::sqrt(dot(up, up));
+  if (!(scale > 1e-6f) || !(upScale > 1e-6f))
+    return false;
+  // A step `radians` wide seen from the eye, along the eye's own axes.
+  float step = radians * std::sqrt(dot(eye, eye)) / scale;
+  Vec3 base{p[0], p[1], p[2]}, side = base + right * (step / scale),
+       above = base + up * (step / upScale);
+  clip(&side.x, cr);
+  clip(&above.x, cu);
+  if (!(cr[3] > 1e-3f) || !(cu[3] > 1e-3f))
+    return false;
+  float nx = c[0] / c[3], ny = c[1] / c[3];
+  out.x = (nx + 1) * 320;
+  out.y = (1 - ny) * 240;
+  out.kx = std::fabs(cr[0] / cr[3] - nx) * 320;
+  out.ky = std::fabs(cu[1] / cu[3] - ny) * 240;
+  return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.kx) &&
+         std::isfinite(out.ky);
+}
 } // namespace gurumin::vr

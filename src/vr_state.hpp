@@ -7,6 +7,10 @@ struct VrRegion {
   float view[16]{};   // Game row-vector view matrix for this eye.
   float vp[16]{};     // view * projection for the main scene pass.
   float vpAlt[16]{};  // view * projection for the alternate (sky) pass.
+  // The same with the native near plane, for culling: the game's cull margin
+  // grows with the near distance, so a closer render near plane must not
+  // reach it.
+  float cull[16]{}, cullAlt[16]{};
 };
 static bool vrSession;          // VR requested for this launch.
 static bool vrPass;             // Inside the VR scene traversal.
@@ -37,3 +41,19 @@ static HRESULT vrFadeEyes(IDirect3DDevice9 *, D3DPRIMITIVETYPE, UINT, const void
 static IDirect3DSurface9 *vrRedirectTarget(DWORD index, IDirect3DSurface9 *target);
 static bool vrMovement(uintptr_t caller, float stickX, float stickY,
                        float *outX, float *outY);
+// First person: skip a scene draw of Parin's own model in the eye views.
+static bool vrHidePlayerDraw(const float *view);
+static bool vrDepth24(); // Eye depth buffer upgraded from D16 to D24X8.
+// The projector (0x37a4a0) placing a target marker: true when answered.
+static bool vrMarkerProjection(float *out, const float *point, const float *matrix,
+                               uintptr_t caller);
+// A HUD sprite tied to a world point, drawn in the eyes instead: true when
+// handled (the native draw is skipped).
+static bool vrAnchoredSprite(void *texture, int x0, int y0, int x1, int y1, float u0, float v0,
+                             float u1, float v1, float z, float alpha, float angle, float other,
+                             int mode, uintptr_t caller);
+// Speech popups (0x1cd4f0) drawn into the eyes at each speaker: Begin before
+// the native call (true when it took over), End after it.
+static bool vrPopupBegin(const void *matrix);
+static bool vrHostConnected(); // The OpenXR host is running (headset shown).
+static void vrPopupEnd();

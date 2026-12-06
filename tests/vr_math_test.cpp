@@ -56,6 +56,30 @@ int main() {
   transform(vp, edge, out);
   assert(near(out[1] / out[3], -1, 1e-3f));
 
+  // A closer render near plane keeps the far plane (native 20 / 10000).
+  {
+    float n = 20, f = 10000, p10 = f / (f - n), p14 = -n * f / (f - n), o10, o14;
+    assert(nearDepthTerms(p10, p14, 5, o10, o14));
+    assert(near(-o14 / o10, 5, 1e-2f) && near(o14 / (1 - o10), f, 1.f));
+    assert(nearDepthTerms(p10, p14, 50, o10, o14) && near(-o14 / o10, 20, 1e-2f));
+    assert(!nearDepthTerms(1, 0, 5, o10, o14));
+  }
+
+  // Sphere against an eye frustum: a big object centred behind the eye but
+  // reaching into view stays; one well outside does not.
+  {
+    float id[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, p[16];
+    Fov square{-0.7f, 0.7f, 0.7f, -0.7f};
+    assert(projection(square, 10000.f / 9980, -20 * 10000.f / 9980, p));
+    multiply(id, p, vp);
+    const float ahead[3]{0, 0, 100}, behind[3]{3, 0, -1}, side[3]{300, 0, 100},
+        far[3]{30, 0, -10};
+    assert(sphereInFrustum(vp, ahead, 0));
+    assert(sphereInFrustum(vp, behind, 5) && !sphereInFrustum(vp, behind, 0));
+    assert(!sphereInFrustum(vp, side, 50) && sphereInFrustum(vp, side, 250));
+    assert(!sphereInFrustum(vp, far, 5));
+  }
+
   // Head turned 90 degrees left (OpenXR +yaw) gazes to the rig's left.
   Pose left{normalize(yawRotation(0.7f + Pi / 2)), head.p};
   float gx, gy;
@@ -93,6 +117,37 @@ int main() {
   diorama.config.diorama = true;
   assert(near(diorama.unitsPerMeter(), 1200));
 
+  // First person: the recentered head is the anchor (Parin's eyes) at life
+  // size, even if diorama was also set; head motion moves the eyes 1:1.
+  Rig first;
+  first.config.firstPerson = true;
+  first.config.diorama = true;
+  first.resetFraming();
+  assert(near(first.unitsPerMeter(), 100));
+  first.anchor = {200, 300, 80};
+  first.yaw = 1.1f;
+  first.recenter(head);
+  Vec3 at = first.worldPosition(head.p);
+  assert(near(at.x, 200) && near(at.y, 300) && near(at.z, 80));
+  // Leaning 0.2 m up from the recentered pose raises the eyes 20 units.
+  at = first.worldPosition(head.p + Vec3{0, .2f, 0});
+  assert(near(at.z, 100, .01f));
+  // Looking straight ahead gazes along the rig yaw; the right stick turns but
+  // never changes the (unused) orbit elevation.
+  assert(first.gaze(head, gx, gy) && near(gx, std::cos(1.1f)) && near(gy, std::sin(1.1f)));
+  float firstElevation = first.elevation, firstYaw = first.yaw;
+  first.steer(.5f, 1, 0.05f);
+  assert(first.elevation == firstElevation && first.yaw != firstYaw);
+  // The first-person anchor follows more tightly than the third-person rig.
+  AnchorFilter loose, tight;
+  RigConfig third, close;
+  close.firstPerson = true;
+  loose.update({0, 0, 0}, 0.01f, third);
+  tight.update({0, 0, 0}, 0.01f, close);
+  Vec3 l = loose.update({10, 0, 50}, 0.011f, third);
+  Vec3 t = tight.update({10, 0, 50}, 0.011f, close);
+  assert(t.x > l.x && t.z > l.z);
+
   // Anchor filter: snaps first and on teleports, eases vertical motion.
   AnchorFilter filter;
   RigConfig config;
@@ -114,5 +169,79 @@ int main() {
   Pose panel = follow.panel(1.4f);
   Vec3 f = rotate(turned.q, {0, 0, -1});
   assert(near(panel.p.x, f.x * 1.4f, 1e-2f) && near(panel.p.z, f.z * 1.4f, 1e-2f));
+  // Rotation from axes reproduces them.
+  {
+    Vec3 x{0, -1, 0}, y{0, 0, -1}, z{1, 0, 0};
+    Quat q = fromAxes(x, y, z);
+    Vec3 rx = rotate(q, {1, 0, 0}), ry = rotate(q, {0, 1, 0}), rz = rotate(q, {0, 0, 1});
+    assert(near(rx.y, -1, 1e-4f) && near(ry.z, -1, 1e-4f) && near(rz.x, 1, 1e-4f));
+    Quat turn = normalize(yawRotation(0.8f) * pitchRotation(-0.3f));
+    Quat back = fromAxes(rotate(turn, {1, 0, 0}), rotate(turn, {0, 1, 0}), rotate(turn, {0, 0, 1}));
+    Vec3 a = rotate(turn, {0.3f, -0.2f, 0.9f}), b = rotate(back, {0.3f, -0.2f, 0.9f});
+    assert(near(a.x, b.x, 1e-4f) && near(a.y, b.y, 1e-4f) && near(a.z, b.z, 1e-4f));
+  }
+  // Palm panel: left hand held palm up (grip +X up), fingers pointing away
+  // (-Z forward): the panel faces up, its image top towards the fingertips.
+  {
+    Pose grip{normalize(Quat{0, 0, std::sin(Pi / 4), std::cos(Pi / 4)}), {0, 1.0f, -0.3f}};
+    // Rolled 90 degrees about Z: grip +X now points up (+Y).
+    Vec3 palmUp = rotate(grip.q, {1, 0, 0});
+    assert(near(palmUp.y, 1, 1e-4f));
+    Pose panel = palmPanel(grip, false, .05f);
+    Vec3 normal = rotate(panel.q, {0, 0, 1}), top = rotate(panel.q, {0, 1, 0});
+    assert(near(normal.y, 1, 1e-4f) && near(top.z, -1, 1e-4f));
+    assert(near(panel.p.y, 1.05f, 1e-4f));
+    assert(facing(panel, {0, 1.6f, 0}, .5f));      // Looked at from above.
+    assert(!facing(panel, {0, 0.2f, -0.3f}, .5f)); // From below: palm away.
+    // Right hand: palm is -X; rolled the other way it faces up too.
+    Pose rightGrip{normalize(Quat{0, 0, -std::sin(Pi / 4), std::cos(Pi / 4)}), {0, 1, -0.3f}};
+    Pose rightPanel = palmPanel(rightGrip, true, .05f);
+    assert(near(rotate(rightPanel.q, {0, 0, 1}).y, 1, 1e-4f));
+    assert(near(rotate(rightPanel.q, {0, 1, 0}).z, -1, 1e-4f));
+  }
+  // A world-anchored HUD sprite: a point 10 ahead on the axis of a 90-degree
+  // eye lands at the canvas centre, and 0.01 radians per unit spans 0.01 of
+  // NDC there: 3.2 canvas units across, 2.4 down. A scaled view (game units)
+  // gives the same angular size; a point behind the eye has no place.
+  {
+    float view[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    float vp[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, -.1f, 0};
+    const float ahead[3]{0, 0, 10}, behind[3]{0, 0, -10}, aside[3]{10, 0, 10};
+    CanvasAnchor a;
+    assert(canvasAnchor(view, vp, ahead, .01f, a));
+    assert(near(a.x, 320) && near(a.y, 240) && near(a.kx, 3.2f, 1e-3f) && near(a.ky, 2.4f, 1e-3f));
+    float scaled[16]{2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1}, scaledVp[16];
+    for (int i = 0; i < 16; ++i)
+      scaledVp[i] = vp[i] * (i < 12 && i % 4 != 3 ? 2.f : 1.f);
+    scaledVp[11] = 2;
+    CanvasAnchor s;
+    assert(canvasAnchor(scaled, scaledVp, ahead, .01f, s));
+    assert(near(s.x, 320) && near(s.y, 240) && near(s.kx, 3.2f, 1e-3f) && near(s.ky, 2.4f, 1e-3f));
+    assert(!canvasAnchor(view, vp, behind, .01f, a));
+    // 45 degrees to the right: the right edge of the canvas.
+    assert(canvasAnchor(view, vp, aside, .01f, a) && near(a.x, 640, 1e-2f) && near(a.y, 240));
+  }
+  // The palm panel drawn into an eye: a 90-degree eye at the origin sees a
+  // point 1 m ahead at the image centre, one 1 m ahead and 1 m left at the
+  // left edge, one 1 m up at the top; a point behind has no place. A panel's
+  // corners run top left, top right, bottom left, bottom right.
+  {
+    const float q = std::tan(Pi / 4);
+    Pose eye{};
+    Fov fov{-Pi / 4, Pi / 4, Pi / 4, -Pi / 4};
+    float x = 0, y = 0, rhw = 0;
+    assert(near(q, 1) && eyeImagePoint(eye, fov, {0, 0, -1}, x, y, rhw));
+    assert(near(x, .5f) && near(y, .5f) && near(rhw, 1));
+    assert(eyeImagePoint(eye, fov, {-1, 0, -1}, x, y, rhw) && near(x, 0) && near(y, .5f));
+    assert(eyeImagePoint(eye, fov, {0, 1, -2}, x, y, rhw) && near(y, .25f) && near(rhw, .5f));
+    assert(!eyeImagePoint(eye, fov, {0, 0, 1}, x, y, rhw));
+    // An eye turned 90 degrees left (yaw +90) looks down -X.
+    Pose turned{yawRotation(Pi / 2), {0, 0, 0}};
+    assert(eyeImagePoint(turned, fov, {-1, 0, 0}, x, y, rhw) && near(x, .5f) && near(y, .5f));
+    Vec3 corners[4];
+    panelCorners({{0, 0, 0, 1}, {0, 0, -1}}, 2, 1, corners);
+    assert(near(corners[0].x, -1) && near(corners[0].y, .5f) && near(corners[3].x, 1) &&
+           near(corners[3].y, -.5f) && near(corners[2].z, -1));
+  }
   std::puts("vr_math_test passed");
 }
