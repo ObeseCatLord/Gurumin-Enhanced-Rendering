@@ -25,19 +25,13 @@ I recommend mods from [Tenome](https://github.com/Tenome/Gurumin-Modding) which 
 
 ## Features
 
-- Actual higher internal rendering resolution, including 3440×1440 and other
-  ultrawide modes, with Hor+ framing at a constant vertical field of view.
-- Proportional HUD
-- Smooth render interpolation for characters, rigid attachments, camera, rhythm
-  track, effects and shadows while gameplay keeps its original 30 Hz simulation.
-- High framerate support, plus native VSync
+- Actual higher internal rendering resolution, including hor+ ultrawide
+- Interpolates animations and everything for higher than 30 Hz framerates else while gameplay keeps its original 30 Hz simulation.
 - Right stick free camera as an option. The game isn't made with it in mind, can look weird in town
 - Higher Resolution Shadows
 - FXAA
 - Optional third person stable VR support at either life size or diorama scales
-- **Steam Frame support**: runs standalone on the headset in VR by default, with
-  native Frame controller bindings. Every other device keeps flat play unless
-  you turn VR on.
+- Steam Frame support for VR play
 
 ## Install — copy into the game folder
 
