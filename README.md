@@ -350,7 +350,7 @@ review dispositions and `MODLOG.md` for reverse-engineering and validation notes
 
 Created by **ObeseCatLord**.
 Costume looks, PSP costume voices and year-round seasonal outfits contributed
-by **Pk-c** with Claude Code assistance.
+by **Tenome** with Claude Code assistance.
 Implementation and reverse-engineering assistance: OpenAI Codex; design reviews: Astra.
 Original mod code is MIT licensed. MinHook, NVIDIA FXAA and the Khronos OpenXR
 loader/headers retain their respective licenses; the bundled Windows Python runtime retains the PSF license. See
