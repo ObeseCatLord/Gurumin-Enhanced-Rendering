@@ -14,6 +14,7 @@ constexpr uintptr_t UnlockBits = 0x6207c4;    // costume unlock word (0xa207c4)
 constexpr uintptr_t Sprintf = 0x3e3bbe;       // CRT sprintf (0x7e3bbe)
 constexpr uintptr_t VoiceVariant = 0x7c8872;  // player voice variant byte (0xbc8872)
 constexpr uintptr_t Helmet = 0xb382ac;        // player's helmet item (0xf382ac)
+constexpr uintptr_t CurrentMap = 0xf32c78;    // map being played (0x1332c78); 0 and 1 at the title
 constexpr uintptr_t PlayerVoice = 0x2e05d0;   // player voice wrapper (0x6e05d0)
 // Return RVAs of the model-name calls: Costume_LoadPlayerModel (0x603391)
 // and Field_Update's preview model (0x631ee7).
@@ -317,7 +318,9 @@ static int __cdecl costumeModelName(char *out, const char *format,
   int look = modernSettings.costumeLook;
   unsigned unlocked = game<unsigned>(UnlockBits);
   bool present = false;
-  if (look != gurumin::CostumeLookEquipped && base) {
+  int map = game<int>(CurrentMap);
+  if (look != gurumin::CostumeLookEquipped && base &&
+      !(look == gurumin::CostumeSamurai && gurumin::titleMap(map))) {
     present = costumeModelPresent(base, look);
     model = gurumin::costumeModel(costume, look, unlocked, present);
   }
@@ -332,10 +335,10 @@ static int __cdecl costumeModelName(char *out, const char *format,
   }
   if (lastLogged != model * 100 + costume) {
     lastLogged = model * 100 + costume;
-    log("Costume look equipped=%d (%s) look=%d (%s) model=%d (%s) unlocked=%x present=%d",
+    log("Costume look equipped=%d (%s) look=%d (%s) model=%d (%s) unlocked=%x present=%d map=%d",
         costume, gurumin::costumeDisplayName(costume), look,
         look == gurumin::CostumeLookEquipped ? "same as equipped" : gurumin::costumeDisplayName(look),
-        model, gurumin::costumeDisplayName(model), unlocked, present);
+        model, gurumin::costumeDisplayName(model), unlocked, present, map);
   }
   recordCostumeUnlocks(unlocked);
   return snprintf(out, 0x100, format, base, model);

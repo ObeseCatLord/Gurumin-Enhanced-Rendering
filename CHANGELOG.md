@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a crash at start with the Samurai look** once the Samurai outfit is
+  unlocked. The title screen now shows the equipped costume; the look applies
+  when the save is loaded.
+
 ## 1.5.3 — 2026-12-10
 
 - **PSP outfit voices setting.** *PSP outfit voices* under More settings picks

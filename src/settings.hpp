@@ -123,6 +123,9 @@ inline bool costumeKnownLocked(int costume, long long knownUnlocks) {
   unsigned bit = costumeUnlockBit(costume);
   return knownUnlocks >= 0 && (unsigned(knownUnlocks) & bit) != bit;
 }
+// The title screen's maps. The game's unpacker crashes on the PSP Samurai
+// model there (it loads in play), so the Samurai look waits for a save.
+inline bool titleMap(int map) { return map == 0 || map == 1; }
 // The file name format the game uses for a costume model (<base>...).
 inline const char *costumeModelFormat(int costume) {
   return costume == 11 ? "%sa1.it3" : costume == 12 ? "%sa2.it3" : "%s%d.it3";

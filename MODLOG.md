@@ -697,3 +697,18 @@ Runtime evidence (E: test install with the PSP Outfits mod, Leopard save):
 - The game writes `KnownCostumeUnlocks` (unlock word, decimal) to the INI when
   it changes; run wrote 20991 (0x51ff). The launcher marks costumes whose bits
   are missing as "(locked)".
+
+## 2026-12-10: Samurai look crash at the title screen
+
+- Report: the game crashed right after the settings window once the Samurai
+  was unlocked (test system.sav, unlock word 0x7fff) with CostumeLook=14.
+  WER: game.exe c0000005 at RVA 0x3bda24 (Packs unpacker 0x7bd990, source read
+  past its data).
+- Reproduced on the E: copy (Diagnostics=1): `model=14 ... map=1`, then the
+  fault while LoadIt3 (0x7584f0, from Costume_LoadPlayerModel 0x603500)
+  unpacks char02b14.it3. The same model loads in play (map 12), and the
+  Princess model (char02b15.it3, larger) loads at the title. Turning off the
+  name hook, the resource hook and the scope checks did not help.
+- Fix: on maps 0 and 1 (the title) the Samurai look shows the equipped
+  costume. Run: title `look=14 model=0 map=1`, save loaded `model=14 map=12`,
+  no fault, Parin drawn with the sword.

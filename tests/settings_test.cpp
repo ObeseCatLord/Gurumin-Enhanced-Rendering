@@ -263,5 +263,6 @@ int main() {
   assert(!costumeKnownLocked(15, -1) && costumeKnownLocked(13, 0x51ff) && !costumeKnownLocked(15, 0x51ff) &&
          !costumeKnownLocked(17, 0x51ff) && !costumeKnownLocked(7, 0) && !costumeKnownLocked(18, 0) &&
          costumeKnownLocked(1, 0) && !costumeKnownLocked(1, 1));
+  assert(titleMap(0) && titleMap(1) && !titleMap(12));
   assert(validPspOutfitVoices(0) && validPspOutfitVoices(1) && !validPspOutfitVoices(2));
 }
