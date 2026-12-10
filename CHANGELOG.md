@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **PSP outfit voices setting.** *PSP outfit voices* under More settings picks
+  the PSP Outfits mod's files or the English PSP lines that ship unused with
+  the Steam game (`PspOutfitVoices`); the Santa outfit has no English set.
+- **Samurai Sword name with the Samurai look**, as for an equipped Samurai.
+- **Locked costumes are marked** in the costume look list once the game has
+  run with the mod (`KnownCostumeUnlocks`, written by the game).
+- The log names the costumes (`equipped=5 (School Uniform) look=17 (Witch Outfit)`).
+
 ## 1.5.2 — 2026-12-10
 
 - **Costume voices from the PSP version.** Kimono, Nurse, Work Uniform, Workout

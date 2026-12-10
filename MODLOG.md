@@ -677,3 +677,23 @@ Runtime evidence (E: test install with the PSP Outfits mod, Leopard save):
   patched=9/9`, resource hook on; `equipped=11 look=14 model=14`. The user
   confirmed the sword and the Samurai lines with the Samurai Helm.
 - Test install files restored to their backed-up hashes afterwards.
+
+## 2026-12-10: PSP outfit voice setting, Samurai Sword name, locked labels
+
+- Voice language: PSP USA ISO `vag` (English) and `vag_jp` durations: vse28_00
+  1.23 s / 0.60 s, vse23_00 0.68 s / 0.33 s. The PC wav vse28_00 is 1.23 s and
+  vse23_00 0.68 s (English); the installed pspv1331 is 0.59 s and pspv1376
+  0.33 s (Japanese PSP Outfits zip). The PSP map rows 1331..1420 give each
+  outfit's 15 names; Santa's vse32_00..03 are on neither ISO.
+- `PspOutfitVoices=1` adds rows for the English sets (only when all 15 files
+  exist) into free slots from 1054, then gaps below 964. Run (E: install,
+  Witch look over Leopard): `rows added=85, English PSP outfit sets=5,
+  ready 7-12=111111 13-18=111111`.
+- Name map 0x7a5ca0 (cdecl slot, from, to): Costume_LoadPlayerModel calls slot
+  1 (return 0x6033df); the PSP mod's nameMap, for costume 14, sets slot 2
+  Drill -> Samurai Sword, slot 3 (from) -> Samurai Sword and slot 1 drill ->
+  samurai sword, else clears 2 and 3. A hook on top does the same for the model
+  loaded. Not yet seen in game.
+- The game writes `KnownCostumeUnlocks` (unlock word, decimal) to the INI when
+  it changes; run wrote 20991 (0x51ff). The launcher marks costumes whose bits
+  are missing as "(locked)".

@@ -71,6 +71,32 @@ constexpr const char *PspCostumeVoices[6][gurumin::CostumeVoiceCount] = {
     {"vse01_00", "vse01_01", "vse01_02", "vse01_07", "vse26_00", "vse01_18", "vse01_19",
      "vse01_20", "vse01_21", "vse01_22", "vse01_39", "vse01_40", "vse01_41", "vse01_42",
      "vse26_01"}};
+// PSP SE rows 1331..1420 (Vampire .. Santa): the English PSP lines. The Steam
+// game ships these files (vag -> wav of the PSP disc) but never plays them;
+// the Santa outfit's vse32 files are on neither PSP disc.
+constexpr const char *PspOutfitEnglishVoices[6][gurumin::CostumeVoiceCount] = {
+    {"vse28_00", "vse28_01", "vse28_02", "vse28_03", "vse28_04", "vse05_08", "vse05_05",
+     "vse05_06", "vse05_01", "vse07_05", "vse28_05", "vse28_06", "vse28_07", "vse28_08",
+     "vse28_09"},
+    {"vse01_00", "vse01_01", "vse01_02", "vse01_07", "vse05_03", "vse01_18", "vse01_22",
+     "vse01_19", "vse01_30", "vse01_20", "vse24_00", "vse24_01", "vse24_02", "vse24_03",
+     "vse24_04"},
+    {"vse01_03", "vse01_06", "vse01_00", "vse25_00", "vse25_01", "vse07_05", "vse01_22",
+     "vse01_20", "vse01_23", "vse01_18", "vse25_02", "vse07_10", "vse25_03", "vse07_12",
+     "vse25_04"},
+    {"vse23_00", "vse23_01", "vse23_02", "vse23_07", "vse23_08", "vse23_18", "vse23_19",
+     "vse23_20", "vse23_21", "vse23_22", "vse23_39", "vse23_40", "vse23_41", "vse23_42",
+     "vse23_50"},
+    {"vse01_00", "vse01_01", "vse01_02", "vse29_00", "vse29_01", "vse01_18", "vse01_19",
+     "vse01_20", "vse01_21", "vse01_22", "vse29_02", "vse29_03", "vse29_04", "vse29_05",
+     "vse29_06"},
+    {"vse06_03", "vse01_03", "vse01_02", "vse32_00", "vse32_01", "vse01_19", "vse01_21",
+     "vse01_24", "vse01_29", "vse01_27", "vse32_02", "vse01_38", "vse01_41", "vse01_42",
+     "vse32_03"}};
+// Text replacement slots (0x7a5ca0, cdecl slot, from, to), set by
+// Costume_LoadPlayerModel right after the model name (return 0x6033df); the PSP
+// Outfits mod hooks it to name the drill "Samurai Sword" for an equipped Samurai.
+constexpr uintptr_t NameMap = 0x3a5ca0, NameMapReturn = 0x2033df;
 static int lastLogged = -2;
 // The model chosen at the last player model load, for the equipped costume.
 static int loadedEquipped = -1, loadedModel = -1;
@@ -83,7 +109,10 @@ using VoiceFn = int(__cdecl *)(int, const void *, float);
 static VoiceFn originalVoice;
 using ResourceFn = int(__cdecl *)(const char *, int);
 static ResourceFn originalResourcePath;
-static bool resourceHookTried;
+static bool resourceHookTried, nameMapHookTried;
+using NameMapFn = int(__cdecl *)(int, const char *, const char *);
+static NameMapFn originalNameMap;
+static unsigned lastUnlocks = ~0u;
 }
 extern "C" uintptr_t costumeHandItemAddress = 0, costumeScopeJumpTarget = 0;
 
@@ -140,29 +169,55 @@ static void prepareCostumeVoices() {
     for (int k = 0; k < gurumin::CostumeVoiceCount; ++k)
       voiceSlot[c][k] = short(PspVoiceFirst + (c - 13) * gurumin::CostumeVoiceCount + k);
   }
-  int nextFree = ExtraSlotFirst;
-  for (int c = 7; c <= 12; ++c) {
-    voicesReady[c] = true;
+  // Free slots: after the PSP rows first, then the gaps below them.
+  int nextFree = ExtraSlotFirst, nextGap = 1;
+  auto freeSlot = [&]() {
+    while (nextFree < SeSlots && seEntry(nextFree)[0])
+      ++nextFree;
+    if (nextFree < SeSlots)
+      return nextFree;
+    while (nextGap < PspVoiceFirst && seEntry(nextGap)[0])
+      ++nextGap;
+    return nextGap < PspVoiceFirst ? nextGap : -1;
+  };
+  // A costume's set is used only when every file exists.
+  auto prepareSet = [&](int c, const char *const *names) {
+    for (int k = 0; k < gurumin::CostumeVoiceCount; ++k)
+      if (findSeRow(names[k]) < 0 && !waveFilePresent(names[k]))
+        return false;
     for (int k = 0; k < gurumin::CostumeVoiceCount; ++k) {
-      const char *name = PspCostumeVoices[c - 7][k];
-      snprintf(voiceName[c][k], 16, "%s", name);
-      int slot = findSeRow(name);
-      if (slot < 0 && waveFilePresent(name)) {
-        while (nextFree < SeSlots && seEntry(nextFree)[0])
-          ++nextFree;
-        if (nextFree < SeSlots) {
-          writeSeRow(nextFree, name);
-          slot = nextFree;
-          ++extraAdded;
-        }
+      int slot = findSeRow(names[k]);
+      if (slot < 0 && (slot = freeSlot()) >= 0) {
+        writeSeRow(slot, names[k]);
+        ++extraAdded;
       }
+      if (slot < 0)
+        return false;
       voiceSlot[c][k] = short(slot);
-      voicesReady[c] = voicesReady[c] && slot >= 0;
+      snprintf(voiceName[c][k], 16, "%s", names[k]);
     }
-  }
-  log("Costume voices: PSP rows=%d/%d added=%d files=%d, Kimono..Swimsuit rows added=%d, "
-      "ready 7-12=%d%d%d%d%d%d 13-18=%d%d%d%d%d%d",
-      pspRows, PspVoiceRows, pspAdded, pspFiles, extraAdded, voicesReady[7], voicesReady[8],
+    return true;
+  };
+  for (int c = 7; c <= 12; ++c)
+    voicesReady[c] = prepareSet(c, PspCostumeVoices[c - 7]);
+  int englishSets = 0;
+  if (modernSettings.pspOutfitVoices == gurumin::PspOutfitVoicesGame)
+    for (int c = 13; c <= gurumin::CostumeLast; ++c) {
+      short slots[gurumin::CostumeVoiceCount];
+      char names[gurumin::CostumeVoiceCount][16];
+      memcpy(slots, voiceSlot[c], sizeof(slots));
+      memcpy(names, voiceName[c], sizeof(names));
+      if (prepareSet(c, PspOutfitEnglishVoices[c - 13])) {
+        voicesReady[c] = true;
+        ++englishSets;
+      } else {
+        memcpy(voiceSlot[c], slots, sizeof(slots));
+        memcpy(voiceName[c], names, sizeof(names));
+      }
+    }
+  log("Costume voices: PSP rows=%d/%d added=%d files=%d, rows added=%d, English PSP outfit "
+      "sets=%d, ready 7-12=%d%d%d%d%d%d 13-18=%d%d%d%d%d%d",
+      pspRows, PspVoiceRows, pspAdded, pspFiles, extraAdded, englishSets, voicesReady[7], voicesReady[8],
       voicesReady[9], voicesReady[10], voicesReady[11], voicesReady[12], voicesReady[13],
       voicesReady[14], voicesReady[15], voicesReady[16], voicesReady[17], voicesReady[18]);
 }
@@ -241,6 +296,18 @@ static void installCostumeLookVoice() {
 }
 
 static void installSamuraiLookResource();
+static void installSamuraiLookName();
+// Keeps the game's unlock word in the INI so the settings window can mark
+// locked costumes before a save is loaded.
+static void recordCostumeUnlocks(unsigned unlocked) {
+  using namespace costume_look;
+  if (unlocked == lastUnlocks || !modernIniPath())
+    return;
+  lastUnlocks = unlocked;
+  char text[16];
+  snprintf(text, sizeof(text), "%u", unlocked & 0xffff);
+  WritePrivateProfileStringA("GuruminModern", "KnownCostumeUnlocks", text, modernIni);
+}
 
 // Same arguments as the game's call: sprintf(out, format, base, costume).
 static int __cdecl costumeModelName(char *out, const char *format,
@@ -259,13 +326,18 @@ static int __cdecl costumeModelName(char *out, const char *format,
   loadedEquipped = costume;
   loadedModel = model;
   installCostumeLookVoice();
-  if (look == gurumin::CostumeSamurai)
+  if (look == gurumin::CostumeSamurai) {
     installSamuraiLookResource();
+    installSamuraiLookName();
+  }
   if (lastLogged != model * 100 + costume) {
     lastLogged = model * 100 + costume;
-    log("Costume look equipped=%d look=%d model=%d unlocked=%x present=%d",
-        costume, look, model, unlocked, present);
+    log("Costume look equipped=%d (%s) look=%d (%s) model=%d (%s) unlocked=%x present=%d",
+        costume, gurumin::costumeDisplayName(costume), look,
+        look == gurumin::CostumeLookEquipped ? "same as equipped" : gurumin::costumeDisplayName(look),
+        model, gurumin::costumeDisplayName(model), unlocked, present);
   }
+  recordCostumeUnlocks(unlocked);
   return snprintf(out, 0x100, format, base, model);
 }
 
@@ -300,6 +372,42 @@ static void installSamuraiLookResource() {
       : init;
   auto enabled = created == MH_OK ? MH_EnableHook(target) : created;
   log("Samurai look resource hook=%d", enabled);
+  if (enabled != MH_OK && created == MH_OK)
+    MH_RemoveHook(target);
+}
+// Does what the PSP mod's name map does, for the model loaded instead of the
+// equipped costume. Calls from here pass through the PSP hook unchanged.
+static int __cdecl costumeNameMap(int slot, const char *from, const char *to) {
+  using namespace costume_look;
+  uintptr_t caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) - gameBase;
+  if (caller != NameMapReturn || slot != 1)
+    return originalNameMap(slot, from, to);
+  if (loadedModel == gurumin::CostumeSamurai) {
+    originalNameMap(2, "Drill", "Samurai\x81@Sword");
+    originalNameMap(3, from, "Samurai\x81@Sword");
+    return originalNameMap(1, "drill", "samurai\x81@sword");
+  }
+  originalNameMap(2, "", "");
+  originalNameMap(3, "", "");
+  return originalNameMap(1, from, to);
+}
+static void installSamuraiLookName() {
+  using namespace costume_look;
+  if (nameMapHookTried)
+    return;
+  nameMapHookTried = true;
+  auto target = reinterpret_cast<unsigned char *>(gameBase + NameMap);
+  if (target[0] != 0xe9) {
+    log("Samurai look name hook skipped: PSP Outfits mod hook not found");
+    return;
+  }
+  auto init = MH_Initialize();
+  auto created = init == MH_OK || init == MH_ERROR_ALREADY_INITIALIZED
+      ? MH_CreateHook(target, reinterpret_cast<void *>(costumeNameMap),
+                      reinterpret_cast<void **>(&originalNameMap))
+      : init;
+  auto enabled = created == MH_OK ? MH_EnableHook(target) : created;
+  log("Samurai look name hook=%d", enabled);
   if (enabled != MH_OK && created == MH_OK)
     MH_RemoveHook(target);
 }

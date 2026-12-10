@@ -150,7 +150,15 @@ optional. The PSP Outfits mod's own `map.itm`, and Tenome's Script Fixes from
 10.20.2026 on, include them. When the installed `map.itm` lacks them (older
 Script Fixes builds), this mod adds them in memory at start-up. It adds the
 rows for costumes 7–12 in the same way, into the empty rows from 1054 on, and
-never changes `map.itm` on disk. Without the PSP Outfits mod, costumes 13–18
+never changes `map.itm` on disk.
+
+**PSP outfit voices** (More settings) chooses the voices of costumes 13–18:
+the PSP Outfits mod's `pspv` files (English or Japanese, whichever zip you
+installed) or the English PSP lines that ship unused with the Steam game
+(`vse28` Vampire, `vse24` Samurai, `vse25` Princess, `vse23` Armor, `vse29`
+Witch). The Santa outfit's lines are on neither PSP disc, so it always uses
+the `pspv` files. The costume look list marks costumes as "(locked)" once the
+game has run with the mod and saved your unlocks. Without the PSP Outfits mod, costumes 13–18
 are not offered as looks; costumes 0–12 work with the PC game's files alone.
 
 

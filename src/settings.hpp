@@ -70,12 +70,17 @@ struct ModernSettings {
   // Costume look (transmog): the costume model Parin wears; -1 = the equipped
   // costume. Stats and effects always follow the equipped costume.
   int costumeLook = -1;
+  // Voices of the PSP outfits (13..18): 0 the PSP Outfits mod's pspv files,
+  // 1 the English PSP lines that ship with the Steam game (vse23..vse32).
+  int pspOutfitVoices = 0;
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
 // PSP outfits, present only when the separate PSP Outfits mod is installed.
 constexpr int CostumeLookEquipped = -1, CostumePopon = 6, CostumeSamurai = 14,
               CostumeLast = 18;
 struct CostumeName { int id; const char *name; };
+constexpr int PspOutfitVoicesMod = 0, PspOutfitVoicesGame = 1;
+inline bool validPspOutfitVoices(int v) { return v == PspOutfitVoicesMod || v == PspOutfitVoicesGame; }
 constexpr CostumeName CostumeNames[] = {
     {0, "Normal Clothes"}, {1, "Monkey Suit"}, {2, "Pajamas"},
     {3, "Chinese Dress"}, {4, "Gothic Lolita Maid"}, {5, "School Uniform"},
@@ -87,6 +92,14 @@ constexpr CostumeName CostumeNames[] = {
 // up by id; the PSP Outfits mod sends the Samurai outfit (14) down the same
 // path (its sword). An equipped Popon or Samurai is never replaced; the
 // Samurai can be a look (the mod sends the visual scope checks to the look).
+inline const char *costumeDisplayName(int costume) {
+  if (costume == CostumePopon)
+    return "Popon";
+  for (const CostumeName &c : CostumeNames)
+    if (c.id == costume)
+      return c.name;
+  return "?";
+}
 inline bool costumeStructural(int costume) {
   return costume == CostumePopon || costume == CostumeSamurai;
 }
@@ -103,6 +116,12 @@ inline unsigned costumeUnlockBit(int costume) {
   if (costume >= 13 && costume <= 17)
     return 1u << (costume - 3);
   return costume >= 0 && costume <= 12 ? bits[costume] : 0;
+}
+// Whether the last unlock word the game reported (-1 = none yet) lacks the
+// costume's unlock bits.
+inline bool costumeKnownLocked(int costume, long long knownUnlocks) {
+  unsigned bit = costumeUnlockBit(costume);
+  return knownUnlocks >= 0 && (unsigned(knownUnlocks) & bit) != bit;
 }
 // The file name format the game uses for a costume model (<base>...).
 inline const char *costumeModelFormat(int costume) {

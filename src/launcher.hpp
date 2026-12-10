@@ -16,6 +16,9 @@ static bool modernIniPath() {
   return true;
 }
 static bool steamFrame();
+// The costume unlock word the game last reported (written by costume.hpp
+// when it changes); -1 until the game has run once with this mod.
+static long long knownCostumeUnlocks = -1;
 static void loadModernSettings() {
   modernSettings = {};
   if (!modernIniPath())
@@ -75,6 +78,11 @@ static void loadModernSettings() {
   int look = read("CostumeLook", gurumin::CostumeLookEquipped);
   if (gurumin::validCostumeLook(look))
     modernSettings.costumeLook = look;
+  int voices = read("PspOutfitVoices", gurumin::PspOutfitVoicesMod);
+  if (gurumin::validPspOutfitVoices(voices))
+    modernSettings.pspOutfitVoices = voices;
+  int unlocks = read("KnownCostumeUnlocks", -1);
+  knownCostumeUnlocks = unlocks >= 0 ? unlocks : -1;
 }
 // Whether the game folder has the model of a costume (base name char02b, the
 // player's in the Steam build). PSP outfits exist only with the PSP mod.
@@ -166,6 +174,7 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
   write("VRPalmHud", s.vrPalmHud);
   write("VRSmoothTurnSpeed", s.vrTurnSpeed);
   write("CostumeLook", s.costumeLook);
+  write("PspOutfitVoices", s.pspOutfitVoices);
   // Keep unrelated settings, comments and advanced controller preferences.
   if (ok) {
     // The profile-cache flush returns zero even on success (Win32 contract).
@@ -221,8 +230,9 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     };
     const char *labels[] = {"Shadow resolution", "Anti-aliasing", "UI textures",
                             "World textures", "First-person turn", "Smooth turn speed",
-                            "First-person wrist HUD", "Parin's costume look"};
-    for(int row=0; row<8; ++row) {
+                            "First-person wrist HUD", "Parin's costume look",
+                            "PSP outfit voices"};
+    for(int row=0; row<9; ++row) {
       control("STATIC",labels[row],0,6100+row,12,16+row*28,104,12);
       if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
                   6110+row,120,12+row*28,156,150)) {
@@ -264,15 +274,23 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
            launcherDraft.costumeLook);
     for(auto costume : gurumin::CostumeNames)
       if(costume.id<13 || costumeModelPresent("char02b",costume.id) ||
-         costume.id==launcherDraft.costumeLook)
-        choice(6117,costume.name,costume.id,launcherDraft.costumeLook);
+         costume.id==launcherDraft.costumeLook) {
+        char label[64];
+        snprintf(label,sizeof(label),"%s%s",costume.name,
+                 gurumin::costumeKnownLocked(costume.id,knownCostumeUnlocks)?" (locked)":"");
+        choice(6117,label,costume.id,launcherDraft.costumeLook);
+      }
+    choice(6118,"PSP Outfits mod files (default)",gurumin::PspOutfitVoicesMod,
+           launcherDraft.pspOutfitVoices);
+    choice(6118,"English (game files)",gurumin::PspOutfitVoicesGame,
+           launcherDraft.pspOutfitVoices);
     control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
             "stats and abilities stay those of the equipped costume. Locked costumes show "
             "the equipped one. "
             "Changes apply when you accept the main settings window.",
-            0,6120,12,240,264,34);
-    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,280,68,18);
-    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,280,68,18);
+            0,6120,12,268,264,34);
+    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,308,68,18);
+    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,308,68,18);
     return TRUE;
   }
   if(message==WM_CLOSE) { EndDialog(window,IDCANCEL); return TRUE; }
@@ -280,8 +298,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     EndDialog(window,IDCANCEL); return TRUE;
   }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[8];
-    for(int row=0;row<8;++row) {
+    int values[9];
+    for(int row=0;row<9;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -292,7 +310,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        values[2]<0 || values[2]>1 || values[3]<0 || values[3]>1 ||
        values[4]<0 || values[4]>1 || !gurumin::validVrTurnSpeed(values[5]) ||
        !gurumin::validVrPalmHud(values[6]) ||
-       !gurumin::validCostumeLook(values[7])) return TRUE;
+       !gurumin::validCostumeLook(values[7]) ||
+       !gurumin::validPspOutfitVoices(values[8])) return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
     launcherDraft.uiFiltering=values[2]!=0;
@@ -301,6 +320,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.vrTurnSpeed=values[5];
     launcherDraft.vrPalmHud=values[6];
     launcherDraft.costumeLook=values[7];
+    launcherDraft.pspOutfitVoices=values[8];
     EndDialog(window,IDOK); return TRUE;
   }
   return FALSE;
@@ -312,7 +332,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=288; t->cy=310;
+  t->cx=288; t->cy=338;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);

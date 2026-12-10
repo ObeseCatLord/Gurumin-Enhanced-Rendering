@@ -1,3 +1,4 @@
+#include <cstring>
 #include "../src/settings.hpp"
 #include <cassert>
 #include <string>
@@ -257,4 +258,10 @@ int main() {
   assert(helmetRuleCostume(11, 0x30) == 0 && helmetRuleCostume(11, 0x3e) == 11 &&
          helmetRuleCostume(12, 0x30) == 12 && helmetRuleCostume(18, 0x3e) == 12 &&
          helmetRuleCostume(15, 0x3e) == 15);
+  assert(!strcmp(costumeDisplayName(6), "Popon") && !strcmp(costumeDisplayName(17), "Witch Outfit") &&
+         !strcmp(costumeDisplayName(99), "?"));
+  assert(!costumeKnownLocked(15, -1) && costumeKnownLocked(13, 0x51ff) && !costumeKnownLocked(15, 0x51ff) &&
+         !costumeKnownLocked(17, 0x51ff) && !costumeKnownLocked(7, 0) && !costumeKnownLocked(18, 0) &&
+         costumeKnownLocked(1, 0) && !costumeKnownLocked(1, 1));
+  assert(validPspOutfitVoices(0) && validPspOutfitVoices(1) && !validPspOutfitVoices(2));
 }
