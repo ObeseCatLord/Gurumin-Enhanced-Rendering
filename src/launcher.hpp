@@ -266,8 +266,9 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       if(costume.id<13 || costumeModelPresent("char02b",costume.id) ||
          costume.id==launcherDraft.costumeLook)
         choice(6117,costume.name,costume.id,launcherDraft.costumeLook);
-    control("STATIC","The costume look changes only Parin's model; stats and abilities "
-            "stay those of the equipped costume. Locked costumes show the equipped one. "
+    control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
+            "stats and abilities stay those of the equipped costume. Locked costumes show "
+            "the equipped one. "
             "Changes apply when you accept the main settings window.",
             0,6120,12,240,264,34);
     control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,280,68,18);

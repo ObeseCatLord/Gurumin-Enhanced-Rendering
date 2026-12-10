@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Costume voices from the PSP version.** Kimono, Nurse, Work Uniform, Workout
+  Gear, Leopard and Swimsuit get their PSP lines (files already in the game),
+  and the PSP outfits' lines work again with map files that lack their rows
+  (1.5.x played the Monkey Suit voices there). The Leopard Suit takes its
+  Headdress; the Santa outfit refuses helmets.
+- **Costume look: helmet rules follow the look** (the Crown with the Princess
+  look over a Leopard Suit, for example), the **Samurai look** holds its sword,
+  and the Kimono and Santa looks are offered all year.
+
 ## 1.5.1 — 2026-12-10
 
 - **Costume look: voices follow the look.** Attack voices and costume lines

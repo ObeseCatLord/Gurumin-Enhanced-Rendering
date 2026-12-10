@@ -629,3 +629,51 @@ Runtime evidence (E: test install with the PSP Outfits mod, CostumeLook=13):
   game window was in front (the game does not present frames in the
   background), and the user heard the voice lines when attacking.
 - Game files and INI were restored to their backed-up hashes afterwards.
+
+## 2026-12-10: PSP costume voices, helmet rules, Samurai look
+
+Static evidence:
+- The PSP Outfits mod (dinput8.dll, symbols) only remaps voices when the
+  loaded map has SE rows 964..1053 named pspv1331..pspv1420 (voiceTableReady
+  reads SE entry slot*64 at VA 0xfabf00, name and loop == 0). The installed
+  bin\map.itm (Script Fix, 2026-10-28) has no such rows (max id 963); only the
+  older bin\map.txt (Script Fix 10-20) did. So no PSP outfit voice played, and
+  the 1.5.x look hook set variant 1, which without the remap is the Monkey Suit
+  voice set.
+- SE table: 1100 entries of 64 bytes (name[32], loop, distance, 2 flags); the
+  map version word 0xfbd200 follows slot 1099, and the per-slot cache
+  0x9e26a8 is cleared with memset 0x898 (1100 shorts). The mod writes the 90
+  pspv rows (only into empty slots, only if the pspv wavs exist) and 43 rows for
+  new vse20-31 files in slots 1054..1096; rows already in the map are reused.
+- PSP BOOT.BIN (plain MIPS ELF): voices for variant >= 7 are SE 1136 +
+  variant*15 + n (0x35f74); Char_WearHelmet (0x49a1c) sets the variant to the
+  costume for 8, 12 and 18 always, and for 7+0x2f, 9+0x2b, 10+0x2c, 11+0x30,
+  13+0x15, 14+0x2e, 15+0x3e, 16+0x2a, 17+0x2d. PSP SE rows 1241..1330 give the
+  file names for 7..12 (vse31, vse21, vse22, vse27, vse20, vse26 plus shared
+  vse01/vse02 lines); all are in the PC wav folder.
+- Helmet refusal reads the costume in three places: item use 0x5b2cda
+  (`mov ecx,[costume]`, item offset in edi), the equip script command 0x615507
+  and 0x615536 (script global getter 0x5ec240(0x9c5)), and the model load's
+  helmet removal 0x6035fc. Each now calls a stub returning the costume shown
+  (Leopard + Headdress 0x30 allowed, Santa read as Swimsuit). The PSP mod's cave
+  at 0x5b2cfd (refusal list 8/11/12 plus 18) reads the stub's ecx.
+- Samurai: the PSP mod turns `cmp [costume],6` at 0x640602, 0x64073e,
+  0x6408a2, 0x64097d, 0x631f5b, 0x632007, 0x633721 (hand tool model, scope
+  nodes, glow effects) and 0x61762e, 0x618ecf (script effects) into "Popon or
+  Samurai"; with the Samurai look these calls go to stubs testing the costume
+  shown. 0x5aa859 and 0x5aabb3 (Popon's drill energy) stay equipped. Its
+  resourcePath hook (0x3a31f0, callers 0x64065f, 0x640943, 0x631fb5) swaps
+  spscop.it3 for spscop2.it3 for an equipped Samurai; a hook on top does the
+  same for the look. Its nameMap text (Drill -> Samurai Sword) stays equipped.
+
+Runtime evidence (E: test install with the PSP Outfits mod, Leopard save):
+- Log: `PSP rows=90/90 added=1`, `Kimono..Swimsuit rows added=43`, ready for
+  7..18; helmet checks and equip calls patched.
+- Princess look (15): first build refused the Crown (the equip command path);
+  after patching 0x615507/0x615536 the user equipped the Crown over the
+  Leopard Suit, helmet 0xf382ac = 0x3e, variant byte 1 (screenshot kept
+  privately).
+- Samurai look (14, unlock bit 0x800 set in memory): `Samurai look scope checks
+  patched=9/9`, resource hook on; `equipped=11 look=14 model=14`. The user
+  confirmed the sword and the Samurai lines with the Samurai Helm.
+- Test install files restored to their backed-up hashes afterwards.

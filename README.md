@@ -34,6 +34,8 @@ I recommend mods from [Tenome](https://github.com/Tenome/Gurumin-Modding) which 
 - Steam Frame support for VR play
 - Costume look (transmog): Parin can wear any unlocked costume's look while
   keeping the stats and abilities of the costume she has equipped
+- Costume voices from the PSP version for the Kimono, Nurse, Work Uniform,
+  Workout Gear, Leopard and Swimsuit costumes and the PSP outfits
 
 ## Install — copy into the game folder
 
@@ -72,16 +74,27 @@ the selected texture category.
 
 **Parin's costume look** (also under **More settings**) picks the costume model
 Parin wears. The default, *Same as equipped*, keeps the game's behaviour. Any
-other choice changes her model and her voice: stats, abilities, effects and
-helmet rules still follow the costume equipped in game, while attack voices
-and costume lines (such as the PSP Vampire's) follow the chosen look, with the
-same helmet pairings as when that costume is worn. Wardrobe changes keep
-showing the chosen look. A costume that is not unlocked in your game (or the
-New Year kimono outside January 1–3, or the Santa outfit outside the Christmas
-event) shows the equipped costume instead. Popon and the PSP Samurai are not
-offered, and when equipped they are never replaced, because the game looks for
-extra parts of their models by costume number. The PSP outfits are listed when
-the separate PSP Outfits mod has put their models in `3ddata`.
+other choice changes her model, her voice and her helmet rules: stats,
+abilities and effects still follow the costume equipped in game. With the
+Princess look, for example, Parin can wear the Crown over a Leopard Suit, and
+the Princess lines play. Wardrobe changes keep showing the chosen look. A
+costume that is not unlocked in your game shows the equipped costume instead;
+the Kimono and Santa looks are offered all year. The PSP Samurai look holds its
+sword (the drill keeps working as the drill). Popon is not offered, and an
+equipped Popon or Samurai is never replaced, because the game finds extra parts
+of their models by costume number. The PSP outfits are listed when the separate
+PSP Outfits mod has put their models in `3ddata`.
+
+**Costume voices** come from the PSP version and play as they did there, for
+the costume Parin is drawn in: the Nurse, Swimsuit and Santa lines always, the
+others with their helmet (Kimono with the Magic Hood, Work Uniform with the
+Helmet, Workout Gear with the Headband, Leopard with the Headdress, Vampire with
+the Vampire Kit, Samurai with the Samurai Helm, Princess with the Crown, Armor
+with the Gas Mask, Witch with the Ribbon). The Leopard Suit now takes its
+Headdress, and the Santa outfit refuses helmets as on the PSP. The voice files
+for the PC costumes ship with the game; the PSP outfit voices come with the PSP
+Outfits mod. The mod adds their sound table rows when the game's map file lacks
+them.
 
 
 ## VR mode
