@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.3 — 2026-12-10
 
 - **PSP outfit voices setting.** *PSP outfit voices* under More settings picks
   the PSP Outfits mod's files or the English PSP lines that ship unused with
