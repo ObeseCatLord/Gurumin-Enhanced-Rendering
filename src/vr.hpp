@@ -150,7 +150,8 @@ static bool vrLeashPlace = true; // Next update: a new arrival, start at her.
 static float vrLeashYaw;         // Rig yaw of the leash's last update.
 static bool vrLeashYawValid;
 static bool vrFlatScene() {
-  return vrConfig.flatWorldMap && game<int>(vrconst::GameMode) == vrconst::WorldMapMode;
+  return supported && vrConfig.flatWorldMap &&
+         game<int>(vrconst::GameMode) == vrconst::WorldMapMode;
 }
 
 static float vrIniFloat(const char *key, float fallback, float low, float high) {
@@ -793,7 +794,7 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
   Vec3 target = firstPerson ? vrPlayerPosition() + Vec3{0, 0, vrConfig.rig.eyeHeight}
                 : scripted  ? vrGameVector(vrconst::CameraTarget)
                             : vrPlayerPosition();
-  vrRig.anchor = vrAnchor.update(target, dt, vrRig.config);
+  Vec3 roomOffset{};
   if (firstPerson && vrConfig.firstPersonLeash > 0) {
     // The head's horizontal place in the game, from the recentred point.
     Vec3 head = vrRig.direction(vrRig.recenterVector(vrLastHead.p)) * vrRig.unitsPerMeter();
@@ -809,11 +810,14 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
       vrLeashPlace = false;
     }
     vrLeash.limitMeters = vrConfig.firstPersonLeash;
-    bool jumped;
-    vrRig.anchor = vrLeash.update(head, vrRig.anchor, vrRig.unitsPerMeter(), jumped);
-    if (jumped && diagnostics)
-      log("VR first person: she moved away at once (respawn or warp), view placed on her");
+    if (vrLeash.update(head, target, vrRig.unitsPerMeter())) {
+      vrAnchor.reset();
+      if (diagnostics)
+        log("VR first person: she moved away at once (respawn or warp), view placed on her");
+    }
+    roomOffset = vrLeash.offset;
   }
+  vrRig.anchor = vrAnchor.update(target, dt, vrRig.config) - roomOffset;
 }
 
 static bool vrComputeRegions(const gurumin::vr::Request &request) {
@@ -943,9 +947,14 @@ static bool vrCullingPose(float *eye, float *target) {
 // with VRSinglePass=0. Returns false to let the native scene render flat.
 static bool vrSceneRoot(void(__cdecl *native)()) {
   ++vrStatRootCalls;
-  if (vrSession && (vrFlatScene() || manualBookActive()))
-    vrRigSuspend(vrFlatScene());
-  if (!vrSession || !supported || !vrImages.ready || manualBookActive() || vrFlatScene())
+  if (!vrSession || !supported)
+    return false;
+  bool flatScene = vrFlatScene();
+  if (flatScene || manualBookActive()) {
+    vrRigSuspend(flatScene);
+    return false;
+  }
+  if (!vrImages.ready)
     return false;
   vrPollFences();
   if (vrPassFrame != frames && vrFrameSlot < 0)
@@ -1428,7 +1437,7 @@ static void vrPopupEnd() {
 // rejected by SteamVR through wineopenxr.)
 static void vrDrawPalm(IDirect3DDevice9 *d) {
   const auto &request = vrRegionRequest;
-  if (!vrHudSplit() || !request.input.palmShown || !vrImages.overlay || !vrSceneSurface ||
+  if (!request.input.palmShown || !vrImages.overlay || !vrSceneSurface ||
       vrRegionCount < 2 || !drawUP)
     return;
   D3DSURFACE_DESC desc{};
@@ -1582,7 +1591,7 @@ static bool vrPixelPath(IDirect3DDevice9 *d, unsigned slot, bool world) {
                             vrHudHeight);
 }
 
-static void vrPublish(IDirect3DDevice9 *d, bool world) {
+static void vrPublish(IDirect3DDevice9 *d, bool world, bool hudSplit) {
   using namespace gurumin::vr;
   int slot = vrFrameSlot;
   vrFrameSlot = -1;
@@ -1657,7 +1666,7 @@ static void vrPublish(IDirect3DDevice9 *d, bool world) {
     return;
   }
   target.content = world ? (World | Hud) : Screen;
-  if (world && vrHudSplit())
+  if (hudSplit)
     target.content |= gurumin::vr::HudSplit;
   ++(world ? vrStatWorld : vrStatScreen);
   target.sharedImage = zero ? vrImages.generation : 0;
@@ -1767,12 +1776,13 @@ static void vrBeforePresent(IDirect3DDevice9 *d) {
   }
   // presentHook has already advanced `frames`; these flags are per frame.
   bool world = vrPassRan && vrHudRedirected;
+  const bool hudSplit = world && vrHudSplit();
   if (!world && vrFrameSlot < 0 && vrImages.ready)
     vrClaim();
-  if (world)
+  if (hudSplit)
     vrDrawPalm(d);
   if (vrFrameSlot >= 0 && vrImages.ready)
-    vrPublish(d, world);
+    vrPublish(d, world, hudSplit);
   if (world && vrConfig.desktopMirror)
     vrMirror(d);
   if (vrSceneSurface) {

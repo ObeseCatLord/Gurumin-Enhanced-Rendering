@@ -309,15 +309,14 @@ struct HeadLeash {
     offset.x += after.x - before.x;
     offset.y += after.y - before.y;
   }
-  // `head`: the head's game offset from the recentred point (z ignored);
-  // `anchor`: her eye point; `k` game units per metre. Returns the camera
-  // anchor; `jumped` is set when she teleported (the view was re-placed).
-  Vec3 update(Vec3 head, Vec3 anchor, float k, bool &jumped) {
-    Vec3 flat{anchor.x, anchor.y, 0};
-    jumped = false;
+  // Use the unsmoothed player position to detect a warp. A warp places the
+  // view back on Parin and tells the caller to reset its camera filter.
+  bool update(Vec3 head, Vec3 player, float unitsPerMeter) {
+    Vec3 flat{player.x, player.y, 0};
+    bool jumped = false;
     if (lastValid) {
       Vec3 step = flat - last;
-      float jump = jumpMeters * k;
+      float jump = jumpMeters * unitsPerMeter;
       if (dot(step, step) > jump * jump) {
         place(head);
         jumped = true;
@@ -326,10 +325,11 @@ struct HeadLeash {
     last = flat;
     lastValid = true;
     Vec3 e{head.x - offset.x, head.y - offset.y, 0};
-    float distance = std::sqrt(dot(e, e)), limit = std::max(limitMeters, 0.f) * k;
+    float distance = std::sqrt(dot(e, e));
+    float limit = std::max(limitMeters, 0.f) * unitsPerMeter;
     if (distance > limit)
       offset = offset + e * (1 - limit / distance);
-    return anchor - offset;
+    return jumped;
   }
 
 private:

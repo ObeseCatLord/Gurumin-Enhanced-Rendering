@@ -262,33 +262,38 @@ int main() {
   // First-person head leash (k = 100 units per metre, limit 0.2 m).
   {
     HeadLeash leash;
-    bool jumped;
     // Within reach: the head moves freely (camera = anchor + head).
-    Vec3 cam = leash.update({15, 0, 0}, {0, 0, 80}, 100, jumped);
-    assert(!jumped && near(cam.x + 15, 15) && near(cam.z, 80));
+    assert(!leash.update({15, 0, 0}, {0, 0, 80}, 100));
+    assert(near(leash.offset.x, 0) && near(leash.offset.z, 0));
     // Further: the room is pushed back, the camera stays 0.2 m from her.
-    cam = leash.update({60, 0, 0}, {0, 0, 80}, 100, jumped);
-    assert(near(cam.x + 60, 20) && near(leash.offset.x, 40));
+    assert(!leash.update({60, 0, 0}, {0, 0, 80}, 100));
+    assert(near(leash.offset.x, 40));
     // She walks (the stick): the camera comes along.
-    cam = leash.update({60, 0, 0}, {30, 0, 80}, 100, jumped);
-    assert(!jumped && near(cam.x + 60, 30 + 20));
-    // She jumps far at once (respawn, warp): the view starts at her.
-    cam = leash.update({70, 10, 0}, {500, 0, 80}, 100, jumped);
-    assert(jumped && near(cam.x + 70, 500) && near(cam.y + 10, 0));
+    assert(!leash.update({60, 0, 0}, {30, 0, 80}, 100));
+    assert(near(leash.offset.x, 40));
+    // A short warp crosses the threshold even when the filtered step does not.
+    AnchorFilter anchor;
+    RigConfig config;
+    config.firstPerson = true;
+    anchor.update({30, 0, 80}, .01f, config);
+    assert(anchor.update({90, 0, 80}, .01f, config).x - 30 < 50);
+    assert(leash.update({70, 10, 0}, {90, 0, 80}, 100));
+    assert(near(leash.offset.x, 70) && near(leash.offset.y, 10));
     // Arriving with the head away from the recentred point: start at her.
     HeadLeash arrived;
     arrived.place({150, 60, 0});
-    cam = arrived.update({150, 60, 0}, {0, 0, 80}, 100, jumped);
-    assert(near(cam.x + 150, 0) && near(cam.y + 60, 0));
+    assert(!arrived.update({150, 60, 0}, {0, 0, 80}, 100));
+    assert(near(arrived.offset.x, 150) && near(arrived.offset.y, 60));
     // A turn pivots on the head: the camera does not move.
     HeadLeash turn;
     Vec3 before{200, 0, 0}, after{200 * std::cos(.5f), 200 * std::sin(.5f), 0};
     turn.place({190, 0, 0}); // The head 10 cm ahead of her.
-    cam = turn.update(before, {0, 0, 80}, 100, jumped);
-    assert(near(cam.x + before.x, 10, 1e-3f));
+    assert(!turn.update(before, {0, 0, 80}, 100));
+    assert(near((before - turn.offset).x, 10, 1e-3f));
     turn.turned(before, after);
-    cam = turn.update(after, {0, 0, 80}, 100, jumped);
-    assert(near(cam.x + after.x, 10, 1e-3f) && near(cam.y + after.y, 0, 1e-3f));
+    assert(!turn.update(after, {0, 0, 80}, 100));
+    Vec3 viewAfter = after - turn.offset;
+    assert(near(viewAfter.x, 10, 1e-3f) && near(viewAfter.y, 0, 1e-3f));
   }
   std::puts("vr_math_test passed");
 }

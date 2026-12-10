@@ -289,6 +289,19 @@ int main() {
   gameBase = reinterpret_cast<uintptr_t>(fakeGame.data());
   game<unsigned>(0x1de47f4) = 1;
   QueryPerformanceFrequency(&frequency);
+  vrFaceGameplay = true;
+  assert(vrHudSplit());
+  vrNoteHudQuad(7, 387, 120, 471); // Minimap fits inside its own corner.
+  vrNoteHudQuad(0, 0, 640, 480); // Full-screen backdrop.
+  assert(vrHudSplit());
+  vrNoteHudQuad(25, 350, 450, 460); // Dialogue crosses the palm HUD.
+  assert(!vrHudSplit());
+  vrForeignHudTime = nowSeconds() - 1;
+  assert(vrHudSplit());
+  vrNoteHudQuad(520, 360, 630, 465); // Shop panel crosses the Menu corner.
+  assert(!vrHudSplit());
+  vrFaceGameplay = false;
+  vrForeignHudTime = -10;
   char root[0x800]{}, bone[0x800]{}, child[0x800]{}, other[0x800]{};
   std::vector<char> controller(0x5620);
   *reinterpret_cast<char **>(controller.data() + 0x1108) = bone;

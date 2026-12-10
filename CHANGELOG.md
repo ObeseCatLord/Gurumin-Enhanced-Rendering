@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.1 — 2026-12-09
 
 - **VR first person: the view stays with Parin.** Your head may stray at
   most 20 cm from her body; stepping further in your room moves the room
