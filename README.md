@@ -23,6 +23,13 @@ These mods add the PSP only outfits to the PC version
 
 I recommend mods from [Tenome](https://github.com/Tenome/Gurumin-Modding) which include script fixes, Japanese voice acting, and other enhancements
 
+TLDR:
+- Install a fresh copy of Gurumin
+- Install the Enhanced Rendering Mod
+- Install the PSP Outfits (JP or EN)
+- Install the Script Fixes
+- Play the game
+
 ## Features
 
 - Actual higher internal rendering resolution, including hor+ ultrawide
