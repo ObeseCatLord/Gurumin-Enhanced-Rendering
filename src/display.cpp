@@ -1744,6 +1744,9 @@ static HRESULT WINAPI drawHook(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, UINT n,
       }
       float x = (xmin + xmax) * 320.f / uiWidth(),
             y = (ymin + ymax) * 240.f / outputHeight;
+      if (vrHudRedirected && hudDepth && !worldDepth && !cursorDepth)
+        vrNoteHudQuad(xmin * 640.f / uiWidth(), ymin * 480.f / outputHeight,
+                      xmax * 640.f / uiWidth(), ymax * 480.f / outputHeight);
       // VR keeps the whole HUD (and full-screen menus such as the map) on
       // its centred 4:3 canvas: the headset shows only that part.
       if (hudDepth && !worldDepth && !cursorDepth && !(vrSession && vrHostConnected())) {

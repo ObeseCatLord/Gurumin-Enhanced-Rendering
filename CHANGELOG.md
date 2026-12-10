@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **VR first person: the view stays with Parin.** Your head may stray at
+  most 20 cm from her body; stepping further in your room moves the room
+  with you, so the view no longer drifts away from her or into walls. The
+  view starts on her again when you enter an area, respawn or leave a
+  scripted scene, and turning pivots on your head (`VRFirstPersonLeash`).
+  The game is never sent any movement: walking in your room does not walk
+  her.
+- **Wrist HUD.** While a dialogue or shop box reaches into the map, money or
+  Menu corners, the whole HUD stays on its panel instead of losing those
+  corners to the palm.
+- **World map in VR.** The world map (the island over the clouds) is shown
+  on the flat screen panel, with its own stick controls: in the headset, the
+  view glided over the island with the map cursor (`VRFlatWorldMap`).
+- **Steadier flat screen in VR.** The flat screen (world map, title, menus
+  shown flat) stays still in the room while you look around it, and glides
+  back in front of you once you look more than about 30 degrees away or move
+  30 cm, instead of trailing every head movement.
+
 ## 1.4.0 — 2026-12-06
 
 - **VR first person.** A third VR scale, *First person*, in the launcher's

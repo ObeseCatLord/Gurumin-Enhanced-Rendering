@@ -167,6 +167,22 @@ int main() {
   for (int i = 0; i < 400; ++i) follow.update(turned, 0.011f);
   assert(near(follow.yaw, 1.0f, 1e-3f));
   Pose panel = follow.panel(1.4f);
+  {
+    // Hold zone: small turns leave the panel still; a big one brings it back.
+    SoftFollow held;
+    held.holdYaw = 30 * Pi / 180;
+    held.holdPitch = 25 * Pi / 180;
+    held.holdMeters = .3f;
+    held.update({{}, {0, 1.6f, 0}}, 0.011f);
+    Pose small{yawRotation(.3f), {.1f, 1.6f, 0}};
+    for (int i = 0; i < 100; ++i) held.update(small, 0.011f);
+    assert(near(held.yaw, 0) && near(held.position.x, 0) && !held.catching);
+    Pose big{yawRotation(.8f), {0, 1.6f, 0}};
+    held.update(big, 0.011f);
+    assert(held.catching && held.yaw > 0);
+    for (int i = 0; i < 400; ++i) held.update(big, 0.011f);
+    assert(!held.catching && near(held.yaw, .8f, .04f));
+  }
   Vec3 f = rotate(turned.q, {0, 0, -1});
   assert(near(panel.p.x, f.x * 1.4f, 1e-2f) && near(panel.p.z, f.z * 1.4f, 1e-2f));
   // Rotation from axes reproduces them.
@@ -242,6 +258,37 @@ int main() {
     panelCorners({{0, 0, 0, 1}, {0, 0, -1}}, 2, 1, corners);
     assert(near(corners[0].x, -1) && near(corners[0].y, .5f) && near(corners[3].x, 1) &&
            near(corners[3].y, -.5f) && near(corners[2].z, -1));
+  }
+  // First-person head leash (k = 100 units per metre, limit 0.2 m).
+  {
+    HeadLeash leash;
+    bool jumped;
+    // Within reach: the head moves freely (camera = anchor + head).
+    Vec3 cam = leash.update({15, 0, 0}, {0, 0, 80}, 100, jumped);
+    assert(!jumped && near(cam.x + 15, 15) && near(cam.z, 80));
+    // Further: the room is pushed back, the camera stays 0.2 m from her.
+    cam = leash.update({60, 0, 0}, {0, 0, 80}, 100, jumped);
+    assert(near(cam.x + 60, 20) && near(leash.offset.x, 40));
+    // She walks (the stick): the camera comes along.
+    cam = leash.update({60, 0, 0}, {30, 0, 80}, 100, jumped);
+    assert(!jumped && near(cam.x + 60, 30 + 20));
+    // She jumps far at once (respawn, warp): the view starts at her.
+    cam = leash.update({70, 10, 0}, {500, 0, 80}, 100, jumped);
+    assert(jumped && near(cam.x + 70, 500) && near(cam.y + 10, 0));
+    // Arriving with the head away from the recentred point: start at her.
+    HeadLeash arrived;
+    arrived.place({150, 60, 0});
+    cam = arrived.update({150, 60, 0}, {0, 0, 80}, 100, jumped);
+    assert(near(cam.x + 150, 0) && near(cam.y + 60, 0));
+    // A turn pivots on the head: the camera does not move.
+    HeadLeash turn;
+    Vec3 before{200, 0, 0}, after{200 * std::cos(.5f), 200 * std::sin(.5f), 0};
+    turn.place({190, 0, 0}); // The head 10 cm ahead of her.
+    cam = turn.update(before, {0, 0, 80}, 100, jumped);
+    assert(near(cam.x + before.x, 10, 1e-3f));
+    turn.turned(before, after);
+    cam = turn.update(after, {0, 0, 80}, 100, jumped);
+    assert(near(cam.x + after.x, 10, 1e-3f) && near(cam.y + after.y, 0, 1e-3f));
   }
   std::puts("vr_math_test passed");
 }

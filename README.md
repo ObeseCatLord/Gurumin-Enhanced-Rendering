@@ -105,6 +105,11 @@ turn to walk away, and holding GUARD while moving dodges in the stick's
 direction (`VRFirstPersonDodge=0` keeps her facing where you look;
 `VRFirstPersonStrafe=0` lets her turn toward where she walks,
 `VRFirstPersonTurnParin=0` stops her turning with your head while standing).
+You can lean and look around, but your view stays within 20 cm of her body:
+step further in your room and the room moves with you instead, so the view
+stays with her and out of walls (walking in your room does not walk her).
+Entering an area, respawning or leaving a scripted scene starts the view on
+her again (`VRFirstPersonLeash`, in metres; 0 removes the limit).
 Hold the right stick straight up or
 down to raise or lower your eye height; it is saved as `VRFirstPersonHeight`
 (game units above her feet, about 100 per metre). Click both sticks to
@@ -119,8 +124,8 @@ and VR settings* picks the left or right palm or turns it off, `VRPalmHud`;
 over enemies and over the current target, and the speech popups over
 characters (an enemy's heart bubble), are drawn at the character, in both
 eyes, rather than on the panel (`VRWorldMarkers`, 0 keeps them on the panel). The Menu button corner is left out; the top
-of the HUD stays where it was, and menus and dialogue show the whole HUD as
-before.
+of the HUD stays where it was, and menus, dialogue and shop boxes that reach
+into those corners show the whole HUD as before.
 Scripted scenes switch to the life-size third-person
 view, so you still see what the scene shows, and you return to Parin's eyes
 when gameplay resumes; set `VRFirstPersonCutscenes=1` to stay in her eyes.

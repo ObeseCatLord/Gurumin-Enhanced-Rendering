@@ -31,6 +31,10 @@ constexpr uintptr_t SceneShrinkX = 0x1de8d58, SceneShrinkY = 0x1de8d5c;
 // directions, 21+ other axes).
 constexpr uintptr_t PadAttack = 0x1df37dc;
 constexpr uintptr_t PadGuard = 0x1df3804; // PAD01, GUARD (dodges while moving).
+// Top-level game mode (0x20c92a picks its setup): 1 field, 10 title, 15 the
+// world map (the island over the clouds, 0x231890: moya*/kumo* models).
+constexpr uintptr_t GameMode = 0x620814;
+constexpr int WorldMapMode = 15;
 constexpr uintptr_t UseGamepad = 0x1df37c8, XInputModule = 0x1e280d4,
                     DInputDevice = 0x1e280e8;
 constexpr uintptr_t Tick = 0x1de47f4, Scene = 0xf32c78, MapName = 0x527110;
@@ -67,6 +71,12 @@ struct VrConfig {
   // First person: pulling the stick back, or holding GUARD while moving, lets
   // Parin face the walk so she walks away or dodges that way.
   bool firstPersonDodge = true;
+  // First person: metres the head may stray from Parin's body before the
+  // room is pushed back (0: no limit).
+  float firstPersonLeash = .2f;
+  // The world map is shown on the flat screen: in the world, the view glided
+  // over the island with the map cursor.
+  bool flatWorldMap = true;
   // LB (left grip, and the left bumper on the Steam Frame) presses the game's
   // ATTACK button instead of LB, which only turns the flat camera.
   bool leftBumperAttack = true;
@@ -135,6 +145,13 @@ static double vrEyeHeightChanged;
 static double vrMoveTime; // Last tick the game read a left-stick move.
 static bool vrMoveBack;   // That move pointed backward.
 static bool vrGuardHeld;  // The pad button bound to GUARD is down.
+static gurumin::vr::HeadLeash vrLeash;
+static bool vrLeashPlace = true; // Next update: a new arrival, start at her.
+static float vrLeashYaw;         // Rig yaw of the leash's last update.
+static bool vrLeashYawValid;
+static bool vrFlatScene() {
+  return vrConfig.flatWorldMap && game<int>(vrconst::GameMode) == vrconst::WorldMapMode;
+}
 
 static float vrIniFloat(const char *key, float fallback, float low, float high) {
   char text[64];
@@ -169,6 +186,8 @@ static void loadVrConfig() {
   vrConfig.firstPersonTurnParin = readInt("VRFirstPersonTurnParin", 1) != 0;
   vrConfig.firstPersonStrafe = readInt("VRFirstPersonStrafe", 1) != 0;
   vrConfig.firstPersonDodge = readInt("VRFirstPersonDodge", 1) != 0;
+  vrConfig.firstPersonLeash = vrIniFloat("VRFirstPersonLeash", .2f, 0, 2);
+  vrConfig.flatWorldMap = readInt("VRFlatWorldMap", 1) != 0;
   vrConfig.leftBumperAttack = readInt("VRLeftBumperAttack", 1) != 0;
   vrConfig.firstPersonTurnSpeed = float(modernSettings.vrTurnSpeed); // VRSmoothTurnSpeed
   r.invertX = modernSettings.invertX;
@@ -616,8 +635,29 @@ static bool vrFaceGameplay; // First person gameplay this frame.
 // The palm part of the HUD canvas (u0, v0, u1, v1): map and money counters.
 constexpr float vrPalmRect[4] = {0, 380.f / 480, 335.f / 640, 1};
 static gurumin::vr::Request vrRegionRequest; // The request the eye regions came from.
+// Last time a HUD quad other than the palm's own crossed into its corners
+// (a shop or dialog box): the split waits until they are gone.
+static double vrForeignHudTime = -10;
+static void vrNoteHudQuad(float x0, float y0, float x1, float y1) {
+  // Full-screen fades and backdrops cover everything without being cut.
+  if (x1 - x0 > 600 && y1 - y0 > 440)
+    return;
+  constexpr float slack = 4;
+  const float corners[2][4] = {{vrPalmRect[0] * 640, vrPalmRect[1] * 480, vrPalmRect[2] * 640, 480},
+                               {590, vrPalmRect[1] * 480, 640, 480}};
+  for (auto &r : corners) {
+    bool overlaps = x1 > r[0] && x0 < r[2] && y1 > r[1] && y0 < r[3];
+    bool inside = x0 >= r[0] - slack && x1 <= r[2] + slack && y0 >= r[1] - slack &&
+                  y1 <= r[3] + slack;
+    if (overlaps && !inside) {
+      vrForeignHudTime = nowSeconds();
+      return;
+    }
+  }
+}
 static bool vrHudSplit() {
-  return vrFaceGameplay && vrConfig.palmHud > 0 && !game<int>(vrconst::MenuOpen);
+  return vrFaceGameplay && vrConfig.palmHud > 0 && !game<int>(vrconst::MenuOpen) &&
+         nowSeconds() - vrForeignHudTime > .4;
 }
 static void vrFacePlayerToGaze(double now) {
   bool moving = now - vrMoveTime < .2;
@@ -652,6 +692,17 @@ static uintptr_t __fastcall vrActorUpdateHook(char *actor, void *, uintptr_t a, 
 }
 
 // Once per frame: recenter, stick steering and anchor following.
+// The rig is not updated while the game shows flat (the world map, the
+// manual): drop what it last asked of Parin. `newPlace`: whatever follows is
+// a new arrival (even the area just left), so the view faces the way the
+// game's camera looks then and starts at her.
+static void vrRigSuspend(bool newPlace) {
+  vrFaceGameplay = false;
+  if (newPlace) {
+    vrRigScene = -1;
+    vrLeashPlace = true;
+  }
+}
 static void vrUpdateRig(const gurumin::vr::Input &input) {
   using namespace gurumin::vr;
   if (vrRigFrame == frames)
@@ -664,7 +715,7 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
   bool scripted = !fixedGameplayOrbit();
   // First person during gameplay. Scripted scenes may move the camera far from
   // Parin, so they keep the third-person framing unless VRFirstPersonCutscenes.
-  bool gameplay = vrGameplayView(now);
+  bool gameplay = vrGameplayView(now) && !vrFlatScene();
   bool firstPerson = vrConfig.rig.firstPerson && (gameplay || vrConfig.firstPersonCutscenes);
   vrRig.config.firstPerson = firstPerson;
   // First person has no camera to steer: the right stick only turns you.
@@ -676,6 +727,13 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
     vrFirstPersonActive = firstPerson;
     vrRig.resetFraming();
     vrAnchor.reset();
+    vrLeashPlace = true;
+    // The leash lets you walk far from the recentred point: the scene's
+    // framing (or her eyes, back from it) starts where you stand now.
+    if (vrConfig.firstPersonLeash > 0 && vrHeadValid) {
+      vrRig.recenterPosition.x = vrLastHead.p.x;
+      vrRig.recenterPosition.z = vrLastHead.p.z;
+    }
     log("VR first person %s", firstPerson ? "active" : "paused for a scripted scene");
   }
   if (input.headValid) {
@@ -693,6 +751,7 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
     memcpy(vrRigMap, map, sizeof(map));
     vrOrientFromNativeCamera();
     vrAnchor.reset();
+    vrLeashPlace = true;
   }
   if (!vrRig.oriented)
     vrOrientFromNativeCamera();
@@ -705,6 +764,7 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
     vrRig.resetFraming();
     vrOrientFromNativeCamera();
     vrAnchor.reset();
+    vrLeashPlace = true;
     log("VR recentered yaw=%.3f", vrRig.yaw);
     vrRecenterRequested = false;
   }
@@ -734,6 +794,26 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
                 : scripted  ? vrGameVector(vrconst::CameraTarget)
                             : vrPlayerPosition();
   vrRig.anchor = vrAnchor.update(target, dt, vrRig.config);
+  if (firstPerson && vrConfig.firstPersonLeash > 0) {
+    // The head's horizontal place in the game, from the recentred point.
+    Vec3 head = vrRig.direction(vrRig.recenterVector(vrLastHead.p)) * vrRig.unitsPerMeter();
+    if (vrLeashYawValid && vrRig.yaw != vrLeashYaw) {
+      // A turn rotates the room's game axes: pivot on the head.
+      float d = vrRig.yaw - vrLeashYaw, c = std::cos(-d), s = std::sin(-d);
+      vrLeash.turned({head.x * c - head.y * s, head.x * s + head.y * c, 0}, head);
+    }
+    vrLeashYaw = vrRig.yaw;
+    vrLeashYawValid = true;
+    if (vrLeashPlace) {
+      vrLeash.place(head);
+      vrLeashPlace = false;
+    }
+    vrLeash.limitMeters = vrConfig.firstPersonLeash;
+    bool jumped;
+    vrRig.anchor = vrLeash.update(head, vrRig.anchor, vrRig.unitsPerMeter(), jumped);
+    if (jumped && diagnostics)
+      log("VR first person: she moved away at once (respawn or warp), view placed on her");
+  }
 }
 
 static bool vrComputeRegions(const gurumin::vr::Request &request) {
@@ -832,7 +912,8 @@ static bool vrCullingPose(float *eye, float *target) {
   using namespace gurumin::vr;
   vrCullPoseValid = false;
   if (!vrSession || !supported || !vrImages.ready || !vrHaveRequest || !vrRig.recentered ||
-      !vrHeadValid || !vrLastEyesValid || !vrHostConnected() || manualBookActive()) {
+      !vrHeadValid || !vrLastEyesValid || !vrHostConnected() || manualBookActive() ||
+      vrFlatScene()) {
     vrRestoreProjection();
     return false;
   }
@@ -862,7 +943,9 @@ static bool vrCullingPose(float *eye, float *target) {
 // with VRSinglePass=0. Returns false to let the native scene render flat.
 static bool vrSceneRoot(void(__cdecl *native)()) {
   ++vrStatRootCalls;
-  if (!vrSession || !supported || !vrImages.ready || manualBookActive())
+  if (vrSession && (vrFlatScene() || manualBookActive()))
+    vrRigSuspend(vrFlatScene());
+  if (!vrSession || !supported || !vrImages.ready || manualBookActive() || vrFlatScene())
     return false;
   vrPollFences();
   if (vrPassFrame != frames && vrFrameSlot < 0)
@@ -1809,6 +1892,11 @@ static void vrInputOverlay(int *state) {
       state[0] = axis(lx);
       state[1] = axis(-ly);
     }
+    // The flat world map is the game's own view: the right stick is its own.
+    if (vrFlatScene() && std::hypot(input.stick[1][0], input.stick[1][1]) > .15f) {
+      state[3] = axis(input.stick[1][0]);
+      state[4] = axis(-input.stick[1][1]);
+    }
     float lt = input.trigger[0], rt = input.trigger[1];
     if (lt > .05f || rt > .05f)
       state[2] = int(std::clamp(0x8000L + std::lround((lt - rt) * 255.f) * 0x80L, 0L, 0xffffL));
@@ -1862,7 +1950,7 @@ static void vrInputOverlay(int *state) {
     if (!left && !right)
       vrChord = false;
   }
-  if (vrHostConnected() && vrImages.ready) {
+  if (vrHostConnected() && vrImages.ready && !vrFlatScene()) {
     state[3] = 0x8000;
     state[4] = 0x8000;
   }
@@ -1879,7 +1967,8 @@ static bool vrMovement(uintptr_t caller, float stickX, float stickY, float *outX
   }
   if (!vrSession || caller != 0x21d499 || !vrHeadValid || !vrRig.recentered ||
       !vrHostConnected() || (stickX == 0 && stickY == 0) ||
-      game<int>(vrconst::MenuOpen) || !cameraMovementOutputsIndependent(outX, outY))
+      game<int>(vrconst::MenuOpen) || vrFlatScene() ||
+      !cameraMovementOutputsIndependent(outX, outY))
     return false;
   float gx, gy;
   if (!vrRig.gaze(vrLastHead, gx, gy))

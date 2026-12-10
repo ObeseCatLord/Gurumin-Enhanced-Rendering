@@ -649,6 +649,18 @@ struct Host {
   bool cachedWorld = false, cachedHud = false, cachedScreen = false;
   GameState game{};
   SoftFollow follow;
+  // The flat screen stays put in the room while you look around it, and
+  // glides back in front once you look well away: a panel that trails every
+  // head movement never sits still and is tiring to watch.
+  SoftFollow screenFollow = [] {
+    SoftFollow f;
+    f.holdYaw = 30 * gurumin::vr::Pi / 180;
+    f.holdPitch = 25 * gurumin::vr::Pi / 180;
+    f.holdMeters = .3f;
+    f.angleTime = .25f;
+    f.positionTime = .25f;
+    return f;
+  }();
   std::vector<uint8_t> zeros; // Blanking source for the HUD split.
   uint32_t sessionGeneration = 0;
   uint64_t inputSequence = 0, requestSequence = 0;
@@ -965,6 +977,7 @@ struct Host {
     for (auto &p : outstanding)
       p.deadline = 0; // Expire; reaped under the lock.
     follow.reset();
+    screenFollow.reset();
   }
   // Retire our requests that are too old; never touch a Rendering slot
   // except to cancel it (only the game may finish Rendering).
@@ -1438,14 +1451,18 @@ struct Host {
           pollEyes();
         if (GetTickCount64() >= cachedDeadline)
           cachedWorld = cachedHud = cachedScreen = false;
-        if (input.headValid)
+        if (!cachedScreen)
+          screenFollow.reset(); // Shown again: it starts in front of you.
+        if (input.headValid) {
           follow.update(input.head, dt);
-        if (cachedScreen && hud.ownership.previousImageAvailable() && follow.initialized) {
+          screenFollow.update(input.head, dt);
+        }
+        if (cachedScreen && hud.ownership.previousImageAvailable() && screenFollow.initialized) {
           float width = game.screenWidthMeters;
           quad.space = local;
           quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
           quad.subImage = hud.subimage();
-          quad.pose = xrPose(follow.panel(game.screenDistance));
+          quad.pose = xrPose(screenFollow.panel(game.screenDistance));
           quad.size = {width, width * hud.height / float(hud.width)};
           layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader *>(&quad));
           if (probing > 0 && frames % 500 == 0)
