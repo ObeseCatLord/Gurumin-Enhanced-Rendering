@@ -76,6 +76,10 @@ struct ModernSettings {
   // The Kimono (Jan 1-3) and the PSP Santa outfit (Dec 24-25) in the closet
   // all year.
   bool seasonalOutfitsAllYear = false;
+  // Dialogue, menu and subtitle text drawn with a TrueType font at output
+  // resolution instead of the game's 17-pixel bitmap font.
+  bool sharpText = false, sharpTextBold = false;
+  char sharpTextFont[32] = "MS PGothic";
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
 // PSP outfits, present only when the separate PSP Outfits mod is installed.

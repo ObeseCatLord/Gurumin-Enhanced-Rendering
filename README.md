@@ -98,6 +98,17 @@ Kimono on January 1–3, the Santa outfit on December 24 from 19:00 and on
 December 25. *In the closet all year* offers both on every day (the Santa
 outfit needs the PSP Outfits mod).
 
+**Text font** (also under **More settings**) draws the dialogue boxes, speech
+bubbles, menus and subtitles with a TrueType font at your screen resolution
+instead of the game's 17-pixel bitmap font, which turns blocky when scaled to
+1080p or 4K. *MS PGothic (sharp)* keeps the original look (the bitmap font was
+made from it), only crisp. Latin fonts such as Segoe UI or Arial are offered when
+installed; they are narrower, so their letters are spaced out to keep every
+line where the game puts it. The game's layout, line breaks and colours do not
+change. INI keys: `SharpText`, `SharpTextFont` (any installed font name),
+`SharpTextBold`. Only the characters the game's text can hold (Shift-JIS) are
+drawn.
+
 **Costume voices** come from the PSP version and play as they did there, for
 the costume Parin is drawn in: the Nurse, Swimsuit and Santa lines always, the
 others with their helmet (Kimono with the Magic Hood, Work Uniform with the

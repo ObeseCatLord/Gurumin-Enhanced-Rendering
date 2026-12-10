@@ -747,3 +747,64 @@ Runtime evidence (E: test install with the PSP Outfits mod, Leopard save):
 - Run (E: copy, closet-fix map.itm, UNLCK save): `closet hook=0 date hook=0
   pspOutfitsMod=1`; Samurai (14), Princess (15), Witch (17), Kimono (7) and
   Santa (18) equipped and drawn (log `model=` lines; user confirmed Santa).
+
+## 2026-12-10: Sharp text (TrueType font at output resolution)
+
+Static evidence (EN game.exe; JP Font_Init 0x101455d0 = EN 0x7a1b50 from
+gurumin-decomp's jp_en_map_full.tsv):
+- Font object VA 0xda747c (Font_Init's only caller 0x609f70). Fields: +0xc
+  32 slot buffers (640-texel stride, ARGB4444), +0x8c 32 cached strings
+  (0x100 each), +0x208c slot texture resource numbers ("tex00".."tex31",
+  0x71c5b0(name, 640, 32)), +0x210c age, +0x218c colour, +0x220c key float,
+  +0x228c width, +0x230c height, +0x238c ddfont8 records (null: GDI fallback),
+  +0x2390 second table (used for 0x818f), +0x2398 digit width.
+- Draw entry points 0x78fa70, 0x78fd50, 0x790350 (thiscall on the object):
+  look up (string, colour, key) in the 32 slots; on a miss pick a random slot,
+  rasterize with 0x7a2790(buffer, 0, 0, text, colour4444, 0), upload with
+  0x77d2e0(0, 0, width+4, 18, 0x500, buffer) and draw the quad with sprite
+  0x78ae20 (UV 0.5/640..(w-0.5)/640, 0.5/32..17.5/32) or, clipped, 0x71d180.
+- Rasterizer 0x7a2790: '0'-'9' -> full-width digits advancing the digit width;
+  '-.:!?<>()|^'' -> fixed codes; '_' 1 texel; '[NN' colour; 'sNNN' moves to
+  NNN*1.13636; ' ' -> 0x8140 (5 texels transparent, advance 6); A-Z/a-z ->
+  0x8260+/0x8281+; else two bytes Shift-JIS. Blit 0x7a3720: record index
+  (code-0x8141)*72 words (0x1c0 fallback), width bits 9..13 of word 3, fixed
+  widths 4 (0x8143/0x8144/0x8166), 10 (0x8149), digit width (0x824f-0x8258);
+  advance width+1. src/sharp_text_layout.hpp replays this walk.
+- The slot resources have entry[7] set: 0x7a58b0 binds the device copy kept by
+  0x7a11e0 in the table at VA 0x21ff508 [entry[5]], not entry[0].
+
+Implementation: MinHook on 0x7a2790 (only with SharpText=1) calls the game's
+rasterizer, replays the layout (its width must equal the game's return value,
+else the slot keeps the bitmap), and renders the glyphs with GDI
+(ANTIALIASED_QUALITY, cell height 17*scale) into a 640*scale x 18*scale
+A8R8G8B8 managed texture per slot; scale = ceil(output height / 480), capped
+by MaxTextureWidth and 8. Each DrawPrimitiveUP whose stage-0 texture is a slot's
+device texture is drawn with the sharp texture (V scaled by 32/18, linear
+filtering, clamp) and the game's texture and sampler states are restored.
+Full-width Latin forms are kept when the font has them about as wide as the
+bitmap glyph (MS PGothic), else drawn as ASCII; runs of glyphs keep the font's
+advances, spread by 0.8-1.3 to the game's span, from the line's left edge.
+
+Runtime evidence (E: test copy, 1920x1080 borderless on a 2912x1638 desktop,
+Diagnostics=1; logs and zooms in build/sharp-text-test-backup):
+- SharpText=0: no hook installed; main menu and the opening subtitle
+  ("...live with you. Remember?") show the blocky 17-texel font.
+- SharpText=1, MS PGothic: `Sharp text hook=0`, font used "MS PGothic"
+  (logged in Japanese) scale=3 fullWidth=1; every line `ok=1`, no layout
+  mismatch in five runs; text quads 38 px high for 17 rows (2.25 px per texel).
+  Main menu, Motoro's hint bubble, the opening subtitles ("You must be
+  tired."), Hyperbolic's speech bubble and the HUD name are crisp with the
+  original shapes and positions.
+- First build compared against entry[0] and never substituted (managed=1);
+  second build centred each glyph in its box (uneven "Ite m"); fixed as above.
+- Segoe UI: the first test read U+00FF instead of U+FF21 (escape lost in an
+  edit), so font-linked em-wide forms overflowed; after the fix ASCII glyphs,
+  runs across spaces and the left edge read correctly ("Start New Game",
+  "Confirm Name").
+- One Segoe run ended silently about 11 s after start with no fault record or
+  log entry; the relaunch and later runs did not repeat it. Not explained.
+- Test copy files, %APPDATA%\FALCOM\GURUMIN\config.ini and system.sav
+  restored to their backed-up hashes afterwards.
+
+Follow-up: text outside Shift-JIS (full Unicode) needs the scripts and the
+layout to carry other characters; out of scope here.
