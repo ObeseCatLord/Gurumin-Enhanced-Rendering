@@ -57,3 +57,6 @@ static bool vrAnchoredSprite(void *texture, int x0, int y0, int x1, int y1, floa
 static bool vrPopupBegin(const void *matrix);
 static bool vrHostConnected(); // The OpenXR host is running (headset shown).
 static void vrPopupEnd();
+// A HUD quad drawn to the VR canvas (640x480 units): a dialog or shop panel
+// reaching into the palm corners keeps the HUD whole on the head panel.
+static void vrNoteHudQuad(float x0, float y0, float x1, float y1);

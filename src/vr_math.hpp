@@ -288,14 +288,70 @@ struct Rig {
   }
 };
 
+// First person: the head may stray from Parin's body by at most `limitMeters`
+// (lean, look around); beyond, the room is pushed back instead, so the view
+// stays with her and out of the walls she keeps from. The game is never fed
+// any input: walking in the room does not walk her. On arrival (a new area,
+// a respawn or any other jump of hers) the view starts at her again.
+struct HeadLeash {
+  Vec3 offset{}; // Game units: the room's shift, subtracted from the anchor.
+  float limitMeters = .2f;
+  float jumpMeters = .5f; // Her move in one update that is a teleport.
+  // A new arrival: the camera starts at her, wherever the head is in the room.
+  void place(Vec3 head) {
+    offset = {head.x, head.y, 0};
+    lastValid = false;
+  }
+  // The rig turned the room's game axes: pivot on the head, so the view does
+  // not move. `before`/`after`: the head's game offset under the old and new
+  // yaw.
+  void turned(Vec3 before, Vec3 after) {
+    offset.x += after.x - before.x;
+    offset.y += after.y - before.y;
+  }
+  // `head`: the head's game offset from the recentred point (z ignored);
+  // `anchor`: her eye point; `k` game units per metre. Returns the camera
+  // anchor; `jumped` is set when she teleported (the view was re-placed).
+  Vec3 update(Vec3 head, Vec3 anchor, float k, bool &jumped) {
+    Vec3 flat{anchor.x, anchor.y, 0};
+    jumped = false;
+    if (lastValid) {
+      Vec3 step = flat - last;
+      float jump = jumpMeters * k;
+      if (dot(step, step) > jump * jump) {
+        place(head);
+        jumped = true;
+      }
+    }
+    last = flat;
+    lastValid = true;
+    Vec3 e{head.x - offset.x, head.y - offset.y, 0};
+    float distance = std::sqrt(dot(e, e)), limit = std::max(limitMeters, 0.f) * k;
+    if (distance > limit)
+      offset = offset + e * (1 - limit / distance);
+    return anchor - offset;
+  }
+
+private:
+  Vec3 last{};
+  bool lastValid = false;
+};
+
 // Host-side HUD placement: follows the head softly, trailing behind turns
-// and movement, without roll. Runs in OpenXR LOCAL space.
+// and movement, without roll. Runs in OpenXR LOCAL space. With a hold zone
+// (holdYaw > 0) it stays still in the room until the gaze leaves the zone,
+// then glides back in front and settles again.
 struct SoftFollow {
   Vec3 position{};
   float yaw = 0, pitch = 0;
   bool initialized = false;
   float angleTime = .3f, positionTime = .15f;
-  void reset() { initialized = false; }
+  float holdYaw = 0, holdPitch = 0, holdMeters = 0; // Radians, radians, metres.
+  bool catching = false;
+  void reset() {
+    initialized = false;
+    catching = false;
+  }
   void update(const Pose &head, float dt) {
     if (!finite(head))
       return;
@@ -310,11 +366,23 @@ struct SoftFollow {
       initialized = true;
       return;
     }
+    float turn = wrapAngle(targetYaw - yaw), tilt = targetPitch - pitch;
+    Vec3 move = head.p - position;
+    float moved = std::sqrt(dot(move, move));
+    if (holdYaw > 0) {
+      if (!catching && (std::abs(turn) > holdYaw || std::abs(tilt) > holdPitch ||
+                        moved > holdMeters))
+        catching = true;
+      if (!catching)
+        return;
+      if (std::abs(turn) < 2 * Pi / 180 && std::abs(tilt) < 2 * Pi / 180 && moved < .03f)
+        catching = false;
+    }
     float a = 1 - std::exp(-dt / angleTime);
     float p = 1 - std::exp(-dt / positionTime);
-    yaw = wrapAngle(yaw + wrapAngle(targetYaw - yaw) * a);
-    pitch += (targetPitch - pitch) * a;
-    position = position + (head.p - position) * p;
+    yaw = wrapAngle(yaw + turn * a);
+    pitch += tilt * a;
+    position = position + move * p;
   }
   // `drop` pitches the panel below the followed gaze (radians).
   Pose panel(float distance, float drop = 0) const {
