@@ -96,6 +96,56 @@ for the PC costumes ship with the game; the PSP outfit voices come with the PSP
 Outfits mod. The mod adds their sound table rows when the game's map file lacks
 them.
 
+**Costume files.** Each costume's model is in `3ddata`, its voice files are in
+`wav` and its rows are in the sound table of `bin\map.itm`. Lines 151–165 of the
+sound table are Parin's attack and hurt lines. A costume's set replaces them
+while she wears its helmet (or always, where no helmet is listed).
+
+| # | Costume | Model (`3ddata`) | Voices (`wav`) | Lines need | Files from |
+|---|---|---|---|---|---|
+| 0 | Normal Clothes | `char02b0.it3` | `vse02_*` | — | PC game |
+| 1 | Monkey Suit | `char02b1.it3` | `vse03_*` | Monkey Hat | PC game |
+| 2 | Pajamas | `char02b2.it3` | `vse05_*` | Nightcap | PC game |
+| 3 | Chinese Dress | `char02b3.it3` | `vse07_*` | Hair Buns | PC game |
+| 4 | Gothic Lolita Maid | `char02b4.it3` | `vse06_*` | Maid Hat | PC game |
+| 5 | School Uniform | `char02b5.it3` | `vse04_*` | Cat Ears | PC game |
+| 6 | Popon | `char02b6.it3`, `spscop.it3` | `vse40_*` | — | PC game |
+| 7 | Kimono | `char02b7.it3` | `vse31_*`, `vse01_*` | Magic Hood | PC game |
+| 8 | Nurse Outfit | `char02b8.it3` | `vse21_*`, `vse01_*` | — | PC game |
+| 9 | Work Uniform | `char02b9.it3` | `vse22_*`, `vse01_*` | Helmet | PC game |
+| 10 | Workout Gear | `char02b10.it3` | `vse27_*`, `vse01_*` | Headband | PC game |
+| 11 | Leopard Suit | `char02ba1.it3` | `vse20_*`, `vse01_*`, `vse02_*` | Headdress | PC game |
+| 12 | Swimsuit | `char02ba2.it3` | `vse26_*`, `vse01_*` | — | PC game |
+| 13 | Vampire Outfit | `char02b13.it3` | `pspv1331`–`pspv1345` | Vampire Kit | PSP Outfits mod |
+| 14 | Samurai Outfit | `char02b14.it3`, `spscop2.it3` | `pspv1346`–`pspv1360` | Samurai Helm | PSP Outfits mod |
+| 15 | Princess Dress | `char02b15.it3` | `pspv1361`–`pspv1375` | Crown | PSP Outfits mod |
+| 16 | Armor | `char02b16.it3` | `pspv1376`–`pspv1390` | Gas Mask | PSP Outfits mod |
+| 17 | Witch Outfit | `char02b17.it3` | `pspv1391`–`pspv1405` | Ribbon | PSP Outfits mod |
+| 18 | Santa Outfit | `char02b18.it3` | `pspv1406`–`pspv1420` | — | PSP Outfits mod |
+
+The voice sets of costumes 1–6 are the PC
+game's own. Before this mod, the PC game never played the sets of costumes
+7–12; the mod plays them with the PSP version's rules.
+
+**Files needed for the PSP outfits.** Install the
+PSP Outfits mod (English or Japanese voices, linked at the top of this page).
+It brings these files, which this mod needs for costumes 13–18:
+
+- `dinput8.dll` (the PSP Outfits mod itself: unlocks, the Samurai sword and
+  the voice remap), in the game folder
+- `3ddata\char02b13.it3` to `3ddata\char02b18.it3` (the six models)
+- `3ddata\spscop2.it3` (the Samurai's sword, used in place of Popon's
+  `spscop.it3`)
+- `wav\pspv1331.itm` to `wav\pspv1420.itm` (90 voice files, 15 per outfit)
+
+The sound table rows for the `pspv` files (rows 964–1053 of `bin\map.itm`) are
+optional. The PSP Outfits mod's own `map.itm`, and Tenome's Script Fixes from
+10.20.2026 on, include them. When the installed `map.itm` lacks them (older
+Script Fixes builds), this mod adds them in memory at start-up. It adds the
+rows for costumes 7–12 in the same way, into the empty rows from 1054 on, and
+never changes `map.itm` on disk. Without the PSP Outfits mod, costumes 13–18
+are not offered as looks; costumes 0–12 work with the PC game's files alone.
+
 
 ## VR mode
 
