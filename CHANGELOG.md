@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: the Kimono and the Santa outfit can be worn all year** with *Seasonal
+  outfits* on. The closet offered them, but changing into them was undone
+  outside their dates (the game's New Year check for the Kimono, the PSP
+  Outfits mod's Christmas check for the Santa outfit).
+
 ## 1.5.5 — 2026-12-10
 
 - **Seasonal outfits all year.** *Seasonal outfits* under More settings offers

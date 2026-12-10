@@ -21,6 +21,11 @@ constexpr uintptr_t CurrentMap = 0xf32c78;    // map being played (0x1332c78); 0
 constexpr uintptr_t KimonoFlag = 0xf34d28, SantaFlag = 0xf33358;
 constexpr uintptr_t KaguTest = 0x1fd1b0;      // script KaguTest(id, arg) (0x5fd1b0)
 constexpr int KaguTestCloset = 99993;         // fills the closet flags ch[420..437]
+// SeasonalEvent() (0x5c0aa0): 1 at Christmas, 2 on Jan 1-3. Costume_LoadPlayerModel
+// (returning to 0x6032cc) resets costume 7 (Kimono) to 0 unless 2; the PSP
+// Outfits mod's reload hook resets costume 18 (Santa) to 0 unless 1.
+constexpr uintptr_t SeasonalEvent = 0x1c0aa0, SeasonalEventLoaderReturn = 0x2032cc;
+constexpr int SeasonalChristmas = 1, SeasonalNewYear = 2;
 constexpr uintptr_t PlayerVoice = 0x2e05d0;   // player voice wrapper (0x6e05d0)
 // Return RVAs of the model-name calls: Costume_LoadPlayerModel (0x603391)
 // and Field_Update's preview model (0x631ee7).
@@ -123,6 +128,8 @@ static unsigned lastUnlocks = ~0u;
 using KaguTestFn = int(__cdecl *)(int, int);
 static KaguTestFn originalKaguTest;
 static bool kaguTestHookTried;
+using SeasonalEventFn = int(__cdecl *)();
+static SeasonalEventFn originalSeasonalEvent;
 }
 extern "C" uintptr_t costumeHandItemAddress = 0, costumeScopeJumpTarget = 0;
 
@@ -325,6 +332,36 @@ static int __cdecl seasonalKaguTest(int id, int arg) {
     setSeasonalOutfitFlags();
   return result;
 }
+static bool calledFromPspOutfitsMod(uintptr_t caller) {
+  HMODULE module = nullptr;
+  return GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<const char *>(caller), &module) &&
+         module && module == GetModuleHandleA("dinput8.dll");
+}
+// The model loader keeps an equipped Kimono only on New Year and the PSP
+// Outfits mod keeps the Santa outfit only at Christmas; other callers see the
+// real date.
+__attribute__((noinline)) static int __cdecl seasonalEventForOutfits() {
+  using namespace costume_look;
+  auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+  if (caller == gameBase + SeasonalEventLoaderReturn)
+    return SeasonalNewYear;
+  if (calledFromPspOutfitsMod(caller))
+    return SeasonalChristmas;
+  return originalSeasonalEvent();
+}
+static MH_STATUS installHook(uintptr_t rva, void *detour, void **original) {
+  auto target = reinterpret_cast<unsigned char *>(gameBase + rva);
+  auto init = MH_Initialize();
+  auto created = init == MH_OK || init == MH_ERROR_ALREADY_INITIALIZED
+      ? MH_CreateHook(target, detour, original)
+      : init;
+  auto enabled = created == MH_OK ? MH_EnableHook(target) : created;
+  if (enabled != MH_OK && created == MH_OK)
+    MH_RemoveHook(target);
+  return enabled;
+}
 // Installed at the first player model load, after the PSP Outfits mod hooked
 // the same function, so this runs first and its handler runs inside.
 static void installSeasonalOutfits() {
@@ -332,16 +369,12 @@ static void installSeasonalOutfits() {
   if (kaguTestHookTried || !modernSettings.seasonalOutfitsAllYear)
     return;
   kaguTestHookTried = true;
-  auto target = reinterpret_cast<unsigned char *>(gameBase + KaguTest);
-  auto init = MH_Initialize();
-  auto created = init == MH_OK || init == MH_ERROR_ALREADY_INITIALIZED
-      ? MH_CreateHook(target, reinterpret_cast<void *>(seasonalKaguTest),
-                      reinterpret_cast<void **>(&originalKaguTest))
-      : init;
-  auto enabled = created == MH_OK ? MH_EnableHook(target) : created;
-  log("Seasonal outfits all year: closet hook=%d pspOutfitsMod=%d", enabled, pspOutfitsMod);
-  if (enabled != MH_OK && created == MH_OK)
-    MH_RemoveHook(target);
+  auto closet = installHook(KaguTest, reinterpret_cast<void *>(seasonalKaguTest),
+                            reinterpret_cast<void **>(&originalKaguTest));
+  auto kimono = installHook(SeasonalEvent, reinterpret_cast<void *>(seasonalEventForOutfits),
+                            reinterpret_cast<void **>(&originalSeasonalEvent));
+  log("Seasonal outfits all year: closet hook=%d date hook=%d pspOutfitsMod=%d",
+      closet, kimono, pspOutfitsMod);
 }
 // Keeps the game's unlock word in the INI so the settings window can mark
 // locked costumes before a save is loaded.

@@ -727,3 +727,23 @@ Runtime evidence (E: test install with the PSP Outfits mod, Leopard save):
   ch[432..436] read 1,1,1,0,1: Armor (ch[435]) was 0 although the save set it
   to 1, so something rewrites it (not this option). The closet menu itself was
   not opened.
+
+## 2026-12-10: Seasonal outfits can be worn
+
+- Report: with Script Fixes 10.20.2026 and Seasonal on, choosing the Kimono
+  ran the change but kept the old outfit; the PSP outfits closed the menu.
+- PSP outfits: the Script Fixes closet (#Script:00867) lists choices 14-19 but
+  has no `ch[50] == 14..19` handlers. The PSP closet (binc\scr0867) has
+  `KaguTest(20070, 13..18)` for them (20070 = VALUE_SET_COSTUME). Script fix,
+  outside this mod: build\closet-fix\map.txt / map.itm (release map.itm plus
+  the six handlers).
+- Kimono: Costume_LoadPlayerModel (0x603180) resets costume 7 to 0 unless
+  SeasonalEvent() (0x5c0aa0, its only caller in game.exe, return 0x6032cc)
+  returns 2. Santa: the PSP mod's reload hook (dinput8 `reload`, on 0x603180)
+  resets costume 18 to 0 unless SeasonalEvent() returns 1 (it calls the game's
+  function through a pointer). With the option on, a MinHook on SeasonalEvent
+  returns 2 for the loader's call and 1 for calls from dinput8.dll; other
+  callers get the real date.
+- Run (E: copy, closet-fix map.itm, UNLCK save): `closet hook=0 date hook=0
+  pspOutfitsMod=1`; Samurai (14), Princess (15), Witch (17), Kimono (7) and
+  Santa (18) equipped and drawn (log `model=` lines; user confirmed Santa).
