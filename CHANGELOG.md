@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.2 — 2026-12-10
 
 - **Costume voices from the PSP version.** Kimono, Nurse, Work Uniform, Workout
   Gear, Leopard and Swimsuit get their PSP lines (files already in the game),
