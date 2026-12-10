@@ -92,6 +92,12 @@ equipped Popon or Samurai is never replaced, because the game finds extra parts
 of their models by costume number. The PSP outfits are listed when the separate
 PSP Outfits mod has put their models in `3ddata`.
 
+**Seasonal outfits** (also under **More settings**) controls the Kimono and the
+PSP Santa outfit. The game offers them in the closet only on their dates: the
+Kimono on January 1–3, the Santa outfit on December 24 from 19:00 and on
+December 25. *In the closet all year* offers both on every day (the Santa
+outfit needs the PSP Outfits mod).
+
 **Costume voices** come from the PSP version and play as they did there, for
 the costume Parin is drawn in: the Nurse, Swimsuit and Santa lines always, the
 others with their helmet (Kimono with the Magic Hood, Work Uniform with the

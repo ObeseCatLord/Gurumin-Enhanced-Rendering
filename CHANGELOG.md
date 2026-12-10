@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Seasonal outfits all year.** *Seasonal outfits* under More settings offers
+  the Kimono and the PSP Santa outfit in the closet on every day
+  (`SeasonalOutfitsAllYear`). Off by default.
+
 ## 1.5.4 — 2026-12-10
 
 - **Fixed: a crash at start with the Samurai look** once the Samurai outfit is

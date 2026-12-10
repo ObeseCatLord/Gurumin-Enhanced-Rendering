@@ -73,6 +73,9 @@ struct ModernSettings {
   // Voices of the PSP outfits (13..18): 0 the PSP Outfits mod's pspv files,
   // 1 the English PSP lines that ship with the Steam game (vse23..vse32).
   int pspOutfitVoices = 0;
+  // The Kimono (Jan 1-3) and the PSP Santa outfit (Dec 24-25) in the closet
+  // all year.
+  bool seasonalOutfitsAllYear = false;
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
 // PSP outfits, present only when the separate PSP Outfits mod is installed.

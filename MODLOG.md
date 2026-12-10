@@ -712,3 +712,18 @@ Runtime evidence (E: test install with the PSP Outfits mod, Leopard save):
 - Fix: on maps 0 and 1 (the title) the Samurai look shows the equipped
   costume. Run: title `look=14 model=0 map=1`, save loaded `model=14 map=12`,
   no fault, Parin drawn with the sword.
+
+## 2026-12-10: Seasonal outfits all year
+
+- The closet's Kimono entry reads ch[2089] (RVA 0xf34d28), set by the scene
+  start (0x6b16e0) only on January 1-3 and reset on every scene load. The PSP
+  Outfits mod's KaguTest(99993) hook writes ch[437] (Santa, RVA 0xf33358) only
+  on December 24 from 19:00 and December 25.
+- `SeasonalOutfitsAllYear=1` sets both flags every frame (Santa only with the
+  PSP Outfits mod) and again after KaguTest(99993) (0x5fd1b0, MinHook, installed
+  only when the option is on).
+- Run (E: copy, UNLCK save, unlock word 0x7fff): `Seasonal outfits all year:
+  closet hook=0 pspOutfitsMod=1`; in play (map 2) ch[2089]=1 and ch[437]=1.
+  ch[432..436] read 1,1,1,0,1: Armor (ch[435]) was 0 although the save set it
+  to 1, so something rewrites it (not this option). The closet menu itself was
+  not opened.

@@ -15,6 +15,12 @@ constexpr uintptr_t Sprintf = 0x3e3bbe;       // CRT sprintf (0x7e3bbe)
 constexpr uintptr_t VoiceVariant = 0x7c8872;  // player voice variant byte (0xbc8872)
 constexpr uintptr_t Helmet = 0xb382ac;        // player's helmet item (0xf382ac)
 constexpr uintptr_t CurrentMap = 0xf32c78;    // map being played (0x1332c78); 0 and 1 at the title
+// Closet flags (script globals): ch[2089] Kimono, set by the scene start
+// (0x6b16e0) on Jan 1-3 only; ch[437] PSP Santa outfit, set by the PSP mod's
+// KaguTest(99993) handler on Dec 24 (from 19:00) and Dec 25 only.
+constexpr uintptr_t KimonoFlag = 0xf34d28, SantaFlag = 0xf33358;
+constexpr uintptr_t KaguTest = 0x1fd1b0;      // script KaguTest(id, arg) (0x5fd1b0)
+constexpr int KaguTestCloset = 99993;         // fills the closet flags ch[420..437]
 constexpr uintptr_t PlayerVoice = 0x2e05d0;   // player voice wrapper (0x6e05d0)
 // Return RVAs of the model-name calls: Costume_LoadPlayerModel (0x603391)
 // and Field_Update's preview model (0x631ee7).
@@ -114,6 +120,9 @@ static bool resourceHookTried, nameMapHookTried;
 using NameMapFn = int(__cdecl *)(int, const char *, const char *);
 static NameMapFn originalNameMap;
 static unsigned lastUnlocks = ~0u;
+using KaguTestFn = int(__cdecl *)(int, int);
+static KaguTestFn originalKaguTest;
+static bool kaguTestHookTried;
 }
 extern "C" uintptr_t costumeHandItemAddress = 0, costumeScopeJumpTarget = 0;
 
@@ -246,8 +255,17 @@ static bool costumeVoicesReady(int costume) {
 }
 // Called once per presented frame: the game (and the PSP Outfits mod) set the
 // voice variant from the equipped costume on model loads and helmet changes.
+static void setSeasonalOutfitFlags() {
+  using namespace costume_look;
+  if (!modernSettings.seasonalOutfitsAllYear)
+    return;
+  game<int>(KimonoFlag) = 1;
+  if (pspOutfitsMod)
+    game<int>(SantaFlag) = 1;
+}
 static void costumeLookFrame() {
   using namespace costume_look;
+  setSeasonalOutfitFlags();
   if (!voicesChecked)
     return;
   int shown = costumeShown();
@@ -298,6 +316,33 @@ static void installCostumeLookVoice() {
 
 static void installSamuraiLookResource();
 static void installSamuraiLookName();
+// After the closet's KaguTest(99993) (whose PSP handler clears the Santa flag
+// outside Christmas) the seasonal flags are set again, for closet scripts that
+// read them after the call.
+static int __cdecl seasonalKaguTest(int id, int arg) {
+  int result = costume_look::originalKaguTest(id, arg);
+  if (id == costume_look::KaguTestCloset)
+    setSeasonalOutfitFlags();
+  return result;
+}
+// Installed at the first player model load, after the PSP Outfits mod hooked
+// the same function, so this runs first and its handler runs inside.
+static void installSeasonalOutfits() {
+  using namespace costume_look;
+  if (kaguTestHookTried || !modernSettings.seasonalOutfitsAllYear)
+    return;
+  kaguTestHookTried = true;
+  auto target = reinterpret_cast<unsigned char *>(gameBase + KaguTest);
+  auto init = MH_Initialize();
+  auto created = init == MH_OK || init == MH_ERROR_ALREADY_INITIALIZED
+      ? MH_CreateHook(target, reinterpret_cast<void *>(seasonalKaguTest),
+                      reinterpret_cast<void **>(&originalKaguTest))
+      : init;
+  auto enabled = created == MH_OK ? MH_EnableHook(target) : created;
+  log("Seasonal outfits all year: closet hook=%d pspOutfitsMod=%d", enabled, pspOutfitsMod);
+  if (enabled != MH_OK && created == MH_OK)
+    MH_RemoveHook(target);
+}
 // Keeps the game's unlock word in the INI so the settings window can mark
 // locked costumes before a save is loaded.
 static void recordCostumeUnlocks(unsigned unlocked) {
@@ -329,6 +374,7 @@ static int __cdecl costumeModelName(char *out, const char *format,
   loadedEquipped = costume;
   loadedModel = model;
   installCostumeLookVoice();
+  installSeasonalOutfits();
   if (look == gurumin::CostumeSamurai) {
     installSamuraiLookResource();
     installSamuraiLookName();
