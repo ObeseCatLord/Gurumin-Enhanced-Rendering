@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.1 — 2026-12-10
 
 - **Costume look: voices follow the look.** Attack voices and costume lines
   (such as the PSP Vampire's) follow the chosen look, with the same helmet
