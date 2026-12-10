@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.4 — 2026-12-10
 
 - **Fixed: a crash at start with the Samurai look** once the Samurai outfit is
   unlocked. The title screen now shows the equipped costume; the look applies
