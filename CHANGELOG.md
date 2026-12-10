@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.6 — 2026-12-10
 
 - **Fixed: the Kimono and the Santa outfit can be worn all year** with *Seasonal
   outfits* on. The closet offered them, but changing into them was undone
