@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.5.6 — 2026-12-10
+
+- **Fixed: the Kimono and the Santa outfit can be worn all year** with *Seasonal
+  outfits* on. The closet offered them, but changing into them was undone
+  outside their dates (the game's New Year check for the Kimono, the PSP
+  Outfits mod's Christmas check for the Santa outfit).
+
+## 1.5.5 — 2026-12-10
+
+- **Seasonal outfits all year.** *Seasonal outfits* under More settings offers
+  the Kimono and the PSP Santa outfit in the closet on every day
+  (`SeasonalOutfitsAllYear`). Off by default.
+
+## 1.5.4 — 2026-12-10
+
+- **Fixed: a crash at start with the Samurai look** once the Samurai outfit is
+  unlocked. The title screen now shows the equipped costume; the look applies
+  when the save is loaded.
+
+## 1.5.3 — 2026-12-10
+
+- **PSP outfit voices setting.** *PSP outfit voices* under More settings picks
+  the PSP Outfits mod's files or the English PSP lines that ship unused with
+  the Steam game (`PspOutfitVoices`); the Santa outfit has no English set.
+- **Samurai Sword name with the Samurai look**, as for an equipped Samurai.
+- **Locked costumes are marked** in the costume look list once the game has
+  run with the mod (`KnownCostumeUnlocks`, written by the game).
+- The log names the costumes (`equipped=5 (School Uniform) look=17 (Witch Outfit)`).
+
+## 1.5.2 — 2026-12-10
+
+- **Costume voices from the PSP version.** Kimono, Nurse, Work Uniform, Workout
+  Gear, Leopard and Swimsuit get their PSP lines (files already in the game),
+  and the PSP outfits' lines work again with map files that lack their rows
+  (1.5.x played the Monkey Suit voices there). The Leopard Suit takes its
+  Headdress; the Santa outfit refuses helmets.
+- **Costume look: helmet rules follow the look** (the Crown with the Princess
+  look over a Leopard Suit, for example), the **Samurai look** holds its sword,
+  and the Kimono and Santa looks are offered all year.
+
+## 1.5.1 — 2026-12-10
+
+- **Costume look: voices follow the look.** Attack voices and costume lines
+  (such as the PSP Vampire's) follow the chosen look, with the same helmet
+  pairings as when that costume is worn. The PSP Samurai is no longer offered
+  (its model needs Popon's scope parts by costume number).
+
+## 1.5.0 — 2026-12-10
+
+- **Costume look (transmog).** New *Parin's costume look* setting under More
+  settings: wear any unlocked costume's model while the stats and abilities
+  stay those of the costume equipped in game (`CostumeLook`).
+
 ## 1.4.1 — 2026-12-09
 
 - **VR first person: the view stays with Parin.** Your head may stray at

@@ -67,7 +67,120 @@ struct ModernSettings {
   int vrPalmHud = 1;
   // First person smooth turning, degrees per second.
   int vrTurnSpeed = 120;
+  // Costume look (transmog): the costume model Parin wears; -1 = the equipped
+  // costume. Stats and effects always follow the equipped costume.
+  int costumeLook = -1;
+  // Voices of the PSP outfits (13..18): 0 the PSP Outfits mod's pspv files,
+  // 1 the English PSP lines that ship with the Steam game (vse23..vse32).
+  int pspOutfitVoices = 0;
+  // The Kimono (Jan 1-3) and the PSP Santa outfit (Dec 24-25) in the closet
+  // all year.
+  bool seasonalOutfitsAllYear = false;
 };
+// Costume ids as the game numbers them (script global 2501). 13..18 are the
+// PSP outfits, present only when the separate PSP Outfits mod is installed.
+constexpr int CostumeLookEquipped = -1, CostumePopon = 6, CostumeSamurai = 14,
+              CostumeLast = 18;
+struct CostumeName { int id; const char *name; };
+constexpr int PspOutfitVoicesMod = 0, PspOutfitVoicesGame = 1;
+inline bool validPspOutfitVoices(int v) { return v == PspOutfitVoicesMod || v == PspOutfitVoicesGame; }
+constexpr CostumeName CostumeNames[] = {
+    {0, "Normal Clothes"}, {1, "Monkey Suit"}, {2, "Pajamas"},
+    {3, "Chinese Dress"}, {4, "Gothic Lolita Maid"}, {5, "School Uniform"},
+    {7, "Kimono"}, {8, "Nurse Outfit"}, {9, "Work Uniform"},
+    {10, "Workout Gear"}, {11, "Leopard Suit"}, {12, "Swimsuit"},
+    {13, "Vampire Outfit"}, {14, "Samurai Outfit"}, {15, "Princess Dress"}, {16, "Armor"},
+    {17, "Witch Outfit"}, {18, "Santa Outfit"}};
+// Popon (6) carries extra scope nodes that code for the equipped costume looks
+// up by id; the PSP Outfits mod sends the Samurai outfit (14) down the same
+// path (its sword). An equipped Popon or Samurai is never replaced; the
+// Samurai can be a look (the mod sends the visual scope checks to the look).
+inline const char *costumeDisplayName(int costume) {
+  if (costume == CostumePopon)
+    return "Popon";
+  for (const CostumeName &c : CostumeNames)
+    if (c.id == costume)
+      return c.name;
+  return "?";
+}
+inline bool costumeStructural(int costume) {
+  return costume == CostumePopon || costume == CostumeSamurai;
+}
+inline bool validCostumeLook(int look) {
+  return look == CostumeLookEquipped ||
+         (look >= 0 && look <= CostumeLast && look != CostumePopon);
+}
+// The unlock bits of a costume: Costume_LoadPlayerModel's table for 1..12 and
+// the PSP Outfits mod's bits 10..14 for 13..17 (0 = no bit: costume 0 and the
+// seasonal kimono 7 and Santa outfit 18, which are offered as looks all year).
+inline unsigned costumeUnlockBit(int costume) {
+  static const unsigned bits[] = {0, 0x1, 0x2, 0x4, 0x8, 0x10, 0x17, 0,
+                                  0x40, 0x80, 0x20, 0x100, 0x200};
+  if (costume >= 13 && costume <= 17)
+    return 1u << (costume - 3);
+  return costume >= 0 && costume <= 12 ? bits[costume] : 0;
+}
+// Whether the last unlock word the game reported (-1 = none yet) lacks the
+// costume's unlock bits.
+inline bool costumeKnownLocked(int costume, long long knownUnlocks) {
+  unsigned bit = costumeUnlockBit(costume);
+  return knownUnlocks >= 0 && (unsigned(knownUnlocks) & bit) != bit;
+}
+// The title screen's maps. The game's unpacker crashes on the PSP Samurai
+// model there (it loads in play), so the Samurai look waits for a save.
+inline bool titleMap(int map) { return map == 0 || map == 1; }
+// The file name format the game uses for a costume model (<base>...).
+inline const char *costumeModelFormat(int costume) {
+  return costume == 11 ? "%sa1.it3" : costume == 12 ? "%sa2.it3" : "%s%d.it3";
+}
+// The costume whose model is loaded: the look when it applies, else the
+// equipped costume. `unlocked` is the game's unlock word, `fileExists`
+// whether the look's model exists.
+inline int costumeModel(int equipped, int look, unsigned unlocked, bool fileExists) {
+  if (look == CostumeLookEquipped || !validCostumeLook(look) || look == equipped ||
+      equipped < 0 || equipped > CostumeLast || costumeStructural(equipped) ||
+      !fileExists)
+    return equipped;
+  unsigned bit = costumeUnlockBit(look);
+  if ((unlocked & bit) != bit)
+    return equipped;
+  return look;
+}
+// The player's voice variant (the byte Costume_LoadPlayerModel and
+// Char_WearHelmet set). The PC game: Popon 6, costumes 1..5 with their
+// helmet 1..5. The PSP game adds 7..18 (PSP Char_WearHelmet, BOOT.BIN
+// 0x49a1c): Nurse, Swimsuit and Santa always, the others with their helmet.
+// For those the mod uses variant 1 and remaps its voices (ids 151..165) to the
+// costume's PSP voices; `costumeVoices` says those are loaded.
+constexpr int CostumeVoiceFirst = 151, CostumeVoiceCount = 15;
+inline int costumeVoiceHelmet(int costume) {
+  static const int helmets[] = {0x2f, -1, 0x2b, 0x2c, 0x30, -1,
+                                0x15, 0x2e, 0x3e, 0x2a, 0x2d, -1};
+  return costume >= 7 && costume <= CostumeLast ? helmets[costume - 7] : 0;
+}
+inline int costumeVoiceVariant(int costume, int helmet, bool costumeVoices) {
+  struct Pair { int costume, helmet, variant; };
+  static const Pair pairs[] = {{1, 0x38, 1}, {5, 0x28, 2}, {2, 0x39, 3},
+                               {4, 0x25, 4}, {3, 0x3d, 5}};
+  if (costume == CostumePopon)
+    return 6;
+  for (const Pair &pair : pairs)
+    if (costume == pair.costume)
+      return helmet == pair.helmet ? pair.variant : 0;
+  if (!costumeVoices || costume < 7 || costume > CostumeLast)
+    return 0;
+  int needed = costumeVoiceHelmet(costume);
+  return needed < 0 || (helmet > 0 && helmet == needed) ? 1 : 0;
+}
+// The costume whose helmet rules apply (Popon, Nurse, Leopard and Swimsuit
+// refuse helmets; the PSP Santa outfit too, read as Swimsuit). Leopard takes
+// its Headdress (0x30), which its PSP voices need; 0 means no refusal.
+constexpr int HelmetHeaddress = 0x30;
+inline int helmetRuleCostume(int costume, int helmet) {
+  if (costume == 11 && helmet == HelmetHeaddress)
+    return 0;
+  return costume == 18 ? 12 : costume;
+}
 constexpr int VrScaleLife = 0, VrScaleDiorama = 1, VrScaleFirstPerson = 2;
 inline bool validVrScale(int scale) { return scale >= VrScaleLife && scale <= VrScaleFirstPerson; }
 constexpr int VrPalmOff = 0, VrPalmLeft = 1, VrPalmRight = 2;

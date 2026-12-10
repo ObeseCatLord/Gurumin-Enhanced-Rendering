@@ -554,3 +554,196 @@ Steam Frame, 2026-11-23 (SteamOS aarch64, Proton 11.0 ARM64, SteamVR/OpenXR 2.19
   buttons and the POV hat; existing bits/ABI unchanged.
 - Hands-on: the user played the 1.3.0 release files on their Steam Frame and
   confirmed view, HUD, movement, camera, all buttons, D-pad and recenter.
+
+## 2026-12-10: costume look (transmog)
+
+Static evidence (Steam 1.4 game.exe, image base 0x400000, cross-checked with the
+JP decompilation's `Costume_LoadPlayerModel` 0x1003b6e0 = EN 0x603180):
+- Costume id: script global 2501 at VA 0x1335398 (RVA 0xf35398). Unlock word:
+  VA 0xa207c4 (RVA 0x6207c4); the same bit table as JP (1-5 = 0x1..0x10, 6 needs
+  0x17, 8 = 0x40, 9 = 0x80, 10 = 0x20, 11 = 0x100, 12 = 0x200); 7 needs
+  SeasonalEvent 0x5c0aa0 == 2.
+- The player's model name is built by one CRT sprintf (0x7e3bbe) per site:
+  `call` at 0x603391 in Costume_LoadPlayerModel and at 0x631ee7 in the field's
+  first frame (the menu preview model "tsm_lpminiFChar"). Arguments are
+  (out[0x100], "%s%d.it3" / "%sa1.it3" (11) / "%sa2.it3" (12), base 0xf38345
+  "char02b", costume). The "%sa.it3" call (0x60321e, no-name state) is left
+  alone.
+- Every ability reader uses the global itself (effect scaling 8/11/12, water
+  safety 12, helmet refusal 6/8/11/12, Popon scope/claws/faces, face variant
+  and voices). The hook rewrites only the two sprintf rel32 targets, so the
+  global and all of those stay with the equipped costume. Popon (6) is excluded
+  both ways: char_attach looks up scop-2pt/scop-3pt and face_anim loads the
+  "14" faces by costume id. The rel32 is patched only when it still targets the
+  stock sprintf (another mod's change is left alone).
+- EN game.exe has DYNAMIC_BASE; all addresses go through gameBase + RVA.
+
+Runtime evidence (E: test install, mod build of this change, CostumeLook=12):
+- Log: both calls redirected; title model `equipped=0 look=12 model=0` (the
+  Swimsuit bit 0x200 was clear in this PC's unlock word 0x51ff, so the
+  equipped model was kept). With 0x200 set in memory for the test, the user
+  loaded a Leopard Suit save: `equipped=11 look=12 model=12`; Parin was drawn
+  in the Swimsuit, the costume global read 11 and the Leopard drill effect
+  stayed active. Screenshot kept privately.
+- Launcher: More settings shows "Parin's costume look" with 19 entries (PSP
+  models present); choosing Swimsuit, Apply, Close logged `costumeLook=12
+  saved=1` and wrote `CostumeLook=12`.
+- Steam's launch of app 322290 starts the G: library copy; the E: copy was run
+  directly with a temporary steam_appid.txt. Game files, INI and saves were
+  restored to their backed-up hashes afterwards.
+
+## 2026-12-10: costume look voices
+
+Request: costume lines and sounds follow the chosen look; stats stay with the
+equipped costume.
+
+Static evidence (EN game.exe and the PSP Outfits dinput8.dll, which has symbols):
+- Voice variant byte VA 0xbc8872 (RVA 0x7c8872) selects the attack voices. The
+  game sets it on model loads from costume+helmet pairs: 1+0x38 -> 1,
+  5+0x28 -> 2, 2+0x39 -> 3, 4+0x25 -> 4, 3+0x3d -> 5, Popon 6 -> 6. Helmet item
+  VA 0xf382ac (RVA 0xb382ac).
+- Player voice wrapper VA 0x6e05d0 (RVA 0x2e05d0), cdecl (id, position,
+  volume): checks the mute byte 0xbc87a7, then calls Sound_PlayEffect 0x63fc10.
+- The PSP Outfits mod hooks (MinHook) RVAs 0x1fd1b0 (script values/unlocks),
+  0x203180 (model reload), 0x246bb0 (equip), 0x2e05d0 (voice), 0x3a31f0
+  (resource path: costume 14 spscop.it3 -> spscop2.it3) and 0x3a5ca0 (name map:
+  costume 14 Drill -> Samurai Sword); code caves turn `cmp [costume],6` checks
+  into 6-or-14, so the Samurai (14) uses Popon's scope parts by costume number.
+  It is excluded from the look like Popon.
+- PSP unlocks: 13-17 = bit (costume-3) of the unlock word (0x400..0x4000);
+  18 needs SeasonalEvent == 1. PSP voices: with variant byte 1 and costume
+  13-17 wearing helmet 0x15/0x2e/0x3e/0x2a/0x2d (or 18 with any helmet), ids
+  0x97..0xa5 become id + costume*15 + 0x26a. The PSP mod hooks at
+  DirectInput8Create, before the first model load.
+- The mod sets the variant byte from the look each presented frame, and hooks
+  the voice wrapper at the first model load (so it runs before the PSP hook);
+  during that call the costume global reads as the look, then is restored.
+
+Runtime evidence (E: test install with the PSP Outfits mod, CostumeLook=13):
+- Log `voice hook=0 pspOutfitsMod=1`; title `equipped=0 look=13 model=0
+  unlocked=51ff` (Vampire locked on this PC). With 0x400 set in memory, the
+  user loaded the Leopard save: `equipped=11 look=13 model=13 unlocked=55ff`;
+  Parin was drawn as the Vampire with the costume global at 11 (screenshot kept
+  privately). An earlier run that set the bit later kept the Leopard model.
+- With helmet 0x15 written in memory, the variant byte went 0 -> 1 once the
+  game window was in front (the game does not present frames in the
+  background), and the user heard the voice lines when attacking.
+- Game files and INI were restored to their backed-up hashes afterwards.
+
+## 2026-12-10: PSP costume voices, helmet rules, Samurai look
+
+Static evidence:
+- The PSP Outfits mod (dinput8.dll, symbols) only remaps voices when the
+  loaded map has SE rows 964..1053 named pspv1331..pspv1420 (voiceTableReady
+  reads SE entry slot*64 at VA 0xfabf00, name and loop == 0). The installed
+  bin\map.itm (Script Fix, 2026-10-28) has no such rows (max id 963); only the
+  older bin\map.txt (Script Fix 10-20) did. So no PSP outfit voice played, and
+  the 1.5.x look hook set variant 1, which without the remap is the Monkey Suit
+  voice set.
+- SE table: 1100 entries of 64 bytes (name[32], loop, distance, 2 flags); the
+  map version word 0xfbd200 follows slot 1099, and the per-slot cache
+  0x9e26a8 is cleared with memset 0x898 (1100 shorts). The mod writes the 90
+  pspv rows (only into empty slots, only if the pspv wavs exist) and 43 rows for
+  new vse20-31 files in slots 1054..1096; rows already in the map are reused.
+- PSP BOOT.BIN (plain MIPS ELF): voices for variant >= 7 are SE 1136 +
+  variant*15 + n (0x35f74); Char_WearHelmet (0x49a1c) sets the variant to the
+  costume for 8, 12 and 18 always, and for 7+0x2f, 9+0x2b, 10+0x2c, 11+0x30,
+  13+0x15, 14+0x2e, 15+0x3e, 16+0x2a, 17+0x2d. PSP SE rows 1241..1330 give the
+  file names for 7..12 (vse31, vse21, vse22, vse27, vse20, vse26 plus shared
+  vse01/vse02 lines); all are in the PC wav folder.
+- Helmet refusal reads the costume in three places: item use 0x5b2cda
+  (`mov ecx,[costume]`, item offset in edi), the equip script command 0x615507
+  and 0x615536 (script global getter 0x5ec240(0x9c5)), and the model load's
+  helmet removal 0x6035fc. Each now calls a stub returning the costume shown
+  (Leopard + Headdress 0x30 allowed, Santa read as Swimsuit). The PSP mod's cave
+  at 0x5b2cfd (refusal list 8/11/12 plus 18) reads the stub's ecx.
+- Samurai: the PSP mod turns `cmp [costume],6` at 0x640602, 0x64073e,
+  0x6408a2, 0x64097d, 0x631f5b, 0x632007, 0x633721 (hand tool model, scope
+  nodes, glow effects) and 0x61762e, 0x618ecf (script effects) into "Popon or
+  Samurai"; with the Samurai look these calls go to stubs testing the costume
+  shown. 0x5aa859 and 0x5aabb3 (Popon's drill energy) stay equipped. Its
+  resourcePath hook (0x3a31f0, callers 0x64065f, 0x640943, 0x631fb5) swaps
+  spscop.it3 for spscop2.it3 for an equipped Samurai; a hook on top does the
+  same for the look. Its nameMap text (Drill -> Samurai Sword) stays equipped.
+
+Runtime evidence (E: test install with the PSP Outfits mod, Leopard save):
+- Log: `PSP rows=90/90 added=1`, `Kimono..Swimsuit rows added=43`, ready for
+  7..18; helmet checks and equip calls patched.
+- Princess look (15): first build refused the Crown (the equip command path);
+  after patching 0x615507/0x615536 the user equipped the Crown over the
+  Leopard Suit, helmet 0xf382ac = 0x3e, variant byte 1 (screenshot kept
+  privately).
+- Samurai look (14, unlock bit 0x800 set in memory): `Samurai look scope checks
+  patched=9/9`, resource hook on; `equipped=11 look=14 model=14`. The user
+  confirmed the sword and the Samurai lines with the Samurai Helm.
+- Test install files restored to their backed-up hashes afterwards.
+
+## 2026-12-10: PSP outfit voice setting, Samurai Sword name, locked labels
+
+- Voice language: PSP USA ISO `vag` (English) and `vag_jp` durations: vse28_00
+  1.23 s / 0.60 s, vse23_00 0.68 s / 0.33 s. The PC wav vse28_00 is 1.23 s and
+  vse23_00 0.68 s (English); the installed pspv1331 is 0.59 s and pspv1376
+  0.33 s (Japanese PSP Outfits zip). The PSP map rows 1331..1420 give each
+  outfit's 15 names; Santa's vse32_00..03 are on neither ISO.
+- `PspOutfitVoices=1` adds rows for the English sets (only when all 15 files
+  exist) into free slots from 1054, then gaps below 964. Run (E: install,
+  Witch look over Leopard): `rows added=85, English PSP outfit sets=5,
+  ready 7-12=111111 13-18=111111`.
+- Name map 0x7a5ca0 (cdecl slot, from, to): Costume_LoadPlayerModel calls slot
+  1 (return 0x6033df); the PSP mod's nameMap, for costume 14, sets slot 2
+  Drill -> Samurai Sword, slot 3 (from) -> Samurai Sword and slot 1 drill ->
+  samurai sword, else clears 2 and 3. A hook on top does the same for the model
+  loaded. Not yet seen in game.
+- The game writes `KnownCostumeUnlocks` (unlock word, decimal) to the INI when
+  it changes; run wrote 20991 (0x51ff). The launcher marks costumes whose bits
+  are missing as "(locked)".
+
+## 2026-12-10: Samurai look crash at the title screen
+
+- Report: the game crashed right after the settings window once the Samurai
+  was unlocked (test system.sav, unlock word 0x7fff) with CostumeLook=14.
+  WER: game.exe c0000005 at RVA 0x3bda24 (Packs unpacker 0x7bd990, source read
+  past its data).
+- Reproduced on the E: copy (Diagnostics=1): `model=14 ... map=1`, then the
+  fault while LoadIt3 (0x7584f0, from Costume_LoadPlayerModel 0x603500)
+  unpacks char02b14.it3. The same model loads in play (map 12), and the
+  Princess model (char02b15.it3, larger) loads at the title. Turning off the
+  name hook, the resource hook and the scope checks did not help.
+- Fix: on maps 0 and 1 (the title) the Samurai look shows the equipped
+  costume. Run: title `look=14 model=0 map=1`, save loaded `model=14 map=12`,
+  no fault, Parin drawn with the sword.
+
+## 2026-12-10: Seasonal outfits all year
+
+- The closet's Kimono entry reads ch[2089] (RVA 0xf34d28), set by the scene
+  start (0x6b16e0) only on January 1-3 and reset on every scene load. The PSP
+  Outfits mod's KaguTest(99993) hook writes ch[437] (Santa, RVA 0xf33358) only
+  on December 24 from 19:00 and December 25.
+- `SeasonalOutfitsAllYear=1` sets both flags every frame (Santa only with the
+  PSP Outfits mod) and again after KaguTest(99993) (0x5fd1b0, MinHook, installed
+  only when the option is on).
+- Run (E: copy, UNLCK save, unlock word 0x7fff): `Seasonal outfits all year:
+  closet hook=0 pspOutfitsMod=1`; in play (map 2) ch[2089]=1 and ch[437]=1.
+  ch[432..436] read 1,1,1,0,1: Armor (ch[435]) was 0 although the save set it
+  to 1, so something rewrites it (not this option). The closet menu itself was
+  not opened.
+
+## 2026-12-10: Seasonal outfits can be worn
+
+- Report: with Script Fixes 10.20.2026 and Seasonal on, choosing the Kimono
+  ran the change but kept the old outfit; the PSP outfits closed the menu.
+- PSP outfits: the Script Fixes closet (#Script:00867) lists choices 14-19 but
+  has no `ch[50] == 14..19` handlers. The PSP closet (binc\scr0867) has
+  `KaguTest(20070, 13..18)` for them (20070 = VALUE_SET_COSTUME). Script fix,
+  outside this mod: build\closet-fix\map.txt / map.itm (release map.itm plus
+  the six handlers).
+- Kimono: Costume_LoadPlayerModel (0x603180) resets costume 7 to 0 unless
+  SeasonalEvent() (0x5c0aa0, its only caller in game.exe, return 0x6032cc)
+  returns 2. Santa: the PSP mod's reload hook (dinput8 `reload`, on 0x603180)
+  resets costume 18 to 0 unless SeasonalEvent() returns 1 (it calls the game's
+  function through a pointer). With the option on, a MinHook on SeasonalEvent
+  returns 2 for the loader's call and 1 for calls from dinput8.dll; other
+  callers get the real date.
+- Run (E: copy, closet-fix map.itm, UNLCK save): `closet hook=0 date hook=0
+  pspOutfitsMod=1`; Samurai (14), Princess (15), Witch (17), Kimono (7) and
+  Santa (18) equipped and drawn (log `model=` lines; user confirmed Santa).

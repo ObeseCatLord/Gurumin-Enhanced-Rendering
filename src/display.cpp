@@ -74,6 +74,7 @@ static unsigned outputWidth, outputHeight;
 static void effectiveResolution(gurumin::Resolution);
 static bool setResolutionTextureLimit(unsigned);
 static unsigned codeImmediate(uintptr_t);
+static void costumeLookFrame();
 static HWND gameWindow;
 static bool windowSized;
 static LARGE_INTEGER frequency, start;
@@ -1449,6 +1450,8 @@ static void paceAfterPresent(HRESULT result) {
 static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
                                   const RECT *b, HWND w, const RGNDATA *r) {
   ++frames;
+  if (supported)
+    costumeLookFrame();
   if (supported && !windowSized && gameWindow &&
       ((borderless && windowedDevice) ||
        gurumin::validResolution(modernSettings.resolution))) {
@@ -2142,6 +2145,7 @@ static bool verifyExecutable() {
          !memcmp(digest, expected, sizeof(expected));
 }
 #include "launcher.hpp"
+#include "costume.hpp"
 #include "vr.hpp"
 static unsigned codeImmediate(uintptr_t rva) {
   unsigned value;
@@ -2275,6 +2279,7 @@ extern "C" IDirect3D9 *WINAPI Direct3DCreate9(UINT version) {
   supported = nt->FileHeader.TimeDateStamp == 0x553e3cc7 && verifyExecutable();
   log("PE timestamp=%lx supported=%d",
       (unsigned long)nt->FileHeader.TimeDateStamp, supported);
+  installCostumeLook();
   QueryPerformanceFrequency(&frequency);
   QueryPerformanceCounter(&start);
   log("Gurumin Modern motion=%d rhythm=%d borderless=%d diagnostics=%d",
