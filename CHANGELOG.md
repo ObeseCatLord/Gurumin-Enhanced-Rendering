@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.5 — 2026-12-10
 
 - **Seasonal outfits all year.** *Seasonal outfits* under More settings offers
   the Kimono and the PSP Santa outfit in the closet on every day
