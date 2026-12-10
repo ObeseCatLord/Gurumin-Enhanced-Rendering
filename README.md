@@ -25,9 +25,9 @@ I recommend mods from [Tenome](https://github.com/Tenome/Gurumin-Modding) which 
 
 TLDR:
 - Install a fresh copy of Gurumin
-- Install the Enhanced Rendering Mod
-- Install the PSP Outfits (JP or EN)
-- Install the Script Fixes
+- Install the [Enhanced Rendering Mod](https://github.com/ObeseCatLord/Gurumin-Enhanced-Rendering/releases)
+- Install the PSP Outfits ([JP](https://www.mediafire.com/file/cfdv3526znwlg8t/Gurumin_PSP_Outfits_JP.zip/file) or [EN](https://www.mediafire.com/file/njpt5i7l36fwwnp/Gurumin_PSP_Outfits_ENG.zip/file))
+- Install the [Script Fixes](https://github.com/Tenome/Gurumin-Modding/releases)
 - Play the game
 
 ## Features
