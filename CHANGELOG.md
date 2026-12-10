@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-10
 
 - **Costume look (transmog).** New *Parin's costume look* setting under More
   settings: wear any unlocked costume's model while the stats and abilities
