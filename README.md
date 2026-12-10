@@ -102,12 +102,17 @@ outfit needs the PSP Outfits mod).
 bubbles, menus and subtitles with a TrueType font at your screen resolution
 instead of the game's 17-pixel bitmap font, which turns blocky when scaled to
 1080p or 4K. *MS PGothic (sharp)* keeps the original look (the bitmap font was
-made from it), only crisp. Latin fonts such as Segoe UI or Arial are offered when
-installed; they are narrower, so their letters are spaced out to keep every
-line where the game puts it. The game's layout, line breaks and colours do not
-change. INI keys: `SharpText`, `SharpTextFont` (any installed font name),
-`SharpTextBold`. Only the characters the game's text can hold (Shift-JIS) are
-drawn.
+made from it), only crisp. The list starts with a few common fonts and then
+offers every other TrueType or OpenType font installed in Windows. To use a font
+without installing it, make a `fonts` folder next to `gurumin.exe` and put its
+`.ttf`, `.otf` or `.ttc` files there; the mod loads them for the game only and
+they appear in the list under their family name. Latin fonts are usually
+narrower, so their letters are spaced out (within limits) to keep every line
+where the game puts it. A font must have the letters the game's text uses;
+Latin-only fonts get plain ASCII instead of the full-width forms. The game's
+layout, line breaks and colours do not change. INI keys: `SharpText`,
+`SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
+game's text can hold (Shift-JIS) are drawn.
 
 **Costume voices** come from the PSP version and play as they did there, for
 the costume Parin is drawn in: the Nurse, Swimsuit and Santa lines always, the

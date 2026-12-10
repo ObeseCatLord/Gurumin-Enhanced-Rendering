@@ -2,9 +2,11 @@
 // Layout of one cached text line as the game's rasterizer (EN game.exe
 // 0x7a2790, glyph blit 0x7a3720) writes it into its 640-pixel-wide texture.
 // Sharp text draws the same glyphs at the same positions with a TrueType font.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 namespace gurumin {
@@ -220,5 +222,61 @@ inline bool validSharpTextFont(const char *name) {
     if (static_cast<unsigned char>(name[n]) < 0x20 || n >= 31)
       return false;
   return true;
+}
+// Files in the `fonts` folder that Windows can load as TrueType/OpenType.
+inline bool sharpTextFontFile(const wchar_t *name) {
+  if (!name)
+    return false;
+  const wchar_t *dot = nullptr;
+  for (const wchar_t *p = name; *p; ++p)
+    if (*p == L'.')
+      dot = p;
+  if (!dot || dot == name)
+    return false;
+  auto lower = [](wchar_t c) { return c >= L'A' && c <= L'Z' ? wchar_t(c + 32) : c; };
+  for (const wchar_t *ext : {L".ttf", L".otf", L".ttc"}) {
+    int i = 0;
+    while (ext[i] && dot[i] && lower(dot[i]) == ext[i])
+      ++i;
+    if (!ext[i] && !dot[i])
+      return true;
+  }
+  return false;
+}
+// The launcher's font list: the preferred fonts (those present, in order)
+// first, then every other usable family alphabetically (vertical '@' families,
+// names too long for the INI and `hidden` ones, such as a preferred font's
+// localized name, left out), then the saved font if it is missing.
+inline std::vector<std::string> orderSharpTextFonts(const std::vector<std::string> &available,
+                                                     const std::vector<std::string> &preferred,
+                                                     const char *saved,
+                                                     const std::vector<std::string> &hidden = {}) {
+  auto key = [](const std::string &s) {
+    std::string k = s;
+    for (char &c : k)
+      if (c >= 'A' && c <= 'Z')
+        c = char(c + 32);
+    return k;
+  };
+  auto contains = [&](const std::vector<std::string> &list, const std::string &name) {
+    for (const auto &item : list)
+      if (key(item) == key(name))
+        return true;
+    return false;
+  };
+  std::vector<std::string> result, rest;
+  for (const auto &name : preferred)
+    if (!contains(result, name))
+      result.push_back(name);
+  for (const auto &name : available)
+    if (!name.empty() && name[0] != '@' && validSharpTextFont(name.c_str()) &&
+        !contains(result, name) && !contains(rest, name) && !contains(hidden, name))
+      rest.push_back(name);
+  std::sort(rest.begin(), rest.end(),
+            [&](const std::string &a, const std::string &b) { return key(a) < key(b); });
+  result.insert(result.end(), rest.begin(), rest.end());
+  if (validSharpTextFont(saved) && !contains(result, saved))
+    result.push_back(saved);
+  return result;
 }
 } // namespace gurumin

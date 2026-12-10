@@ -298,9 +298,45 @@ static bool draw(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, UINT count,
   ++substitutions;
   return true;
 }
+// Font files in the `fonts` folder next to the game, loaded for this process
+// only (nothing is installed in Windows); they are then chosen by family name.
+static void loadFontFolder() {
+  static bool loaded;
+  if (loaded)
+    return;
+  loaded = true;
+  wchar_t folder[MAX_PATH];
+  DWORD n = GetModuleFileNameW(nullptr, folder, MAX_PATH);
+  wchar_t *slash = n && n < MAX_PATH ? wcsrchr(folder, L'\\') : nullptr;
+  if (!slash || size_t(slash - folder) + 9 >= MAX_PATH)
+    return;
+  wcscpy(slash + 1, L"fonts\\");
+  wchar_t *name = slash + 7, pattern[MAX_PATH];
+  swprintf(pattern, MAX_PATH, L"%ls*", folder);
+  WIN32_FIND_DATAW entry;
+  HANDLE find = FindFirstFileW(pattern, &entry);
+  if (find == INVALID_HANDLE_VALUE)
+    return;
+  int files = 0, faces = 0;
+  do {
+    if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        !gurumin::sharpTextFontFile(entry.cFileName) ||
+        size_t(name - folder) + wcslen(entry.cFileName) >= MAX_PATH)
+      continue;
+    wcscpy(name, entry.cFileName);
+    int added = AddFontResourceExW(folder, FR_PRIVATE, nullptr);
+    ++files;
+    faces += added;
+    if (!added)
+      log("Sharp text: font file not loaded: %ls", entry.cFileName);
+  } while (FindNextFileW(find, &entry));
+  FindClose(find);
+  log("Sharp text: fonts folder files=%d faces=%d", files, faces);
+}
 static void install() {
   if (installed || !modernSettings.sharpText || !supported)
     return;
+  loadFontFolder();
   if (!gurumin::validSharpTextFont(modernSettings.sharpTextFont)) {
     log("Sharp text: invalid font name; bitmap font kept");
     return;

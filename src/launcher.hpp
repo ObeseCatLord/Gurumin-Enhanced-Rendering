@@ -227,33 +227,41 @@ static std::vector<gurumin::Resolution> launcherModes;
 static gurumin::ModernSettings launcherDraft;
 static bool pendingAcceptance, acceptedSettings;
 
-// Fonts offered for sharp text: these when installed, plus the saved one.
+// Fonts offered for sharp text: a few common ones first, then every other
+// scalable family (installed or in the `fonts` folder), plus the saved one.
 static std::vector<std::string> sharpTextFonts;
-static int CALLBACK fontFound(const LOGFONTA *, const TEXTMETRICA *, DWORD, LPARAM found) {
-  *reinterpret_cast<bool *>(found) = true;
-  return 0;
+static int CALLBACK fontFound(const LOGFONTA *font, const TEXTMETRICA *metrics, DWORD type,
+                              LPARAM found) {
+  auto ntm = reinterpret_cast<const NEWTEXTMETRICA *>(metrics);
+  if ((type & TRUETYPE_FONTTYPE) || (ntm->ntmFlags & (NTM_PS_OPENTYPE | NTM_TT_OPENTYPE)))
+    reinterpret_cast<std::vector<std::string> *>(found)->push_back(font->lfFaceName);
+  return 1;
 }
-static bool fontInstalled(const char *name) {
-  HDC screen = GetDC(nullptr);
-  LOGFONTA lf{};
-  lf.lfCharSet = DEFAULT_CHARSET;
-  strncpy(lf.lfFaceName, name, LF_FACESIZE - 1);
-  bool found = false;
-  if (screen) {
+// Families matching `name` ("" for all); Japanese fonts report their
+// localized names on a Japanese system.
+static std::vector<std::string> scalableFonts(const char *name) {
+  std::vector<std::string> found;
+  if (HDC screen = GetDC(nullptr)) {
+    LOGFONTA lf{};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    strncpy(lf.lfFaceName, name, LF_FACESIZE - 1);
     EnumFontFamiliesExA(screen, &lf, fontFound, reinterpret_cast<LPARAM>(&found), 0);
     ReleaseDC(nullptr, screen);
   }
   return found;
 }
 static void listSharpTextFonts(const char *saved) {
-  sharpTextFonts.clear();
+  sharp_text::loadFontFolder();
+  std::vector<std::string> preferred, aliases;
   for (const char *name : {"MS PGothic", "Meiryo UI", "Yu Gothic UI", "Segoe UI", "Arial",
-                           "Verdana", "Tahoma", "Trebuchet MS", "Georgia", "Comic Sans MS"})
-    if (fontInstalled(name))
-      sharpTextFonts.push_back(name);
-  if (gurumin::validSharpTextFont(saved) &&
-      std::find(sharpTextFonts.begin(), sharpTextFonts.end(), saved) == sharpTextFonts.end())
-    sharpTextFonts.push_back(saved);
+                           "Verdana", "Tahoma", "Trebuchet MS", "Georgia", "Comic Sans MS"}) {
+    auto names = scalableFonts(name);
+    if (names.empty())
+      continue;
+    preferred.push_back(name);
+    aliases.insert(aliases.end(), names.begin(), names.end());
+  }
+  sharpTextFonts = gurumin::orderSharpTextFonts(scalableFonts(""), preferred, saved, aliases);
 }
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -332,7 +340,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     listSharpTextFonts(launcherDraft.sharpTextFont);
     int selectedFont = 0;
     for(size_t i=0;i<sharpTextFonts.size();++i)
-      if(launcherDraft.sharpText && sharpTextFonts[i]==launcherDraft.sharpTextFont)
+      if(launcherDraft.sharpText && !_stricmp(sharpTextFonts[i].c_str(),launcherDraft.sharpTextFont))
         selectedFont=int(i)+1;
     choice(6120,"Original bitmap font (default)",0,selectedFont);
     for(size_t i=0;i<sharpTextFonts.size();++i) {

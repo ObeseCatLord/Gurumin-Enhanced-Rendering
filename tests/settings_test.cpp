@@ -298,6 +298,20 @@ int main() {
          sharpTextScale(100, 0) == 1);
   assert(validSharpTextFont("MS PGothic") && !validSharpTextFont("") && !validSharpTextFont(nullptr) &&
          !validSharpTextFont("a\nb") && !validSharpTextFont("0123456789012345678901234567890123"));
+  assert(sharpTextFontFile(L"MyFont.ttf") && sharpTextFontFile(L"A.OTF") &&
+         sharpTextFontFile(L"set.TtC") && !sharpTextFontFile(L"readme.txt") &&
+         !sharpTextFontFile(L".ttf") && !sharpTextFontFile(L"font.ttf.bak") &&
+         !sharpTextFontFile(L"font.tt") && !sharpTextFontFile(nullptr));
+  {
+    auto fonts = orderSharpTextFonts(
+        {"Zed", "@MS PGothic", "arial", "Localized Gothic", "Bitter", "Zed",
+         "A Very Long Family Name That Will Not Fit"},
+        {"MS PGothic", "Arial"}, "Custom Saved", {"Localized Gothic", "arial"});
+    std::vector<std::string> expected{"MS PGothic", "Arial", "Bitter", "Zed", "Custom Saved"};
+    assert(fonts == expected);
+    assert(orderSharpTextFonts({"Bitter"}, {}, "bitter").size() == 1);
+    assert(orderSharpTextFonts({}, {"MS PGothic"}, "MS PGothic").size() == 1);
+  }
   assert(sharpTextCharacter(0xff21, true) == 0xff21);
   // Two touching boxes of 10+1 texels at scale 2 (span 44 px): natural
   // advances 20+20 are spread by 1.1 and centred; a separate word starts anew.

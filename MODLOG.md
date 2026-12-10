@@ -808,3 +808,32 @@ Diagnostics=1; logs and zooms in build/sharp-text-test-backup):
 
 Follow-up: text outside Shift-JIS (full Unicode) needs the scripts and the
 layout to carry other characters; out of scope here.
+
+## 2026-12-10: Custom text fonts (fonts folder, every installed font)
+
+Implementation: `sharp_text::loadFontFolder()` adds every .ttf/.otf/.ttc in
+`fonts\` next to the executable with AddFontResourceExW(FR_PRIVATE) (wide
+paths; once per process), from the sharp text hook's install and from the
+launcher before it lists fonts. The launcher lists every TrueType/OpenType
+family (EnumFontFamiliesExA, raster fonts left out) through
+`orderSharpTextFonts`: the ten preferred fonts first, the rest alphabetically,
+vertical '@' families and names over 31 characters left out.
+
+Runtime evidence (E: test copy, 1920x1080 borderless; logs in
+build/custom-font-test-backup):
+- Test font: a copy of DejaVu Serif with its name table rewritten to the family
+  "Gurumin Test Serif", which no installed font has, in `fonts\`.
+- Log: `fonts folder files=1 faces=1`, `hook=0 font=Gurumin Test Serif`,
+  `font requested=Gurumin Test Serif used=Gurumin Test Serif scale=3
+  fullWidth=0`; no layout mismatch. In town the name tag, speech bubble and
+  HUD name are drawn in the serif face (user screenshot).
+- Launcher list (same enumeration in a test program, before/after the private
+  load): 997 -> 998 families, "Gurumin Test Serif" in alphabetical place.
+- On a Japanese system code page MS PGothic enumerates under its Japanese name
+  (the first list put it last and showed it twice). Preferred fonts are now
+  looked up by name and their reported names hidden from the rest; the list
+  starts with MS PGothic and has no duplicate.
+- The launcher dialog itself was not opened (its tab control needs real mouse
+  input); the game was started from it with the INI set directly.
+- Test copy, config.ini and system.sav restored to their backed-up hashes;
+  the test font and steam_appid.txt removed.

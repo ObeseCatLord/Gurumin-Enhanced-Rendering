@@ -7,6 +7,10 @@
   resolution instead of the 17-pixel bitmap font (`SharpText`, `SharpTextFont`,
   `SharpTextBold`). *MS PGothic* keeps the original look, only crisp; the
   layout does not change. Off by default.
+- **Custom text fonts.** The *Text font* list offers every installed
+  TrueType/OpenType font, and font files placed in a `fonts` folder next to
+  `gurumin.exe` are loaded for the game only (nothing is installed in Windows)
+  and listed under their family name.
 
 ## 1.5.7 — 2026-12-10
 
