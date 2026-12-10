@@ -72,13 +72,16 @@ the selected texture category.
 
 **Parin's costume look** (also under **More settings**) picks the costume model
 Parin wears. The default, *Same as equipped*, keeps the game's behaviour. Any
-other choice changes only her model: stats, abilities, effects, helmet rules
-and voices still follow the costume equipped in game, and wardrobe changes keep
+other choice changes her model and her voice: stats, abilities, effects and
+helmet rules still follow the costume equipped in game, while attack voices
+and costume lines (such as the PSP Vampire's) follow the chosen look, with the
+same helmet pairings as when that costume is worn. Wardrobe changes keep
 showing the chosen look. A costume that is not unlocked in your game (or the
-New Year kimono outside January 1–3) shows the equipped costume instead. Popon
-is not offered and an equipped Popon costume is never replaced, because the
-game looks for the extra parts of its model by costume number. The PSP outfits
-are listed when the separate PSP Outfits mod has put their models in `3ddata`.
+New Year kimono outside January 1–3, or the Santa outfit outside the Christmas
+event) shows the equipped costume instead. Popon and the PSP Samurai are not
+offered, and when equipped they are never replaced, because the game looks for
+extra parts of their models by costume number. The PSP outfits are listed when
+the separate PSP Outfits mod has put their models in `3ddata`.
 
 
 ## VR mode

@@ -74,6 +74,7 @@ static unsigned outputWidth, outputHeight;
 static void effectiveResolution(gurumin::Resolution);
 static bool setResolutionTextureLimit(unsigned);
 static unsigned codeImmediate(uintptr_t);
+static void costumeLookFrame();
 static HWND gameWindow;
 static bool windowSized;
 static LARGE_INTEGER frequency, start;
@@ -1449,6 +1450,8 @@ static void paceAfterPresent(HRESULT result) {
 static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
                                   const RECT *b, HWND w, const RGNDATA *r) {
   ++frames;
+  if (supported)
+    costumeLookFrame();
   if (supported && !windowSized && gameWindow &&
       ((borderless && windowedDevice) ||
        gurumin::validResolution(modernSettings.resolution))) {

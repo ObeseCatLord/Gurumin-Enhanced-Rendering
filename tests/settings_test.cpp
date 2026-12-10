@@ -224,20 +224,32 @@ int main() {
   float levelYaw = level.advance(2, {1, 1}, stickZoom);
   assert(level.pitch == 0 && levelYaw != 0);
   assert(!loweringOrbit({0, 1}, stickZoom) && !loweringOrbit({0, -1}, stickZoom));
-  // Costume look: only an unlocked, present, non-Popon look replaces the model.
+  // Costume look: only an unlocked, present, non-structural look replaces the model.
   assert(validCostumeLook(-1) && validCostumeLook(0) && validCostumeLook(18));
-  assert(!validCostumeLook(6) && !validCostumeLook(19) && !validCostumeLook(-2));
-  assert(costumeModel(0, -1, ~0u, true, true) == 0);
-  assert(costumeModel(0, 12, 0x200, false, true) == 12);
-  assert(costumeModel(0, 12, 0x100, false, true) == 0);   // locked
-  assert(costumeModel(0, 12, 0x200, false, false) == 0);  // model missing
-  assert(costumeModel(6, 3, ~0u, false, true) == 6);      // Popon equipped
-  assert(costumeModel(3, 6, ~0u, false, true) == 3);      // Popon look
-  assert(costumeModel(3, 0, 0, false, true) == 0);
-  assert(costumeModel(0, 7, ~0u, false, true) == 0 && costumeModel(0, 7, 0, true, true) == 7);
-  assert(costumeModel(0, 17, 0, false, true) == 17);      // PSP outfit when present
+  assert(!validCostumeLook(6) && !validCostumeLook(14) && !validCostumeLook(19) &&
+         !validCostumeLook(-2));
+  assert(costumeModel(0, -1, ~0u, 0, true) == 0);
+  assert(costumeModel(0, 12, 0x200, 0, true) == 12);
+  assert(costumeModel(0, 12, 0x100, 0, true) == 0);    // locked
+  assert(costumeModel(0, 12, 0x200, 0, false) == 0);   // model missing
+  assert(costumeModel(6, 3, ~0u, 0, true) == 6);       // Popon equipped
+  assert(costumeModel(14, 3, ~0u, 0, true) == 14);     // Samurai equipped
+  assert(costumeModel(3, 6, ~0u, 0, true) == 3);       // Popon look
+  assert(costumeModel(3, 0, 0, 0, true) == 0);
+  assert(costumeModel(0, 7, ~0u, SeasonChristmas, true) == 0 &&
+         costumeModel(0, 7, 0, SeasonNewYear, true) == 7);
+  assert(costumeModel(0, 13, 0x400, 0, true) == 13 && costumeModel(0, 13, 0x800, 0, true) == 0);
+  assert(costumeModel(0, 17, 0x4000, 0, true) == 17);
+  assert(costumeModel(0, 18, 0, SeasonChristmas, true) == 18 &&
+         costumeModel(0, 18, ~0u, SeasonNewYear, true) == 0);
   assert(std::string(costumeModelFormat(11)) == "%sa1.it3" &&
          std::string(costumeModelFormat(12)) == "%sa2.it3" &&
          std::string(costumeModelFormat(3)) == "%s%d.it3");
-  assert(costumeUnlockBit(10) == 0x20 && costumeUnlockBit(8) == 0x40 && costumeUnlockBit(0) == 0);
+  assert(costumeUnlockBit(10) == 0x20 && costumeUnlockBit(8) == 0x40 &&
+         costumeUnlockBit(0) == 0 && costumeUnlockBit(15) == 0x1000);
+  // Voice variant: the game's costume + helmet pairs and the PSP mod's flag.
+  assert(costumeVoiceVariant(1, 0x38, false) == 1 && costumeVoiceVariant(1, 0x39, false) == 0);
+  assert(costumeVoiceVariant(3, 0x3d, false) == 5 && costumeVoiceVariant(0, 0x38, false) == 0);
+  assert(costumeVoiceVariant(13, 0x15, true) == 1 && costumeVoiceVariant(13, 0x15, false) == 0);
+  assert(costumeVoiceVariant(13, 0x16, true) == 0 && costumeVoiceVariant(18, 0, true) == 1);
 }

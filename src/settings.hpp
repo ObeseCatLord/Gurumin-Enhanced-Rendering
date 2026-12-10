@@ -73,44 +73,76 @@ struct ModernSettings {
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
 // PSP outfits, present only when the separate PSP Outfits mod is installed.
-constexpr int CostumeLookEquipped = -1, CostumePopon = 6, CostumeLast = 18;
+constexpr int CostumeLookEquipped = -1, CostumePopon = 6, CostumeSamurai = 14,
+              CostumeLast = 18;
 struct CostumeName { int id; const char *name; };
 constexpr CostumeName CostumeNames[] = {
     {0, "Normal Clothes"}, {1, "Monkey Suit"}, {2, "Pajamas"},
     {3, "Chinese Dress"}, {4, "Gothic Lolita Maid"}, {5, "School Uniform"},
     {7, "Kimono"}, {8, "Nurse Outfit"}, {9, "Work Uniform"},
     {10, "Workout Gear"}, {11, "Leopard Suit"}, {12, "Swimsuit"},
-    {13, "Vampire Outfit"}, {14, "Samurai Outfit"}, {15, "Princess Dress"},
-    {16, "Armor"}, {17, "Witch Outfit"}, {18, "Santa Outfit"}};
+    {13, "Vampire Outfit"}, {15, "Princess Dress"}, {16, "Armor"},
+    {17, "Witch Outfit"}, {18, "Santa Outfit"}};
 // Popon (6) carries extra scope nodes that code for the equipped costume looks
-// up by id, so it is never swapped in or out.
+// up by id; the PSP Outfits mod sends the Samurai outfit (14) down the same
+// path (its sword). Neither is ever swapped in or out.
+inline bool costumeStructural(int costume) {
+  return costume == CostumePopon || costume == CostumeSamurai;
+}
 inline bool validCostumeLook(int look) {
   return look == CostumeLookEquipped ||
-         (look >= 0 && look <= CostumeLast && look != CostumePopon);
+         (look >= 0 && look <= CostumeLast && !costumeStructural(look));
 }
-// The unlock bit Costume_LoadPlayerModel checks (0 = always available or not
-// a bit: costume 0, the seasonal kimono 7 and the PSP outfits).
+// The unlock bits of a costume: Costume_LoadPlayerModel's table for 1..12 and
+// the PSP Outfits mod's bits 10..14 for 13..17 (0 = no bit: costume 0 and the
+// seasonal kimono 7 and Santa outfit 18).
 inline unsigned costumeUnlockBit(int costume) {
   static const unsigned bits[] = {0, 0x1, 0x2, 0x4, 0x8, 0x10, 0x17, 0,
                                   0x40, 0x80, 0x20, 0x100, 0x200};
+  if (costume >= 13 && costume <= 17)
+    return 1u << (costume - 3);
   return costume >= 0 && costume <= 12 ? bits[costume] : 0;
 }
+// SeasonalEvent results: the kimono needs New Year, the Santa outfit Christmas.
+constexpr int SeasonChristmas = 1, SeasonNewYear = 2;
 // The file name format the game uses for a costume model (<base>...).
 inline const char *costumeModelFormat(int costume) {
   return costume == 11 ? "%sa1.it3" : costume == 12 ? "%sa2.it3" : "%s%d.it3";
 }
 // The costume whose model is loaded: the look when it applies, else the
-// equipped costume. `unlocked` is the game's unlock word, `newYear` whether
-// the kimono may be worn today, `fileExists` whether the look's model exists.
-inline int costumeModel(int equipped, int look, unsigned unlocked, bool newYear,
+// equipped costume. `unlocked` is the game's unlock word, `season` the
+// SeasonalEvent result, `fileExists` whether the look's model exists.
+inline int costumeModel(int equipped, int look, unsigned unlocked, int season,
                         bool fileExists) {
   if (look == CostumeLookEquipped || !validCostumeLook(look) || look == equipped ||
-      equipped < 0 || equipped > CostumeLast || equipped == CostumePopon || !fileExists)
+      equipped < 0 || equipped > CostumeLast || costumeStructural(equipped) ||
+      !fileExists)
     return equipped;
   unsigned bit = costumeUnlockBit(look);
-  if ((unlocked & bit) != bit || (look == 7 && !newYear))
+  if ((unlocked & bit) != bit || (look == 7 && season != SeasonNewYear) ||
+      (look == 18 && season != SeasonChristmas))
     return equipped;
   return look;
+}
+// The player's voice variant (the byte Costume_LoadPlayerModel and
+// Char_WearHelmet set): a costume with its matching helmet has its own voice
+// set. The PSP Outfits mod uses variant 1 as its flag for the PSP outfit
+// voices (13..17 with their helmet, 18 always); `pspVoices` says it is there.
+inline int costumeVoiceVariant(int costume, int helmet, bool pspVoices) {
+  struct Pair { int costume, helmet, variant; };
+  static const Pair pairs[] = {{1, 0x38, 1}, {5, 0x28, 2}, {2, 0x39, 3},
+                               {4, 0x25, 4}, {3, 0x3d, 5}};
+  if (costume == CostumePopon)
+    return 6;
+  for (const Pair &pair : pairs)
+    if (costume == pair.costume)
+      return helmet == pair.helmet ? pair.variant : 0;
+  static const int pspHelmets[] = {0x15, 0x2e, 0x3e, 0x2a, 0x2d};
+  if (pspVoices && costume >= 13 && costume <= 17)
+    return helmet == pspHelmets[costume - 13] ? 1 : 0;
+  if (pspVoices && costume == 18)
+    return 1;
+  return 0;
 }
 constexpr int VrScaleLife = 0, VrScaleDiorama = 1, VrScaleFirstPerson = 2;
 inline bool validVrScale(int scale) { return scale >= VrScaleLife && scale <= VrScaleFirstPerson; }

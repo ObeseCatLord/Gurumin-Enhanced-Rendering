@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Costume look: voices follow the look.** Attack voices and costume lines
+  (such as the PSP Vampire's) follow the chosen look, with the same helmet
+  pairings as when that costume is worn. The PSP Samurai is no longer offered
+  (its model needs Popon's scope parts by costume number).
+
 ## 1.5.0 — 2026-12-10
 
 - **Costume look (transmog).** New *Parin's costume look* setting under More

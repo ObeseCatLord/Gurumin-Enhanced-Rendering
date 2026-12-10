@@ -591,3 +591,41 @@ Runtime evidence (E: test install, mod build of this change, CostumeLook=12):
 - Steam's launch of app 322290 starts the G: library copy; the E: copy was run
   directly with a temporary steam_appid.txt. Game files, INI and saves were
   restored to their backed-up hashes afterwards.
+
+## 2026-12-10: costume look voices
+
+Request: costume lines and sounds follow the chosen look; stats stay with the
+equipped costume.
+
+Static evidence (EN game.exe and the PSP Outfits dinput8.dll, which has symbols):
+- Voice variant byte VA 0xbc8872 (RVA 0x7c8872) selects the attack voices. The
+  game sets it on model loads from costume+helmet pairs: 1+0x38 -> 1,
+  5+0x28 -> 2, 2+0x39 -> 3, 4+0x25 -> 4, 3+0x3d -> 5, Popon 6 -> 6. Helmet item
+  VA 0xf382ac (RVA 0xb382ac).
+- Player voice wrapper VA 0x6e05d0 (RVA 0x2e05d0), cdecl (id, position,
+  volume): checks the mute byte 0xbc87a7, then calls Sound_PlayEffect 0x63fc10.
+- The PSP Outfits mod hooks (MinHook) RVAs 0x1fd1b0 (script values/unlocks),
+  0x203180 (model reload), 0x246bb0 (equip), 0x2e05d0 (voice), 0x3a31f0
+  (resource path: costume 14 spscop.it3 -> spscop2.it3) and 0x3a5ca0 (name map:
+  costume 14 Drill -> Samurai Sword); code caves turn `cmp [costume],6` checks
+  into 6-or-14, so the Samurai (14) uses Popon's scope parts by costume number.
+  It is excluded from the look like Popon.
+- PSP unlocks: 13-17 = bit (costume-3) of the unlock word (0x400..0x4000);
+  18 needs SeasonalEvent == 1. PSP voices: with variant byte 1 and costume
+  13-17 wearing helmet 0x15/0x2e/0x3e/0x2a/0x2d (or 18 with any helmet), ids
+  0x97..0xa5 become id + costume*15 + 0x26a. The PSP mod hooks at
+  DirectInput8Create, before the first model load.
+- The mod sets the variant byte from the look each presented frame, and hooks
+  the voice wrapper at the first model load (so it runs before the PSP hook);
+  during that call the costume global reads as the look, then is restored.
+
+Runtime evidence (E: test install with the PSP Outfits mod, CostumeLook=13):
+- Log `voice hook=0 pspOutfitsMod=1`; title `equipped=0 look=13 model=0
+  unlocked=51ff` (Vampire locked on this PC). With 0x400 set in memory, the
+  user loaded the Leopard save: `equipped=11 look=13 model=13 unlocked=55ff`;
+  Parin was drawn as the Vampire with the costume global at 11 (screenshot kept
+  privately). An earlier run that set the bit later kept the Leopard model.
+- With helmet 0x15 written in memory, the variant byte went 0 -> 1 once the
+  game window was in front (the game does not present frames in the
+  background), and the user heard the voice lines when attacking.
+- Game files and INI were restored to their backed-up hashes afterwards.
