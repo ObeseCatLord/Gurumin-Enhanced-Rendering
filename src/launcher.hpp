@@ -72,6 +72,26 @@ static void loadModernSettings() {
   int turn = read("VRSmoothTurnSpeed", 120);
   if (gurumin::validVrTurnSpeed(turn))
     modernSettings.vrTurnSpeed = turn;
+  int look = read("CostumeLook", gurumin::CostumeLookEquipped);
+  if (gurumin::validCostumeLook(look))
+    modernSettings.costumeLook = look;
+}
+// Whether the game folder has the model of a costume (base name char02b, the
+// player's in the Steam build). PSP outfits exist only with the PSP mod.
+static bool costumeModelPresent(const char *base, int costume) {
+  char path[MAX_PATH], name[64];
+  DWORD n = GetModuleFileNameA(nullptr, path, MAX_PATH);
+  char *slash = n && n < MAX_PATH ? strrchr(path, '\\') : nullptr;
+  if (!slash || !base)
+    return false;
+  snprintf(name, sizeof(name), gurumin::costumeModelFormat(costume), base, costume);
+  if (size_t(slash - path) + 9 + strlen(name) >= MAX_PATH)
+    return false;
+  strcpy(slash + 1, "3ddata\\");
+  strcat(slash + 1, name);
+  DWORD attributes = GetFileAttributesA(path);
+  return attributes != INVALID_FILE_ATTRIBUTES &&
+         !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 // Proton (Wine): Linux PCs, Steam Deck and Steam Frame.
 static bool runningUnderWine() {
@@ -145,6 +165,7 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
   write("VRFirstPersonSnapTurn", s.vrSnapTurn);
   write("VRPalmHud", s.vrPalmHud);
   write("VRSmoothTurnSpeed", s.vrTurnSpeed);
+  write("CostumeLook", s.costumeLook);
   // Keep unrelated settings, comments and advanced controller preferences.
   if (ok) {
     // The profile-cache flush returns zero even on success (Win32 contract).
@@ -200,8 +221,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     };
     const char *labels[] = {"Shadow resolution", "Anti-aliasing", "UI textures",
                             "World textures", "First-person turn", "Smooth turn speed",
-                            "First-person wrist HUD"};
-    for(int row=0; row<7; ++row) {
+                            "First-person wrist HUD", "Parin's costume look"};
+    for(int row=0; row<8; ++row) {
       control("STATIC",labels[row],0,6100+row,12,16+row*28,104,12);
       if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
                   6110+row,120,12+row*28,156,150)) {
@@ -238,10 +259,19 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6116,"Left palm",gurumin::VrPalmLeft,launcherDraft.vrPalmHud);
     choice(6116,"Right palm",gurumin::VrPalmRight,launcherDraft.vrPalmHud);
     choice(6116,"Off (on the HUD)",gurumin::VrPalmOff,launcherDraft.vrPalmHud);
-    control("STATIC","Changes apply when you accept the main settings window.",
-            0,6120,12,212,264,24);
-    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,244,68,18);
-    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,244,68,18);
+    // Costume look: only the model changes; stats follow the equipped costume.
+    choice(6117,"Same as equipped (default)",gurumin::CostumeLookEquipped,
+           launcherDraft.costumeLook);
+    for(auto costume : gurumin::CostumeNames)
+      if(costume.id<13 || costumeModelPresent("char02b",costume.id) ||
+         costume.id==launcherDraft.costumeLook)
+        choice(6117,costume.name,costume.id,launcherDraft.costumeLook);
+    control("STATIC","The costume look changes only Parin's model; stats and abilities "
+            "stay those of the equipped costume. Locked costumes show the equipped one. "
+            "Changes apply when you accept the main settings window.",
+            0,6120,12,240,264,34);
+    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,280,68,18);
+    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,280,68,18);
     return TRUE;
   }
   if(message==WM_CLOSE) { EndDialog(window,IDCANCEL); return TRUE; }
@@ -249,8 +279,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     EndDialog(window,IDCANCEL); return TRUE;
   }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[7];
-    for(int row=0;row<7;++row) {
+    int values[8];
+    for(int row=0;row<8;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -260,7 +290,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validAntiAliasing(values[1]) ||
        values[2]<0 || values[2]>1 || values[3]<0 || values[3]>1 ||
        values[4]<0 || values[4]>1 || !gurumin::validVrTurnSpeed(values[5]) ||
-       !gurumin::validVrPalmHud(values[6])) return TRUE;
+       !gurumin::validVrPalmHud(values[6]) ||
+       !gurumin::validCostumeLook(values[7])) return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
     launcherDraft.uiFiltering=values[2]!=0;
@@ -268,6 +299,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.vrSnapTurn=values[4]!=0;
     launcherDraft.vrTurnSpeed=values[5];
     launcherDraft.vrPalmHud=values[6];
+    launcherDraft.costumeLook=values[7];
     EndDialog(window,IDOK); return TRUE;
   }
   return FALSE;
@@ -279,7 +311,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=288; t->cy=274;
+  t->cx=288; t->cy=310;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);
@@ -371,10 +403,11 @@ static BOOL WINAPI launcherEndDialog(HWND window, INT_PTR result) {
     pendingAcceptance = false;
     modernSettings = launcherDraft;
     bool saved = saveModernSettings(modernSettings);
-    log("Launcher accepted resolution=%dx%d cap=%d freeCamera=%d vr=%d vrScale=%d saved=%d",
+    log("Launcher accepted resolution=%dx%d cap=%d freeCamera=%d vr=%d vrScale=%d costumeLook=%d saved=%d",
         modernSettings.resolution.width, modernSettings.resolution.height,
         modernSettings.frameCap, modernSettings.freeCamera,
-        modernSettings.vrEnabled, modernSettings.vrScale, saved);
+        modernSettings.vrEnabled, modernSettings.vrScale,
+        modernSettings.costumeLook, saved);
     if (!saved)
       MessageBoxA(nullptr,
                   "The modern settings could not be saved. Check that the game "

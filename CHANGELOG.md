@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Costume look (transmog).** New *Parin's costume look* setting under More
+  settings: wear any unlocked costume's model while the stats and abilities
+  stay those of the costume equipped in game (`CostumeLook`).
+
 ## 1.4.1 — 2026-12-09
 
 - **VR first person: the view stays with Parin.** Your head may stray at

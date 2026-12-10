@@ -67,7 +67,51 @@ struct ModernSettings {
   int vrPalmHud = 1;
   // First person smooth turning, degrees per second.
   int vrTurnSpeed = 120;
+  // Costume look (transmog): the costume model Parin wears; -1 = the equipped
+  // costume. Stats and effects always follow the equipped costume.
+  int costumeLook = -1;
 };
+// Costume ids as the game numbers them (script global 2501). 13..18 are the
+// PSP outfits, present only when the separate PSP Outfits mod is installed.
+constexpr int CostumeLookEquipped = -1, CostumePopon = 6, CostumeLast = 18;
+struct CostumeName { int id; const char *name; };
+constexpr CostumeName CostumeNames[] = {
+    {0, "Normal Clothes"}, {1, "Monkey Suit"}, {2, "Pajamas"},
+    {3, "Chinese Dress"}, {4, "Gothic Lolita Maid"}, {5, "School Uniform"},
+    {7, "Kimono"}, {8, "Nurse Outfit"}, {9, "Work Uniform"},
+    {10, "Workout Gear"}, {11, "Leopard Suit"}, {12, "Swimsuit"},
+    {13, "Vampire Outfit"}, {14, "Samurai Outfit"}, {15, "Princess Dress"},
+    {16, "Armor"}, {17, "Witch Outfit"}, {18, "Santa Outfit"}};
+// Popon (6) carries extra scope nodes that code for the equipped costume looks
+// up by id, so it is never swapped in or out.
+inline bool validCostumeLook(int look) {
+  return look == CostumeLookEquipped ||
+         (look >= 0 && look <= CostumeLast && look != CostumePopon);
+}
+// The unlock bit Costume_LoadPlayerModel checks (0 = always available or not
+// a bit: costume 0, the seasonal kimono 7 and the PSP outfits).
+inline unsigned costumeUnlockBit(int costume) {
+  static const unsigned bits[] = {0, 0x1, 0x2, 0x4, 0x8, 0x10, 0x17, 0,
+                                  0x40, 0x80, 0x20, 0x100, 0x200};
+  return costume >= 0 && costume <= 12 ? bits[costume] : 0;
+}
+// The file name format the game uses for a costume model (<base>...).
+inline const char *costumeModelFormat(int costume) {
+  return costume == 11 ? "%sa1.it3" : costume == 12 ? "%sa2.it3" : "%s%d.it3";
+}
+// The costume whose model is loaded: the look when it applies, else the
+// equipped costume. `unlocked` is the game's unlock word, `newYear` whether
+// the kimono may be worn today, `fileExists` whether the look's model exists.
+inline int costumeModel(int equipped, int look, unsigned unlocked, bool newYear,
+                        bool fileExists) {
+  if (look == CostumeLookEquipped || !validCostumeLook(look) || look == equipped ||
+      equipped < 0 || equipped > CostumeLast || equipped == CostumePopon || !fileExists)
+    return equipped;
+  unsigned bit = costumeUnlockBit(look);
+  if ((unlocked & bit) != bit || (look == 7 && !newYear))
+    return equipped;
+  return look;
+}
 constexpr int VrScaleLife = 0, VrScaleDiorama = 1, VrScaleFirstPerson = 2;
 inline bool validVrScale(int scale) { return scale >= VrScaleLife && scale <= VrScaleFirstPerson; }
 constexpr int VrPalmOff = 0, VrPalmLeft = 1, VrPalmRight = 2;

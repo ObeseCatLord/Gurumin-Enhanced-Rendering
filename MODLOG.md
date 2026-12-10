@@ -554,3 +554,40 @@ Steam Frame, 2026-11-23 (SteamOS aarch64, Proton 11.0 ARM64, SteamVR/OpenXR 2.19
   buttons and the POV hat; existing bits/ABI unchanged.
 - Hands-on: the user played the 1.3.0 release files on their Steam Frame and
   confirmed view, HUD, movement, camera, all buttons, D-pad and recenter.
+
+## 2026-12-10: costume look (transmog)
+
+Static evidence (Steam 1.4 game.exe, image base 0x400000, cross-checked with the
+JP decompilation's `Costume_LoadPlayerModel` 0x1003b6e0 = EN 0x603180):
+- Costume id: script global 2501 at VA 0x1335398 (RVA 0xf35398). Unlock word:
+  VA 0xa207c4 (RVA 0x6207c4); the same bit table as JP (1-5 = 0x1..0x10, 6 needs
+  0x17, 8 = 0x40, 9 = 0x80, 10 = 0x20, 11 = 0x100, 12 = 0x200); 7 needs
+  SeasonalEvent 0x5c0aa0 == 2.
+- The player's model name is built by one CRT sprintf (0x7e3bbe) per site:
+  `call` at 0x603391 in Costume_LoadPlayerModel and at 0x631ee7 in the field's
+  first frame (the menu preview model "tsm_lpminiFChar"). Arguments are
+  (out[0x100], "%s%d.it3" / "%sa1.it3" (11) / "%sa2.it3" (12), base 0xf38345
+  "char02b", costume). The "%sa.it3" call (0x60321e, no-name state) is left
+  alone.
+- Every ability reader uses the global itself (effect scaling 8/11/12, water
+  safety 12, helmet refusal 6/8/11/12, Popon scope/claws/faces, face variant
+  and voices). The hook rewrites only the two sprintf rel32 targets, so the
+  global and all of those stay with the equipped costume. Popon (6) is excluded
+  both ways: char_attach looks up scop-2pt/scop-3pt and face_anim loads the
+  "14" faces by costume id. The rel32 is patched only when it still targets the
+  stock sprintf (another mod's change is left alone).
+- EN game.exe has DYNAMIC_BASE; all addresses go through gameBase + RVA.
+
+Runtime evidence (E: test install, mod build of this change, CostumeLook=12):
+- Log: both calls redirected; title model `equipped=0 look=12 model=0` (the
+  Swimsuit bit 0x200 was clear in this PC's unlock word 0x51ff, so the
+  equipped model was kept). With 0x200 set in memory for the test, the user
+  loaded a Leopard Suit save: `equipped=11 look=12 model=12`; Parin was drawn
+  in the Swimsuit, the costume global read 11 and the Leopard drill effect
+  stayed active. Screenshot kept privately.
+- Launcher: More settings shows "Parin's costume look" with 19 entries (PSP
+  models present); choosing Swimsuit, Apply, Close logged `costumeLook=12
+  saved=1` and wrote `CostumeLook=12`.
+- Steam's launch of app 322290 starts the G: library copy; the E: copy was run
+  directly with a temporary steam_appid.txt. Game files, INI and saves were
+  restored to their backed-up hashes afterwards.

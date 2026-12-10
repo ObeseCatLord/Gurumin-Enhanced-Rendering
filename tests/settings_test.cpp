@@ -1,5 +1,6 @@
 #include "../src/settings.hpp"
 #include <cassert>
+#include <string>
 #include <limits>
 using namespace gurumin;
 int main() {
@@ -223,4 +224,20 @@ int main() {
   float levelYaw = level.advance(2, {1, 1}, stickZoom);
   assert(level.pitch == 0 && levelYaw != 0);
   assert(!loweringOrbit({0, 1}, stickZoom) && !loweringOrbit({0, -1}, stickZoom));
+  // Costume look: only an unlocked, present, non-Popon look replaces the model.
+  assert(validCostumeLook(-1) && validCostumeLook(0) && validCostumeLook(18));
+  assert(!validCostumeLook(6) && !validCostumeLook(19) && !validCostumeLook(-2));
+  assert(costumeModel(0, -1, ~0u, true, true) == 0);
+  assert(costumeModel(0, 12, 0x200, false, true) == 12);
+  assert(costumeModel(0, 12, 0x100, false, true) == 0);   // locked
+  assert(costumeModel(0, 12, 0x200, false, false) == 0);  // model missing
+  assert(costumeModel(6, 3, ~0u, false, true) == 6);      // Popon equipped
+  assert(costumeModel(3, 6, ~0u, false, true) == 3);      // Popon look
+  assert(costumeModel(3, 0, 0, false, true) == 0);
+  assert(costumeModel(0, 7, ~0u, false, true) == 0 && costumeModel(0, 7, 0, true, true) == 7);
+  assert(costumeModel(0, 17, 0, false, true) == 17);      // PSP outfit when present
+  assert(std::string(costumeModelFormat(11)) == "%sa1.it3" &&
+         std::string(costumeModelFormat(12)) == "%sa2.it3" &&
+         std::string(costumeModelFormat(3)) == "%s%d.it3");
+  assert(costumeUnlockBit(10) == 0x20 && costumeUnlockBit(8) == 0x40 && costumeUnlockBit(0) == 0);
 }

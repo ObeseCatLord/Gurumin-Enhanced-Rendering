@@ -2142,6 +2142,7 @@ static bool verifyExecutable() {
          !memcmp(digest, expected, sizeof(expected));
 }
 #include "launcher.hpp"
+#include "costume.hpp"
 #include "vr.hpp"
 static unsigned codeImmediate(uintptr_t rva) {
   unsigned value;
@@ -2275,6 +2276,7 @@ extern "C" IDirect3D9 *WINAPI Direct3DCreate9(UINT version) {
   supported = nt->FileHeader.TimeDateStamp == 0x553e3cc7 && verifyExecutable();
   log("PE timestamp=%lx supported=%d",
       (unsigned long)nt->FileHeader.TimeDateStamp, supported);
+  installCostumeLook();
   QueryPerformanceFrequency(&frequency);
   QueryPerformanceCounter(&start);
   log("Gurumin Modern motion=%d rhythm=%d borderless=%d diagnostics=%d",
