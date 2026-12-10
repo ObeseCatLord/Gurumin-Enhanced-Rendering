@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.7 — 2026-12-10
+
+- First upstream release with costume looks, PSP costume voices and year-round
+  seasonal outfits from PR #6. The entries below record the fork's releases.
+- The Samurai look falls back to the equipped costume if the PSP Outfits hooks
+  it needs are unavailable.
+- Restore costume voice mappings if the game reloads the sound table.
+
 ## 1.5.6 — 2026-12-10
 
 - **Fixed: the Kimono and the Santa outfit can be worn all year** with *Seasonal

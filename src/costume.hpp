@@ -131,7 +131,9 @@ static bool kaguTestHookTried;
 using SeasonalEventFn = int(__cdecl *)();
 static SeasonalEventFn originalSeasonalEvent;
 }
-extern "C" uintptr_t costumeHandItemAddress = 0, costumeScopeJumpTarget = 0;
+extern "C" {
+uintptr_t costumeHandItemAddress = 0, costumeScopeJumpTarget = 0;
+}
 
 static char *seEntry(int slot) {
   return reinterpret_cast<char *>(gameBase + costume_look::SeTable +
@@ -298,7 +300,6 @@ static void installCostumeLookVoice() {
   if (voiceHookTried)
     return;
   voiceHookTried = true;
-  prepareCostumeVoices();
   auto target = reinterpret_cast<unsigned char *>(gameBase + PlayerVoice);
   static const unsigned char stock[] = {0x55, 0x8b, 0xec, 0x80, 0x3d};
   pspOutfitsMod = target[0] == 0xe9;
@@ -318,10 +319,13 @@ static void installCostumeLookVoice() {
     voicesChecked = false;
     if (created == MH_OK)
       MH_RemoveHook(target);
+  } else {
+    prepareCostumeVoices();
   }
 }
 
-static void installSamuraiLookResource();
+static bool installSamuraiLookResource();
+static bool installSamuraiLookChecks();
 static void installSamuraiLookName();
 // After the closet's KaguTest(99993) (whose PSP handler clears the Santa flag
 // outside Christmas) the seasonal flags are set again, for closet scripts that
@@ -397,20 +401,27 @@ static int __cdecl costumeModelName(char *out, const char *format,
   unsigned unlocked = game<unsigned>(UnlockBits);
   bool present = false;
   int map = game<int>(CurrentMap);
+  installCostumeLookVoice();
+  installSeasonalOutfits();
   if (look != gurumin::CostumeLookEquipped && base &&
       !(look == gurumin::CostumeSamurai && gurumin::titleMap(map))) {
     present = costumeModelPresent(base, look);
     model = gurumin::costumeModel(costume, look, unlocked, present);
+    if (model == gurumin::CostumeSamurai && model != costume &&
+        (!pspOutfitsMod || !installSamuraiLookResource() || !installSamuraiLookChecks()))
+      model = costume;
   }
   if (model != costume)
     format = gurumin::costumeModelFormat(model);
   loadedEquipped = costume;
   loadedModel = model;
-  installCostumeLookVoice();
-  installSeasonalOutfits();
-  if (look == gurumin::CostumeSamurai) {
-    installSamuraiLookResource();
+  if (look == gurumin::CostumeSamurai)
     installSamuraiLookName();
+  for (int c = 7; voicesChecked && c <= gurumin::CostumeLast; ++c) {
+    if (voicesReady[c] && !costumeVoicesReady(c)) {
+      prepareCostumeVoices();
+      break;
+    }
   }
   if (lastLogged != model * 100 + costume) {
     lastLogged = model * 100 + costume;
@@ -437,15 +448,16 @@ static int __cdecl costumeResourcePath(const char *name, int flags) {
         name = "spscop2.it3";
   return originalResourcePath(name, flags);
 }
-static void installSamuraiLookResource() {
+static bool installSamuraiLookResource() {
   using namespace costume_look;
+  static bool ready;
   if (resourceHookTried)
-    return;
+    return ready;
   resourceHookTried = true;
   auto target = reinterpret_cast<unsigned char *>(gameBase + ResourcePath);
   if (target[0] != 0xe9) {
     log("Samurai look resource hook skipped: PSP Outfits mod hook not found");
-    return;
+    return false;
   }
   auto init = MH_Initialize();
   auto created = init == MH_OK || init == MH_ERROR_ALREADY_INITIALIZED
@@ -456,6 +468,8 @@ static void installSamuraiLookResource() {
   log("Samurai look resource hook=%d", enabled);
   if (enabled != MH_OK && created == MH_OK)
     MH_RemoveHook(target);
+  ready = enabled == MH_OK;
+  return ready;
 }
 // Does what the PSP mod's name map does, for the model loaded instead of the
 // equipped costume. Calls from here pass through the PSP hook unchanged.
@@ -512,6 +526,7 @@ asm(R"(
 .text
 .globl _costumeHelmetItemStub
 _costumeHelmetItemStub:
+  pushf
   push %eax
   push %edx
   push %edi
@@ -520,6 +535,7 @@ _costumeHelmetItemStub:
   mov %eax, %ecx
   pop %edx
   pop %eax
+  popf
   ret
 .globl _costumeScopeCheckStub
 _costumeScopeCheckStub:
@@ -572,11 +588,13 @@ _costumeHelmetEquipStub:
   ret $4
 .globl _costumeHelmetLoadStub
 _costumeHelmetLoadStub:
+  pushf
   push %ecx
   push %edx
   call _costumeHelmetRuleForLoad
   pop %edx
   pop %ecx
+  popf
   ret
 )");
 
@@ -611,16 +629,26 @@ static void installHelmetCheck(uintptr_t rva, const unsigned char *opcode, size_
 
 // Re-points the PSP Outfits mod's scope check calls (a call where the game
 // had `cmp [costume],6`) to stubs that test the costume shown.
-static void installSamuraiLookChecks() {
+static bool installSamuraiLookChecks() {
   using namespace costume_look;
+  static bool tried, ready;
+  if (tried)
+    return ready;
+  tried = true;
+  auto compatible = [](uintptr_t rva) {
+    auto site = reinterpret_cast<const unsigned char *>(gameBase + rva);
+    return site[0] == 0xe8 && site[5] == 0x90;
+  };
+  if (!std::all_of(std::begin(ScopeChecks), std::end(ScopeChecks), compatible) ||
+      !compatible(ScopeHandCheck) || !compatible(ScopeJumpCheck)) {
+    log("Samurai look scope checks skipped: PSP Outfits patches not found");
+    return false;
+  }
   costumeHandItemAddress = gameBase + HandItem;
   costumeScopeJumpTarget = gameBase + ScopeJumpTarget;
   int patched = 0, total = 0;
   auto repoint = [&](uintptr_t rva, void (*stub)()) {
     ++total;
-    auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
-    if (site[0] != 0xe8 || site[5] != 0x90)
-      return;
     unsigned char code[5] = {0xe8};
     int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameBase + rva + 5));
     memcpy(code + 1, &relative, 4);
@@ -631,6 +659,8 @@ static void installSamuraiLookChecks() {
   repoint(ScopeHandCheck, costumeScopeHandStub);
   repoint(ScopeJumpCheck, costumeScopeJumpStub);
   log("Samurai look scope checks patched=%d/%d", patched, total);
+  ready = patched == total;
+  return ready;
 }
 
 // Swap the rel32 of each verified call. A call that does not hold the stock
@@ -658,8 +688,6 @@ static void installCostumeLook() {
   static const unsigned char movEcx[] = {0x8b, 0x0d}, movEax[] = {0xa1};
   installHelmetCheck(HelmetItemCheck, movEcx, sizeof(movEcx), costumeHelmetItemStub);
   installHelmetCheck(HelmetLoadCheck, movEax, sizeof(movEax), costumeHelmetLoadStub);
-  if (modernSettings.costumeLook == gurumin::CostumeSamurai)
-    installSamuraiLookChecks();
   for (uintptr_t rva : HelmetEquipCalls) {
     auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
     int32_t relative;
