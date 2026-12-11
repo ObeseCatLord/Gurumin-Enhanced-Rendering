@@ -72,37 +72,41 @@ static IWICImagingFactory *imaging() {
   }
   return factory;
 }
-// PNG/JPEG -> top-down BGRA.
-static bool readImage(const std::wstring &path, int &w, int &h, std::vector<uint8_t> &bgra) {
+// PNG/JPEG -> top-down BGRA. Images larger than `limit` on either side are
+// refused from their header, before any pixel memory is allocated.
+static bool readImage(const std::wstring &path, int limit, int &w, int &h,
+                      std::vector<uint8_t> &bgra) {
   auto factory = imaging();
   if (!factory)
     return false;
   IWICBitmapDecoder *decoder = nullptr;
   IWICBitmapFrameDecode *frame = nullptr;
   IWICFormatConverter *converter = nullptr;
-  bool ok = SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
-                                                         WICDecodeMetadataCacheOnDemand, &decoder)) &&
-            SUCCEEDED(decoder->GetFrame(0, &frame)) &&
-            SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
-            SUCCEEDED(converter->Initialize(frame, GUID_WICPixelFormat32bppBGRA,
-                                            WICBitmapDitherTypeNone, nullptr, 0,
-                                            WICBitmapPaletteTypeCustom));
-  UINT width = 0, height = 0;
-  if (ok)
-    ok = SUCCEEDED(converter->GetSize(&width, &height)) && width && height && width <= 16384 &&
-         height <= 16384;
-  if (ok) {
-    bgra.resize(size_t(width) * height * 4);
-    ok = SUCCEEDED(converter->CopyPixels(nullptr, width * 4, UINT(bgra.size()), bgra.data()));
-  }
+  bool opened = SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                                                             WICDecodeMetadataCacheOnDemand, &decoder)) &&
+                SUCCEEDED(decoder->GetFrame(0, &frame)) &&
+                SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
+                SUCCEEDED(converter->Initialize(frame, GUID_WICPixelFormat32bppBGRA,
+                                                WICBitmapDitherTypeNone, nullptr, 0,
+                                                WICBitmapPaletteTypeCustom));
+  auto readSize = [&](unsigned &width, unsigned &height) {
+    UINT wicWidth = 0, wicHeight = 0;
+    bool ok = opened && SUCCEEDED(converter->GetSize(&wicWidth, &wicHeight));
+    width = wicWidth;
+    height = wicHeight;
+    return ok;
+  };
+  auto readPixels = [&](std::vector<uint8_t> &pixels) {
+    UINT stride = UINT(w) * 4;
+    return SUCCEEDED(converter->CopyPixels(nullptr, stride, UINT(pixels.size()), pixels.data()));
+  };
+  bool ok = gurumin::readReplacementImage(limit, readSize, readPixels, w, h, bgra);
   if (converter)
     converter->Release();
   if (frame)
     frame->Release();
   if (decoder)
     decoder->Release();
-  w = int(width);
-  h = int(height);
   return ok;
 }
 // `bgr`: the game's 3-byte pixels, blue first (0x77d950 packs byte 2 as red).
@@ -446,6 +450,39 @@ static void downsample(const uint32_t *src, int sw, int sh, uint32_t *dst, int d
       dst[y * dw + x] = out;
     }
 }
+// Every level of `texture` from the game's BGR (and alpha) buffers. False when
+// a level cannot be locked or memory runs out.
+static bool fillMipChain(IDirect3DTexture9 *texture, int w, int h, const uint8_t *bgr,
+                         const uint8_t *alpha) {
+  try {
+    std::vector<uint32_t> level(size_t(w) * h), next;
+    for (size_t i = 0, n = level.size(); i < n; ++i)
+      level[i] = uint32_t(bgr[i * 3]) | uint32_t(bgr[i * 3 + 1]) << 8 |
+                 uint32_t(bgr[i * 3 + 2]) << 16 | uint32_t(alpha ? alpha[i * 3] : 255) << 24;
+    int lw = w, lh = h;
+    DWORD levels = texture->GetLevelCount();
+    for (DWORD l = 0; l < levels; ++l) {
+      if (l) {
+        int nw = std::max(1, lw / 2), nh = std::max(1, lh / 2);
+        next.resize(size_t(nw) * nh);
+        downsample(level.data(), lw, lh, next.data(), nw, nh);
+        level.swap(next);
+        lw = nw;
+        lh = nh;
+      }
+      D3DLOCKED_RECT rect;
+      if (FAILED(texture->LockRect(l, &rect, nullptr, 0)))
+        return false;
+      for (int y = 0; y < lh; ++y)
+        memcpy(static_cast<uint8_t *>(rect.pBits) + y * rect.Pitch, &level[size_t(y) * lw],
+               size_t(lw) * 4);
+      texture->UnlockRect(l);
+    }
+    return true;
+  } catch (const std::bad_alloc &) {
+    return false;
+  }
+}
 // HD textures: 32-bit with a full mip chain instead of the game's 16 bits.
 static bool __fastcall uploadHook(int *self, void *, int w, int h, const uint8_t *bgr,
                                   const uint8_t *alpha) {
@@ -461,29 +498,9 @@ static bool __fastcall uploadHook(int *self, void *, int w, int h, const uint8_t
                                    alphaBuffer ? D3DFMT_A8R8G8B8 : D3DFMT_X8R8G8B8,
                                    D3DPOOL_SYSTEMMEM, &texture, nullptr)))
     return upload(self, w, h, bgr, alpha);
-  std::vector<uint32_t> level(size_t(w) * h), next;
-  for (size_t i = 0, n = level.size(); i < n; ++i)
-    level[i] = uint32_t(bgr[i * 3]) | uint32_t(bgr[i * 3 + 1]) << 8 | uint32_t(bgr[i * 3 + 2]) << 16 |
-               uint32_t(alphaBuffer ? alpha[i * 3] : 255) << 24;
-  int lw = w, lh = h;
-  DWORD levels = texture->GetLevelCount();
-  for (DWORD l = 0; l < levels; ++l) {
-    if (l) {
-      int nw = std::max(1, lw / 2), nh = std::max(1, lh / 2);
-      next.resize(size_t(nw) * nh);
-      downsample(level.data(), lw, lh, next.data(), nw, nh);
-      level.swap(next);
-      lw = nw;
-      lh = nh;
-    }
-    D3DLOCKED_RECT rect;
-    if (FAILED(texture->LockRect(l, &rect, nullptr, 0))) {
-      texture->Release();
-      return upload(self, w, h, bgr, alpha);
-    }
-    for (int y = 0; y < lh; ++y)
-      memcpy(static_cast<uint8_t *>(rect.pBits) + y * rect.Pitch, &level[size_t(y) * lw], size_t(lw) * 4);
-    texture->UnlockRect(l);
+  if (!fillMipChain(texture, w, h, bgr, alphaBuffer ? alpha : nullptr)) {
+    texture->Release();
+    return upload(self, w, h, bgr, alpha);
   }
   // The same object fields 0x77d950 fills: texture, surface, size, kind
   // (1 opaque, 2 alpha) and the device-copy handle.
@@ -524,6 +541,29 @@ static void deviceCopyFormat(UINT &levels, D3DFORMAT &format, D3DPOOL pool) {
   format = copyFormat;
   copyFormat = D3DFMT_UNKNOWN;
 }
+// The pack image as the game's buffers: BGR, and alpha (repeated in 3 bytes)
+// when the original texture has it. False keeps the original texture.
+static bool prepareReplacement(const std::wstring &file, bool withAlpha, int &w, int &h,
+                               std::vector<uint8_t> &rgb, std::vector<uint8_t> &alpha) {
+  std::vector<uint8_t> bgra;
+  if (!readImage(file, maxTextureSize, w, h, bgra))
+    return false;
+  size_t n = size_t(w) * h;
+  try {
+    rgb.resize(n * 3);
+    alpha.resize(withAlpha ? n * 3 : 0);
+  } catch (const std::bad_alloc &) {
+    return false;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    rgb[i * 3] = bgra[i * 4];
+    rgb[i * 3 + 1] = bgra[i * 4 + 1];
+    rgb[i * 3 + 2] = bgra[i * 4 + 2];
+    if (withAlpha)
+      alpha[i * 3] = alpha[i * 3 + 1] = alpha[i * 3 + 2] = bgra[i * 4 + 3];
+  }
+  return true;
+}
 static unsigned __fastcall createHook(void *self, void *, int w, int h, const uint8_t *rgb,
                                       const uint8_t *alpha, int flags) {
   if (loading.empty() || created)
@@ -536,21 +576,12 @@ static unsigned __fastcall createHook(void *self, void *, int w, int h, const ui
   if (found == replacements.end())
     return create(self, w, h, rgb, alpha, flags);
   int iw = 0, ih = 0;
-  std::vector<uint8_t> bgra;
-  if (!readImage(found->second.first, iw, ih, bgra) || iw > maxTextureSize || ih > maxTextureSize) {
+  std::vector<uint8_t> newRgb, newAlpha;
+  if (!prepareReplacement(found->second.first, alphaBuffer, iw, ih, newRgb, newAlpha)) {
     if (failed++ < 20)
-      log("Textures: cannot use %s from pack \"%s\" (%dx%d, limit %d)", loading.c_str(),
-          found->second.second.c_str(), iw, ih, maxTextureSize);
+      log("Textures: cannot use %s from pack \"%s\" (%dx%d, limit %d); original kept",
+          loading.c_str(), found->second.second.c_str(), iw, ih, maxTextureSize);
     return create(self, w, h, rgb, alpha, flags);
-  }
-  size_t n = size_t(iw) * ih;
-  std::vector<uint8_t> newRgb(n * 3), newAlpha(alphaBuffer ? n * 3 : 0);
-  for (size_t i = 0; i < n; ++i) {
-    newRgb[i * 3] = bgra[i * 4];
-    newRgb[i * 3 + 1] = bgra[i * 4 + 1];
-    newRgb[i * 3 + 2] = bgra[i * 4 + 2];
-    if (alphaBuffer)
-      newAlpha[i * 3] = newAlpha[i * 3 + 1] = newAlpha[i * 3 + 2] = bgra[i * 4 + 3];
   }
   raiseSizeLimit(std::max(iw, ih));
   upgradeUpload = uploadHooked;

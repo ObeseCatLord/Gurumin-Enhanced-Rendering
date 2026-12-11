@@ -431,6 +431,40 @@ int main() {
     assert((texturePackOrder(" Mine , Other,Mine,_export", all) == std::vector<std::string>{"Mine", "Other"}));
   }
   assert(htmlEscape("<a&\"b\">") == "&lt;a&amp;&quot;b&quot;&gt;");
+  {
+    assert(replacementSizeAllowed(8192, 8192, 8192) && replacementSizeAllowed(1, 1, 2048));
+    assert(!replacementSizeAllowed(8193, 16, 8192) && !replacementSizeAllowed(16, 16384, 8192));
+    assert(!replacementSizeAllowed(0, 16, 8192) && !replacementSizeAllowed(16, 16, 0));
+    // A header bigger than the limit is refused before any pixel memory.
+    int w = 0, h = 0, pixelReads = 0;
+    std::vector<uint8_t> bgra;
+    auto header = [](unsigned width, unsigned height) {
+      return [=](unsigned &w, unsigned &h) {
+        w = width;
+        h = height;
+        return true;
+      };
+    };
+    auto countReads = [&](std::vector<uint8_t> &) {
+      ++pixelReads;
+      return true;
+    };
+    assert(!readReplacementImage(8192, header(16384, 16384), countReads, w, h, bgra));
+    assert(w == 16384 && h == 16384 && pixelReads == 0 && bgra.empty());
+    assert(!readReplacementImage(8192, header(0xffffffffu, 4), countReads, w, h, bgra));
+    assert(pixelReads == 0 && bgra.empty());
+    // Within the limit: one buffer of w*h*4 bytes, filled by the reader.
+    assert(readReplacementImage(8192, header(64, 32), countReads, w, h, bgra));
+    assert(w == 64 && h == 32 && pixelReads == 1 && bgra.size() == 64 * 32 * 4);
+    // A failed header or pixel read, and running out of memory, are failures.
+    auto noHeader = [](unsigned &, unsigned &) { return false; };
+    assert(!readReplacementImage(8192, noHeader, countReads, w, h, bgra) && pixelReads == 1);
+    auto failRead = [](std::vector<uint8_t> &) { return false; };
+    assert(!readReplacementImage(8192, header(4, 4), failRead, w, h, bgra));
+    auto outOfMemory = [](std::vector<uint8_t> &) -> bool { throw std::bad_alloc(); };
+    bgra.assign(16, 1);
+    assert(!readReplacementImage(8192, header(4, 4), outOfMemory, w, h, bgra) && bgra.empty());
+  }
   ModernSettings textureDefaults;
   assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));
 }

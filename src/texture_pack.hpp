@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <new>
 #include <set>
 #include <string>
 #include <vector>
@@ -372,5 +373,30 @@ inline std::string htmlEscape(const std::string &s) {
     default: out += c;
     }
   return out;
+}
+// A replacement image the game can take: both sides 1..limit texels.
+inline bool replacementSizeAllowed(unsigned width, unsigned height, int limit) {
+  return width && height && limit > 0 && width <= unsigned(limit) && height <= unsigned(limit);
+}
+// Reads a replacement image: `readSize(width, height)` from its header, then,
+// only for a size within `limit`, `readPixels(bgra)` into a buffer of
+// width*height*4 bytes. Running out of memory is a failure like any other, so
+// the caller keeps the game's own texture.
+template <class ReadSize, class ReadPixels>
+inline bool readReplacementImage(int limit, ReadSize readSize, ReadPixels readPixels, int &w,
+                                 int &h, std::vector<uint8_t> &bgra) {
+  unsigned width = 0, height = 0;
+  bool ok = readSize(width, height);
+  w = int(std::min(width, 0x7fffffffu));
+  h = int(std::min(height, 0x7fffffffu));
+  if (!ok || !replacementSizeAllowed(width, height, limit))
+    return false;
+  try {
+    bgra.resize(size_t(width) * height * 4);
+    return readPixels(bgra);
+  } catch (const std::bad_alloc &) {
+    std::vector<uint8_t>().swap(bgra);
+    return false;
+  }
 }
 } // namespace gurumin
