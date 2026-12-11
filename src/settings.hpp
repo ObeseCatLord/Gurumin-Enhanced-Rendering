@@ -57,6 +57,8 @@ struct ModernSettings {
   int cameraWheelZoom = 1;
   int cameraZoomInKey = 0x21, cameraZoomOutKey = 0x22; // PageUp / PageDown.
   int shadowResolution = 256;
+  // Shadow edges: 0 as drawn (sharp), 1 soft, 2 softer.
+  int shadowSoftness = 0;
   int antiAliasing = 0; // Native, FXAA Low, FXAA High.
   // Supersampling: the game renders at this percent of the window size and
   // is scaled down to it (100 off, 150, 200). Windowed and borderless only.

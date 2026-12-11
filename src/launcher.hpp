@@ -56,6 +56,9 @@ static void loadModernSettings() {
   int zoomIn = read("CameraZoomInKey", 0x21), zoomOut = read("CameraZoomOutKey", 0x22);
   modernSettings.cameraZoomInKey = zoomIn > 0 && zoomIn < 255 ? zoomIn : 0x21;
   modernSettings.cameraZoomOutKey = zoomOut > 0 && zoomOut < 255 ? zoomOut : 0x22;
+  int softness = read("ShadowSoftness", 0);
+  if (softness >= 0 && softness <= 2)
+    modernSettings.shadowSoftness = softness;
   int shadow = read("ShadowResolution", 256);
   if (gurumin::validShadowResolution(shadow))
     modernSettings.shadowResolution = shadow;
@@ -181,6 +184,7 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
   write("InvertCameraX", s.invertX);
   write("InvertCameraY", s.invertY);
   write("ShadowResolution", s.shadowResolution);
+  write("ShadowSoftness", s.shadowSoftness);
   write("AntiAliasing", s.antiAliasing);
   write("RenderScale", s.renderScale);
   write("UIFiltering", s.uiFiltering);
@@ -294,8 +298,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "World textures", "First-person turn", "Smooth turn speed",
                             "First-person wrist HUD", "Parin's costume look",
                             "PSP outfit voices", "Seasonal outfits", "Text font",
-                            "HD textures", "Supersampling"};
-    for(int row=0; row<13; ++row) {
+                            "HD textures", "Supersampling", "Shadow edges"};
+    for(int row=0; row<14; ++row) {
       control("STATIC",labels[row],0,6140+row,12,16+row*28,104,12);
       if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
                   6110+row,120,12+row*28,156,150)) {
@@ -369,14 +373,17 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6122,"Off (default)",100,launcherDraft.renderScale);
     choice(6122,"150% (needs a fast GPU)",150,launcherDraft.renderScale);
     choice(6122,"200% (needs a very fast GPU)",200,launcherDraft.renderScale);
+    choice(6123,"Sharp (default)",0,launcherDraft.shadowSoftness);
+    choice(6123,"Soft",1,launcherDraft.shadowSoftness);
+    choice(6123,"Softer",2,launcherDraft.shadowSoftness);
     control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
             "stats and abilities stay those of the equipped costume. Locked costumes show "
             "the equipped one. HD textures: see textures\\README.txt next to the game. "
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
             "Changes apply when you accept the main settings window.",
-            0,6130,12,380,264,50);
-    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,436,68,18);
-    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,436,68,18);
+            0,6130,12,408,264,50);
+    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,464,68,18);
+    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,464,68,18);
     return TRUE;
   }
   if(message==WM_CLOSE) { EndDialog(window,IDCANCEL); return TRUE; }
@@ -384,8 +391,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     EndDialog(window,IDCANCEL); return TRUE;
   }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[13];
-    for(int row=0;row<13;++row) {
+    int values[14];
+    for(int row=0;row<14;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -400,7 +407,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validPspOutfitVoices(values[8]) ||
        values[9]<0 || values[9]>1 || values[10]<0 ||
        values[10]>int(sharpTextFonts.size()) || values[11]<0 || values[11]>2 ||
-       !gurumin::validRenderScale(values[12])) return TRUE;
+       !gurumin::validRenderScale(values[12]) || values[13]<0 || values[13]>2) return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
     launcherDraft.uiFiltering=values[2]!=0;
@@ -414,6 +421,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.sharpText=values[10]!=0;
     launcherDraft.textures=values[11];
     launcherDraft.renderScale=values[12];
+    launcherDraft.shadowSoftness=values[13];
     if(values[10]>0)
       snprintf(launcherDraft.sharpTextFont,sizeof(launcherDraft.sharpTextFont),"%s",
                sharpTextFonts[values[10]-1].c_str());
@@ -428,7 +436,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=288; t->cy=466;
+  t->cx=288; t->cy=494;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);

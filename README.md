@@ -35,7 +35,7 @@ TLDR:
 - Actual higher internal rendering resolution, including hor+ ultrawide
 - Interpolates animations and everything for higher than 30 Hz framerates else while gameplay keeps its original 30 Hz simulation.
 - Right stick free camera as an option. The game isn't made with it in mind, can look weird in town
-- Higher Resolution Shadows
+- Higher Resolution Shadows, with optional soft edges
 - FXAA
 - Supersampling (150% or 200% render scale) for real anti-aliasing on fast GPUs
 - Optional third person stable VR support at either life size or diorama scales
@@ -123,6 +123,12 @@ thin lines and shimmering detail far better than FXAA. At 200% a 1080p window
 is rendered at 4K, so it needs a fast GPU. It works in a window or borderless;
 with exclusive fullscreen selected, the game opens as a borderless window of the
 same size instead. INI key: `RenderScale` (100, 150 or 200).
+
+**Shadow edges** (also under **More settings**) softens the characters'
+shadows: *Soft* and *Softer* blur each shadow before the game projects it onto
+the ground, so its outline fades instead of showing hard steps. The cost is
+small and does not grow with the shadow resolution. INI key: `ShadowSoftness`
+(0 sharp, 1 soft, 2 softer).
 
 **HD textures** (also under **More settings**) replace the game's textures with
 your own images. Each folder in `textures` next to `gurumin.exe` is a texture

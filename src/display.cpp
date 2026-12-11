@@ -1982,8 +1982,11 @@ static HRESULT WINAPI textureHook(IDirect3DDevice9 *d, UINT w, UINT h,
     log("Texture result %ux%u hr=%08lx", w, h, (unsigned long)hr);
   return hr;
 }
+#include "soft_shadows.hpp"
 static HRESULT WINAPI targetHook(IDirect3DDevice9 *d, UINT index,
                                  IDirect3DSurface9 *t) {
+  if (supported)
+    soft_shadows::beforeTargetChange(d, index, t);
   // A backbuffer rebind while the VR overlay captures the HUD stays on the
   // overlay, so later HUD draws are not lost to the desktop mirror.
   t = vrRedirectTarget(index, t);
@@ -2038,6 +2041,7 @@ static HRESULT WINAPI resetHook(IDirect3DDevice9 *d, D3DPRESENT_PARAMETERS *p) {
   vrDeviceLost();
   textures::replacementBound = false;
   supersampling::release();
+  soft_shadows::release();
   HRESULT result = resetDevice(d, p);
   if (SUCCEEDED(result)) {
     shadowReset(true);

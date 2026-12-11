@@ -935,3 +935,26 @@ game MSAA 8x): `Resolution requested=1920x1080 effective=3840x2160`,
 1920x1080 shown, chain hr=00000000`; the field shot has the full scene and HUD
 in place with smoother outlines than RenderScale=100. Not checked: the mouse
 pointer in menus (the harness cannot move the mouse).
+
+## 2026-12-10: Soft shadows (ShadowSoftness) and the start-up shadow depth
+
+Implementation: `src/soft_shadows.hpp`, `shadowAllocateHook` in
+`src/shadows.hpp` (records the shadow0..9 target handles), the SetRenderTarget
+hook in `src/display.cpp`.
+- When the game switches render target 0 away from one of its shadow targets,
+  that silhouette is finished. The mod copies it to a 512 (Soft) or 256
+  (Softer) texture, runs a horizontal and a vertical 5-tap box pass there
+  (fixed-function, TFACTOR 1/5 per tap, additive), and stretches it back with
+  linear filtering. The device state is saved and restored with a state block.
+- Common depth (0x21a35f4) is created by two native calls: 0x79d3e1 at
+  start-up (return RVA 0x39d3e4) and 0x7a4155 (return RVA 0x3a4158). The
+  shadow code only recognised the second, so at 1920x1080 with
+  ShadowResolution=2048 the depth stayed 1920x1920 and dynamic shadows fell
+  back ("common depth is not an adequate compatible shadow surface"). Both
+  return addresses are now accepted.
+
+Runtime evidence (autotest `tests/autotest/gameplay.txt`, E: test copy,
+1920x1080, ShadowResolution=2048): `Depth 2048x2048`, ten `Shadow target
+shadowN ... actual=2048x2048`, no fallback line; with ShadowSoftness=2,
+`Soft shadows: level 2, blurred at 256 texels`. The old man's shadow in mp_0C0
+has stair-stepped edges with 0 and a smooth penumbra with 2.
