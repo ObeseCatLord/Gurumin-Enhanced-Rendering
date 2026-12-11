@@ -1424,7 +1424,9 @@ static void installNativeHooks() {
     sharp_text::install();
   }
 }
+static void autotestInput(int *state);
 #include "camera.hpp"
+#include "autotest.hpp"
 static gurumin::FramePacer framePacer;
 static bool pacingFocused;
 static void paceAfterPresent(HRESULT result) {
@@ -1510,6 +1512,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
         transforms, consts, supported ? game<unsigned>(0x1de47f4) : 0,
         supported ? game<unsigned>(0x1de47f8) : 0);
   }
+  autotest::beforePresent(d);
   vrBeforePresent(d);
   HRESULT result = vrSkipPresent(d) ? D3D_OK : present(d, a, b, w, r);
   paceAfterPresent(result);
@@ -2115,6 +2118,7 @@ static HRESULT WINAPI deviceHook(IDirect3D9 *d, UINT a, D3DDEVTYPE type, HWND w,
     if(supported && nativeHooksInstalled && !installShadowHooks())
       log("Optional high-resolution shadow hooks unavailable; native retained");
     installCameraHooks();
+    autotest::install();
     if (vrSession)
       vrDeviceCreated(*out);
   }

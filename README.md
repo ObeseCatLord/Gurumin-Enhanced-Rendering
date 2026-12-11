@@ -383,6 +383,30 @@ portable tests are under `tests/`; `native_render_test.cpp` exercises the actual
 proxy with a fake game image under Windows or Wine. See `MODLOG.md` for
 reverse-engineering and validation notes.
 
+### Unattended in-game tests
+
+`tools/autotest.ps1` runs the game from a test script without anyone at the
+keyboard (the screen may even be locked) and puts the game folder back
+afterwards:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\autotest.ps1 -GameDir 'D:\Games\Gurumin' -Script tests\autotest\gameplay.txt
+python tools\contact_sheet.py build\autotest\<run>
+```
+
+The runner copies `dist\d3d9.dll` into the game folder, starts `gurumin.exe`,
+presses *Start Game* and waits for the script to finish. It backs up
+`d3d9.dll`, `GuruminModern.ini`, `GuruminModern.log`, `config.ini` and
+`system.sav` first and restores them afterwards, checking their hashes.
+`-Ini Key=Value` changes mod settings for one run, and `-Extra <folder>` copies
+files such as a texture pack into the game folder for the run only. The mod
+reads the script named by the `GURUMIN_AUTOTEST` environment variable and plays
+it through the game's own pad input. It saves the frames the script asks for as
+PNG files and logs the map changes; nothing of this runs without the variable.
+Commands: `wait`, `press`, `hold`, `stick`, `shot`, `until map`, `until mode`,
+`log` and `quit` (see `src/autotest_script.hpp`). `tests/autotest/` has scripts
+for the title screen and for loading the last save into gameplay.
+
 ## Credits and license
 
 Created by **ObeseCatLord**.

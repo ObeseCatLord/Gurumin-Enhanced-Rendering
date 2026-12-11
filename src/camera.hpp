@@ -99,6 +99,7 @@ static void resetCameraControls(bool discardPitch = false) {
 static void __cdecl cameraInputHook(int *state) {
   nativeInput(state);
   vrInputOverlay(state);
+  autotestInput(state);
   cameraSample.valid = false;
   if (!cameraEligible() || !game<int>(0x1e280d4))
     return;

@@ -2,6 +2,7 @@
 #include "../src/settings.hpp"
 #include "../src/sharp_text_layout.hpp"
 #include "../src/texture_pack.hpp"
+#include "../src/autotest_script.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -464,6 +465,31 @@ int main() {
     auto outOfMemory = [](std::vector<uint8_t> &) -> bool { throw std::bad_alloc(); };
     bgra.assign(16, 1);
     assert(!readReplacementImage(8192, header(4, 4), outOfMemory, w, h, bgra) && bgra.empty());
+  }
+  {
+    auto script = parseAutotestScript("# comment\nwait 2\npress a\npress down 0.3\n"
+                                      "hold lb rb 1\nstick 0.5 -1 2\nshot field_1\n"
+                                      "until map mp_ 30\nuntil mode 1 5\nlog hello there \nquit\n");
+    assert(script.error.empty() && script.steps.size() == 10);
+    assert(script.steps[0].command == AutotestCommand::Wait && script.steps[0].seconds == 2 &&
+           script.steps[0].line == 2);
+    assert(script.steps[1].buttons == 1 && script.steps[1].seconds == .15);
+    assert(script.steps[2].buttons == AutotestDown && script.steps[2].seconds == .3);
+    assert(script.steps[3].command == AutotestCommand::Hold && script.steps[3].buttons == 0x30);
+    assert(script.steps[4].command == AutotestCommand::Stick && script.steps[4].y == -1);
+    assert(script.steps[5].text == "field_1");
+    assert(script.steps[6].command == AutotestCommand::UntilMap && script.steps[6].text == "mp_");
+    assert(script.steps[7].command == AutotestCommand::UntilMode && script.steps[7].mode == 1);
+    assert(script.steps[8].text == "hello there" && script.steps[9].command == AutotestCommand::Quit);
+    for (const char *bad : {"wait", "press", "press z", "hold a", "stick 2 0 1", "shot a/b",
+                            "until mode x 3", "until map mp_", "jump"})
+      assert(!parseAutotestScript(bad).error.empty() && parseAutotestScript(bad).steps.empty());
+    assert(parseAutotestScript("wait 1\nfly\n").error == "line 2: unknown command");
+    // A press holds, then releases; a direction is the left stick.
+    auto press = parseAutotestScript("press a down").steps[0];
+    auto held = autotestInputAt(press, .1), released = autotestInputAt(press, .2);
+    assert(held.buttons == 1 && held.stick && held.y == -1 && held.x == 0);
+    assert(!released.buttons && !released.stick && autotestStepLength(press) == .3);
   }
   ModernSettings textureDefaults;
   assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));

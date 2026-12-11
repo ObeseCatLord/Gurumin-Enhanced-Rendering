@@ -888,3 +888,26 @@ copy. Associate a managed 32-bit mip chain with those resources using D3D
 private data so the replacement follows their lifetime. Only substitute at
 SetTexture, where a rejected bind can immediately retry the native texture.
 Native dimensions and sampler settings stay reusable for the original.
+## 2026-12-10: Unattended in-game tests
+
+Implementation: `src/autotest.hpp` (player), `src/autotest_script.hpp`
+(parser, unit tested), `tools/autotest.ps1` (runner), `tools/contact_sheet.py`.
+- Input goes through the game's pad poll (0x7ae330, RVA 0x3ae330): the same
+  detour as the free camera and VR, or a hook of its own when those are off.
+  `UseGamepad` (RVA 0x1df37c8) is forced on, as VR does. Buttons are the
+  DIJOYSTATE bytes at +0x30 (A B X Y LB RB Back Start LS RS LT RT).
+- Shots: the back buffer is copied through a non-multisampled render target to
+  system memory before Present and written as PNG with WIC.
+- The map name (RVA 0x527110) is logged when it changes; `until map` waits on
+  it. The game mode at RVA 0x620814 reads 0 on the title and main menu, 10 in
+  the save list and 1 in the field.
+
+Findings (E: test copy, 1920x1080 borderless, screen locked during the runs):
+- Pad A works as Enter on the title, menus and save list. Menus follow the left
+  stick (a 0.15 s push moves one row); the D-pad (POV) does not move them, and
+  posted mouse messages are ignored (the game polls the mouse itself), so the
+  script language has no click command.
+- `tests/autotest/gameplay.txt` reaches the field (map mp_020, the UNLCK save
+  the list opens on) about 18 s after start, and a 1.5 s push forward walks
+  Parin forward. Every run restored the game folder and save files to their
+  backed-up hashes.
