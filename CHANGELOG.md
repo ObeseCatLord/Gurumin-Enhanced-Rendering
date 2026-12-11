@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+- **In-game settings.** F9 or both stick clicks open a settings panel during
+  play for the settings that apply at once (anti-aliasing, shadow edges,
+  texture filtering, sharp text size and edge, free camera); *Save as defaults*
+  writes them to `GuruminModern.ini`.
+- **Tidier More settings.** The dialog shows its settings in four groups
+  (Graphics, Text, Parin's costumes, VR first person) in two columns instead of
+  one long list.
+- **Translations beyond Shift-JIS.** Characters listed in `text\characters.tsv`
+  (up to 628, stored as unassigned Shift-JIS codes) are drawn into the game's
+  font, for the bitmap font and sharp text alike; `tools/unicode_text.py`
+  converts UTF-8 translations. Unattended tests gain a `poke` command.
+- **Sharp text size and edge.** New *Text size* (90% to 120%) and *Text edge*
+  (outline or drop shadow) settings under More settings for sharp fonts
+  (`SharpTextSize`, `SharpTextEdge`).
+- **Soft shadows.** New *Shadow edges* setting under More settings: *Soft* or
+  *Softer* blurs each character shadow before it is projected, for soft
+  outlines (`ShadowSoftness`).
+- **Fix: higher-resolution shadows fell back to 256** when the shadow edge was
+  larger than the screen's longer side (2048 at 1920x1080): the start-up depth
+  buffer was not enlarged, only the one made after a device reset.
+- **Supersampling.** New *Supersampling* setting under More settings: the game
+  renders at 150% or 200% of the window size and each frame is scaled down to
+  the window (`RenderScale`). Exclusive fullscreen becomes a borderless window
+  of the same size while it is on.
+- **Unattended tests:** a step after a `shot` now starts when the frame is
+  saved, so short presses right after a shot are not lost.
+
 ## 1.7.0 — 2026-12-10
 
 - **HD texture packs.** New *HD textures* setting under More settings. Folders
