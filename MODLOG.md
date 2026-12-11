@@ -958,3 +958,25 @@ Runtime evidence (autotest `tests/autotest/gameplay.txt`, E: test copy,
 shadowN ... actual=2048x2048`, no fallback line; with ShadowSoftness=2,
 `Soft shadows: level 2, blurred at 256 texels`. The old man's shadow in mp_0C0
 has stair-stepped edges with 0 and a smooth penumbra with 2.
+
+## 2026-12-10: Sharp text size and edge (SharpTextSize, SharpTextEdge)
+
+Implementation: `src/sharp_text.hpp` (`prepareGdi`, `letterTop`, `render`),
+`sharpTextEdgeAlpha`, `sharpTextLineHasEdge` and `sharpTextOverEdge` in
+`src/sharp_text_layout.hpp` (tested in `tests/settings_test.cpp`).
+- Size: the GDI font height is the 17-row cell times the percentage. Larger
+  letters keep the 100% baseline where they fit in the 18-row texture; the top
+  never moves above the font's internal leading. The horizontal placement is
+  unchanged (runs are still fitted to the game's spans).
+- Edge: from the letter coverage, a square dilation (outline, about one screen
+  pixel) or a copy moved one game texel right and down (drop shadow), black,
+  composited under the letters in the slot texture.
+- The game draws menu text twice: a darker copy (colour 0x0a62, luma about 114)
+  offset under the real line (0x0fff or 0x0edb), seen with Diagnostics=1 on the
+  main menu. Outlining both gave a doubled contour, so only lines with luma of
+  at least 160 get the edge.
+
+Runtime evidence (autotest to the main menu and save list, E: test copy,
+1920x1080, Segoe UI): `Sharp text font ... size=110% ... top=-4 ... edge=1`;
+the save list with Outline shows single black contours, Drop shadow a dark
+offset, and SharpTextEdge=0 matches the earlier sharp text.

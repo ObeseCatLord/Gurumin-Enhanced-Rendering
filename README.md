@@ -117,6 +117,12 @@ layout, line breaks and colours do not change. INI keys: `SharpText`,
 `SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
 game's text can hold (Shift-JIS) are drawn.
 
+**Text size** and **Text edge** (also under **More settings**) adjust sharp
+fonts: the letters can be drawn at 90% to 120% of the original size (the lines
+stay where the game puts them), and thin Latin fonts read better with a black
+*Outline* or *Drop shadow* behind light text. INI keys: `SharpTextSize` (90,
+100, 110 or 120), `SharpTextEdge` (0 none, 1 outline, 2 drop shadow).
+
 **Supersampling** (also under **More settings**) renders the game at 150% or
 200% of the window size and scales each frame down to it, which smooths edges,
 thin lines and shimmering detail far better than FXAA. At 200% a 1080p window

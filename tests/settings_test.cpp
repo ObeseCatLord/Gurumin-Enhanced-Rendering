@@ -321,6 +321,24 @@ int main() {
   assert(argb4444To8888(0x0f80) == 0x00ff8800 && argb4444To8888(0xf000) == 0xff000000);
   assert(sharpTextCharacter(0xff21) == L'A' && sharpTextCharacter(0x3000) == L' ' &&
          sharpTextCharacter(0x2019) == L'\'' && sharpTextCharacter(0x3042) == 0x3042);
+  {
+    // One letter texel at (2,2) of a 5x5 line.
+    std::vector<uint8_t> letter(25, 0);
+    letter[2 * 5 + 2] = 255;
+    auto outline = sharpTextEdgeAlpha(letter, 5, 5, SharpTextOutline, 1);
+    assert(outline[1 * 5 + 1] == 255 && outline[3 * 5 + 3] == 255 && outline[0] == 0);
+    auto shadow = sharpTextEdgeAlpha(letter, 5, 5, SharpTextShadow, 2);
+    assert(shadow[4 * 5 + 4] == 255 && shadow[2 * 5 + 2] == 0);
+    auto plain = sharpTextEdgeAlpha(letter, 5, 5, SharpTextPlain, 1);
+    assert(std::count(plain.begin(), plain.end(), 0) == 25);
+    assert(sharpTextOverEdge(0xffffff, 255, 255) == 0xffffffffu);
+    assert(sharpTextOverEdge(0xffffff, 0, 255) == 0xff000000u);
+    assert(sharpTextLineHasEdge(0xffffff) && sharpTextLineHasEdge(0xeeddbb) &&
+           !sharpTextLineHasEdge(0xaa6622));
+    assert(sharpTextOverEdge(0x123456, 0, 0) == 0x123456u);
+    assert(validSharpTextEdge(2) && !validSharpTextEdge(3) && validSharpTextSize(110) &&
+           !validSharpTextSize(105));
+  }
   assert(sharpTextScale(1080, 16384) == 3 && sharpTextScale(2160, 16384) == 5 &&
          sharpTextScale(480, 16384) == 1 && sharpTextScale(4320, 4096) == 6 &&
          sharpTextScale(100, 0) == 1);
