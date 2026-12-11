@@ -43,7 +43,6 @@ constexpr uintptr_t MenuOpen = 0x515ec4, Device = 0x1da3540;
 
 struct VrConfig {
   gurumin::vr::RigConfig rig;
-  float renderScale = 1;
   int maxEye = 3072;
   bool singlePass = true, drawAllZones = true, zeroCopy = true;
   bool desktopMirror = false; // Also present to the desktop window.
@@ -196,7 +195,6 @@ static void loadVrConfig() {
   constexpr float radians = gurumin::vr::Pi / 180;
   r.yawSpeed = modernSettings.cameraYawSpeed * radians;
   r.elevationSpeed = modernSettings.cameraPitchSpeed * radians * .66f;
-  vrConfig.renderScale = vrIniFloat("VRRenderScale", 1, .25f, 2);
   vrConfig.maxEye = std::clamp(readInt("VRMaxEyeSize", 3072), 512, 3840);
   vrConfig.singlePass = readInt("VRSinglePass", 1) != 0;
   vrConfig.drawAllZones = readInt("VRDrawAllZones", 1) != 0;
@@ -323,8 +321,8 @@ static void vrStart() {
   }
   unsigned width = 0, height = 0;
   if (recommendedWidth && recommendedHeight) {
-    width = unsigned(recommendedWidth * vrConfig.renderScale);
-    height = unsigned(recommendedHeight * vrConfig.renderScale);
+    width = recommendedWidth;
+    height = recommendedHeight;
     char text[24];
     snprintf(text, sizeof(text), "%u", recommendedWidth);
     WritePrivateProfileStringA("GuruminModern", "VREyeWidth", text, modernIni);
@@ -333,8 +331,8 @@ static void vrStart() {
   } else {
     unsigned cachedWidth = GetPrivateProfileIntA("GuruminModern", "VREyeWidth", 0, modernIni);
     unsigned cachedHeight = GetPrivateProfileIntA("GuruminModern", "VREyeHeight", 0, modernIni);
-    width = cachedWidth ? unsigned(cachedWidth * vrConfig.renderScale) : 2048;
-    height = cachedHeight ? unsigned(cachedHeight * vrConfig.renderScale) : 2048;
+    width = cachedWidth ? cachedWidth : 2048;
+    height = cachedHeight ? cachedHeight : 2048;
     log("VR runtime size not yet available; using %ux%u", width, height);
   }
   float limit = float(vrConfig.maxEye);
@@ -757,7 +755,7 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
   if (!vrRig.oriented)
     vrOrientFromNativeCamera();
   bool thumbs = (input.buttons[0] & Thumb) && (input.buttons[1] & Thumb);
-  if (thumbs && !vrThumbsWereDown)
+  if (thumbs && !vrThumbsWereDown && !settingsOverlayUsesVrChord())
     vrRecenterRequested = true;
   vrThumbsWereDown = thumbs;
   if ((vrRecenterRequested || !vrRig.recentered) && vrHeadValid) {
@@ -782,7 +780,7 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
     sx = vrPadRight[0];
     sy = vrPadRight[1];
   }
-  if (!game<int>(vrconst::MenuOpen)) {
+  if (!settingsOverlayBlocksGame() && !game<int>(vrconst::MenuOpen)) {
     // First person: a height push does not also turn the view.
     vrRig.steer(firstPerson && vrEyeHeightPush(sx, sy) ? 0.f : sx, sy, dt);
     if (firstPerson)
@@ -1776,7 +1774,8 @@ static void vrBeforePresent(IDirect3DDevice9 *d) {
   }
   // presentHook has already advanced `frames`; these flags are per frame.
   bool world = vrPassRan && vrHudRedirected;
-  const bool hudSplit = world && vrHudSplit();
+  const bool overlayVisible = settingsOverlayBeforePresent(d, world ? vrImages.overlaySurface : nullptr);
+  const bool hudSplit = world && !overlayVisible && vrHudSplit();
   if (!world && vrFrameSlot < 0 && vrImages.ready)
     vrClaim();
   if (hudSplit)
@@ -1916,7 +1915,8 @@ static void vrInputOverlay(int *state) {
     };
     press(0, input.buttons[1] & Primary);
     press(1, input.buttons[1] & Secondary);
-    vrTextInputEscape(input.buttons[1] & Secondary);
+    if (!settingsOverlayBlocksGame())
+      vrTextInputEscape(input.buttons[1] & Secondary);
     press(2, input.buttons[0] & Primary);
     press(3, input.buttons[0] & Secondary);
     // LB presses the attack's pad button (A unless rebound in the launcher);
@@ -1950,15 +1950,16 @@ static void vrInputOverlay(int *state) {
   int guard = game<int>(vrconst::PadGuard);
   vrGuardHeld = guard >= 9 && guard <= 20 && (bytes[guard - 9] & 0x80);
   bool left = bytes[8] & 0x80, right = bytes[9] & 0x80;
-  if (left && right && !vrChord) {
-    vrChord = true;
-    vrRecenterRequested = true;
-  }
-  if (vrChord) {
-    // The chord belongs to recentering until both sticks are released.
-    bytes[8] = bytes[9] = 0;
-    if (!left && !right)
-      vrChord = false;
+  if (!settingsOverlayUsesVrChord()) {
+    if (left && right && !vrChord) {
+      vrChord = true;
+      vrRecenterRequested = true;
+    }
+    if (vrChord) {
+      bytes[8] = bytes[9] = 0;
+      if (!left && !right)
+        vrChord = false;
+    }
   }
   if (vrHostConnected() && vrImages.ready && !vrFlatScene()) {
     state[3] = 0x8000;

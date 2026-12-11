@@ -1,7 +1,6 @@
 # Unicode placeholders in two main-menu strings: "Mañana" and "Über ß".
 # Needs text\characters.tsv with 8540 ñ, 8541 Ü, 8542 ß (tests/autotest/characters.tsv).
-poke 44a70c 4d 61 85 40 61 6e 61 00
-poke 4496f8 85 41 62 65 72 20 85 42 00
+unicode-menu
 wait 10
 press a
 wait 3

@@ -536,6 +536,16 @@ static HRESULT WINAPI setTextureHook(IDirect3DDevice9 *device, DWORD stage, IDir
   return result;
 }
 
+// Applying a D3D state block can restore the texture without calling SetTexture.
+static void refreshBinding(IDirect3DDevice9 *device) {
+  if (!replacementsReady || device != bindingDevice)
+    return;
+  IDirect3DBaseTexture9 *bound = nullptr;
+  replacementBound = SUCCEEDED(device->GetTexture(0, &bound)) && replacementLevels(bound) > 1;
+  if (bound)
+    bound->Release();
+}
+
 // Enable mip filtering only around draws that actually use a replacement.
 // Preserve explicit native filtering and the primitive-local nearest policy.
 class MipFilter {

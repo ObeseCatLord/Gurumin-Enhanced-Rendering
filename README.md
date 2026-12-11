@@ -117,10 +117,11 @@ layout, line breaks and colours do not change. INI keys: `SharpText`,
 `SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
 game's text can hold (Shift-JIS) are drawn.
 
-**In-game settings.** Press **F9**, or click both sticks, during play to
-open a settings panel over the game: anti-aliasing, shadow edges, texture
-filtering, sharp text size and edge, and the free camera options change at
-once. *Save as defaults* writes them to `GuruminModern.ini`. While the panel is
+**In-game settings.** Press **F9** or click both sticks to open the panel.
+In VR, hold both stick clicks to open the panel in the headset. A quick tap
+recenters. In-game settings include shadow edges, texture filtering, and
+sharp text size and edge. Flat mode also exposes FXAA and free camera options.
+*Save as defaults* writes them to `GuruminModern.ini`. While the panel is
 open the game ignores the keyboard and pad (it keeps running, so open it
 somewhere safe). Settings that need a restart stay in the launcher.
 
@@ -147,7 +148,9 @@ stay where the game puts them), and thin Latin fonts read better with a black
 thin lines and shimmering detail far better than FXAA. At 200% a 1080p window
 is rendered at 4K, so it needs a fast GPU. It works in a window or borderless;
 with exclusive fullscreen selected, the game opens as a borderless window of the
-same size instead. INI key: `RenderScale` (100, 150 or 200).
+same size instead. VR ignores this setting and uses the OpenXR runtime's
+recommended eye resolution, subject to the game’s safety cap. Set VR
+resolution in SteamVR or your OpenXR runtime. INI key: `RenderScale` (100, 150 or 200).
 
 **Shadow edges** (also under **More settings**) softens the characters'
 shadows: *Soft* and *Softer* blur each shadow before the game projects it onto
@@ -263,7 +266,8 @@ after the game; the mod launches its small OpenXR host
 | Move Parin (relative to where you look) | Left stick | Left stick |
 | Turn the camera rig around Parin | Right stick left/right | Right stick left/right |
 | Raise / lower the rig | Right stick up/down | Right stick up/down |
-| Recenter | Click both sticks | Click both sticks |
+| Recenter | Tap both stick clicks | Tap both stick clicks |
+| In-game settings | Hold both stick clicks | Hold both stick clicks |
 | Game buttons | As configured in the launcher | A/B/X/Y, grips = LB/RB, triggers = LT/RT, left menu = Start, right menu = Back |
 | Attack (second button) | — | Left grip, instead of LB (`VRLeftBumperAttack=0` keeps LB) |
 
@@ -318,7 +322,7 @@ Linux / Proton notes:
   `PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1 WINEDLLOVERRIDES="d3d9=n,b" %command%`.
 - Eye images go to the runtime without a CPU copy under Proton. Native Windows
   D3D9 cannot share them, so Windows uses a slower CPU copy (lower the
-  per-eye `VRRenderScale` if frame rate suffers).
+  per-eye resolution in the OpenXR runtime if frame rate suffers).
 
 Screen fades and the iris transition darken your whole view in both eyes;
 cinematic letterbox bars are left out in VR. The camera rig never moves on its
@@ -365,7 +369,8 @@ unless you enable it.
 | D-pad | D-pad (left controller) |
 | LB / RB | Bumpers or grips; the left ones attack instead of LB (`VRLeftBumperAttack`) |
 | LT / RT | Triggers |
-| Recenter | Click both sticks |
+| Recenter | Tap both stick clicks |
+| In-game settings | Hold both stick clicks |
 
 To play flat on the Frame for one launch, add `-novr` to Gurumin's launch
 options; to keep it flat, untick **VR (OpenXR)** in the settings window or set
@@ -443,7 +448,7 @@ reads the script named by the `GURUMIN_AUTOTEST` environment variable and plays
 it through the game's own pad input. It saves the frames the script asks for as
 PNG files and logs the map changes; nothing of this runs without the variable.
 Commands: `wait`, `press`, `hold`, `stick`, `shot`, `until map`, `until mode`,
-`log`, `poke` (write bytes into game memory, such as test text) and `quit` (see
+`log`, `unicode-menu` (the built-in Unicode test labels) and `quit` (see
 `src/autotest_script.hpp`). `tests/autotest/` has scripts for the title screen,
 for loading the last save into gameplay, and `unicode_menu.txt`, which needs
 `tests/autotest/characters.tsv` copied to `text\characters.tsv` in the game.

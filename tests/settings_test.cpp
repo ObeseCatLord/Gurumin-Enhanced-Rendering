@@ -531,12 +531,12 @@ int main() {
                             "until mode x 3", "until map mp_", "jump"})
       assert(!parseAutotestScript(bad).error.empty() && parseAutotestScript(bad).steps.empty());
     assert(parseAutotestScript("wait 1\nfly\n").error == "line 2: unknown command");
-    auto poke = parseAutotestScript("poke 84950c 4d 85 40").steps[0];
-    assert(poke.command == AutotestCommand::Poke && poke.address == 0x84950c &&
-           poke.text == std::string("\x4d\x85\x40", 3));
-    for (const char *bad : {"poke 10", "poke zz 41", "poke 10 100"})
+    auto unicode = parseAutotestScript("unicode-menu").steps[0];
+    assert(unicode.command == AutotestCommand::UnicodeMenu);
+    for (const char *bad : {"unicode-menu extra", "wait inf", "stick nan 0 1",
+                            "until mode 1.5 3", "until mode 1e15 3"})
       assert(!parseAutotestScript(bad).error.empty());
-    // A press holds, then releases; a direction is the left stick.
+
     auto press = parseAutotestScript("press a down").steps[0];
     auto held = autotestInputAt(press, .1), released = autotestInputAt(press, .2);
     assert(held.buttons == 1 && held.stick && held.y == -1 && held.x == 0);

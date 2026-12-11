@@ -1,18 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 — 2026-12-10
 
 - **In-game settings.** F9 or both stick clicks open a settings panel during
   play for the settings that apply at once (anti-aliasing, shadow edges,
   texture filtering, sharp text size and edge, free camera); *Save as defaults*
-  writes them to `GuruminModern.ini`.
+  writes them to `GuruminModern.ini`. In VR, hold both stick clicks to open
+  the panel in the headset. A quick tap recenters.
 - **Tidier More settings.** The dialog shows its settings in four groups
   (Graphics, Text, Parin's costumes, VR first person) in two columns instead of
   one long list.
 - **Translations beyond Shift-JIS.** Characters listed in `text\characters.tsv`
   (up to 628, stored as unassigned Shift-JIS codes) are drawn into the game's
   font, for the bitmap font and sharp text alike; `tools/unicode_text.py`
-  converts UTF-8 translations. Unattended tests gain a `poke` command.
+  converts UTF-8 translations. The test runner has built-in Unicode menu labels.
 - **Sharp text size and edge.** New *Text size* (90% to 120%) and *Text edge*
   (outline or drop shadow) settings under More settings for sharp fonts
   (`SharpTextSize`, `SharpTextEdge`).
@@ -25,7 +26,8 @@
 - **Supersampling.** New *Supersampling* setting under More settings: the game
   renders at 150% or 200% of the window size and each frame is scaled down to
   the window (`RenderScale`). Exclusive fullscreen becomes a borderless window
-  of the same size while it is on.
+  of the same size while it is on. VR uses the OpenXR runtime’s eye resolution
+  subject to the game’s safety cap, regardless of the desktop RenderScale.
 - **Unattended tests:** a step after a `shot` now starts when the frame is
   saved, so short presses right after a shot are not lost.
 

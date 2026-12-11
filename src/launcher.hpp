@@ -159,7 +159,7 @@ static void saveCameraDistance(int percent) {
   if (!WritePrivateProfileStringA("GuruminModern", "CameraDistance", text, modernIni))
     log("Camera distance save error=%lu", (unsigned long)GetLastError());
 }
-static bool saveModernSettings(const gurumin::ModernSettings &s) {
+template <class Write> static bool updateModernIni(Write write) {
   if (!modernIniPath())
     return false;
   char folder[MAX_PATH], temp[MAX_PATH];
@@ -173,45 +173,8 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
             CopyFileA(modernIni, temp, FALSE);
   if (!ok)
     log("Settings save copy error=%lu", (unsigned long)GetLastError());
-  auto write = [&](const char *key, int value) {
-    char text[24];
-    snprintf(text, sizeof(text), "%d", value);
-    if (ok) {
-      ok = WritePrivateProfileStringA("GuruminModern", key, text, temp) != FALSE;
-      if (!ok)
-        log("Settings save key=%s error=%lu", key, (unsigned long)GetLastError());
-    }
-  };
-  write("Width", s.resolution.width);
-  write("Height", s.resolution.height);
-  write("FrameCap", s.frameCap);
-  write("FreeCamera", s.freeCamera);
-  write("CameraOutOfTownOnly", s.cameraOutOfTownOnly);
-  write("InvertCameraX", s.invertX);
-  write("InvertCameraY", s.invertY);
-  write("ShadowResolution", s.shadowResolution);
-  write("ShadowSoftness", s.shadowSoftness);
-  write("AntiAliasing", s.antiAliasing);
-  write("RenderScale", s.renderScale);
-  write("UIFiltering", s.uiFiltering);
-  write("WorldFiltering", s.worldFiltering);
-  write("VREnabled", s.vrEnabled);
-  write("VRScale", s.vrScale);
-  write("VRFirstPersonSnapTurn", s.vrSnapTurn);
-  write("VRPalmHud", s.vrPalmHud);
-  write("VRSmoothTurnSpeed", s.vrTurnSpeed);
-  write("CostumeLook", s.costumeLook);
-  write("PspOutfitVoices", s.pspOutfitVoices);
-  write("SeasonalOutfitsAllYear", s.seasonalOutfitsAllYear);
-  write("SharpText", s.sharpText);
-  write("SharpTextSize", s.sharpTextSize);
-  write("SharpTextEdge", s.sharpTextEdge);
-  write("Textures", s.textures);
-  if (ok && gurumin::validSharpTextFont(s.sharpTextFont)) {
-    ok = WritePrivateProfileStringA("GuruminModern", "SharpTextFont", s.sharpTextFont, temp) != FALSE;
-    if (!ok)
-      log("Settings save key=SharpTextFont error=%lu", (unsigned long)GetLastError());
-  }
+  if (ok)
+    ok = write(temp);
   // Keep unrelated settings, comments and advanced controller preferences.
   if (ok) {
     // The profile-cache flush returns zero even on success (Win32 contract).
@@ -235,6 +198,51 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
   if (!ok)
     DeleteFileA(temp);
   return ok;
+}
+static bool saveModernSettings(const gurumin::ModernSettings &s) {
+  return updateModernIni([&](const char *temp) {
+    bool ok = true;
+    auto write = [&](const char *key, int value) {
+      char text[24];
+      snprintf(text, sizeof(text), "%d", value);
+      if (ok) {
+        ok = WritePrivateProfileStringA("GuruminModern", key, text, temp) != FALSE;
+        if (!ok)
+          log("Settings save key=%s error=%lu", key, (unsigned long)GetLastError());
+      }
+    };
+    write("Width", s.resolution.width);
+    write("Height", s.resolution.height);
+    write("FrameCap", s.frameCap);
+    write("FreeCamera", s.freeCamera);
+    write("CameraOutOfTownOnly", s.cameraOutOfTownOnly);
+    write("InvertCameraX", s.invertX);
+    write("InvertCameraY", s.invertY);
+    write("ShadowResolution", s.shadowResolution);
+    write("ShadowSoftness", s.shadowSoftness);
+    write("AntiAliasing", s.antiAliasing);
+    write("RenderScale", s.renderScale);
+    write("UIFiltering", s.uiFiltering);
+    write("WorldFiltering", s.worldFiltering);
+    write("VREnabled", s.vrEnabled);
+    write("VRScale", s.vrScale);
+    write("VRFirstPersonSnapTurn", s.vrSnapTurn);
+    write("VRPalmHud", s.vrPalmHud);
+    write("VRSmoothTurnSpeed", s.vrTurnSpeed);
+    write("CostumeLook", s.costumeLook);
+    write("PspOutfitVoices", s.pspOutfitVoices);
+    write("SeasonalOutfitsAllYear", s.seasonalOutfitsAllYear);
+    write("SharpText", s.sharpText);
+    write("SharpTextSize", s.sharpTextSize);
+    write("SharpTextEdge", s.sharpTextEdge);
+    write("Textures", s.textures);
+    if (ok && gurumin::validSharpTextFont(s.sharpTextFont)) {
+      ok = WritePrivateProfileStringA("GuruminModern", "SharpTextFont", s.sharpTextFont, temp) != FALSE;
+      if (!ok)
+        log("Settings save key=SharpTextFont error=%lu", (unsigned long)GetLastError());
+    }
+    return ok;
+  });
 }
 using CreateDialogFn = HWND(WINAPI *)(HINSTANCE, LPCDLGTEMPLATEA, HWND, DLGPROC,
                                       LPARAM);

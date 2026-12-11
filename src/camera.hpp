@@ -101,7 +101,7 @@ static void __cdecl cameraInputHook(int *state) {
   vrInputOverlay(state);
   padPollFilters(state);
   cameraSample.valid = false;
-  if (!cameraEligible() || !game<int>(0x1e280d4))
+  if (settingsOverlayBlocksGame() || !cameraEligible() || !game<int>(0x1e280d4))
     return;
   auto reader = game<NativeXInputFn>(0x1e280cc);
   DWORD device = game<DWORD>(0x1e280e4);
@@ -537,8 +537,11 @@ static bool hookPadPoll() {
   if (cameraHooksActive || hooked)
     return true;
   auto target = reinterpret_cast<void *>(gameBase + 0x3ae330);
-  hooked = MH_CreateHook(target, reinterpret_cast<void *>(padPollHook),
-                         reinterpret_cast<void **>(&nativeInput)) == MH_OK &&
-           MH_EnableHook(target) == MH_OK;
+  if (MH_CreateHook(target, reinterpret_cast<void *>(padPollHook),
+                    reinterpret_cast<void **>(&nativeInput)) != MH_OK)
+    return false;
+  hooked = MH_EnableHook(target) == MH_OK;
+  if (!hooked)
+    MH_RemoveHook(target);
   return hooked;
 }

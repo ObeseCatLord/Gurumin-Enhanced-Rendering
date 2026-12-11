@@ -14,13 +14,15 @@ struct Item {
   const char *iniKey;           // nullptr for an action row
 };
 static std::vector<Item> items;
-static bool open, draining, installed, dirty = true;
+static bool open, draining, installed, padHooked, dirty = true;
+static double vrChordSince = -1;
+static bool vrChordHeld;
 static int selected;
 static const char *status = "";
 static double statusUntil;
 static gurumin::HeldKey keyUp, keyDown, keyLeft, keyRight, keyAccept, keyClose, keyToggle;
 static int padSnapshot[0x50 / 4];
-static bool padSnapshotValid;
+static double padSnapshotAt = -1;
 static IDirect3DTexture9 *panel;
 static IDirect3DDevice9 *panelDevice;
 static UINT panelWidth, panelHeight;
@@ -52,25 +54,25 @@ template <class Field> static Item choiceItem(const char *label, const char *ini
           [&field](int value) { field = static_cast<Field>(value); }, iniKey};
 }
 static void save() {
-  if (!modernIniPath()) {
-    status = "Could not save";
-    return;
-  }
-  bool ok = true;
-  for (const auto &item : items)
-    if (item.iniKey) {
-      char text[16];
-      snprintf(text, sizeof(text), "%d", item.get());
-      ok &= WritePrivateProfileStringA("GuruminModern", item.iniKey, text, modernIni) != FALSE;
-    }
+  bool ok = updateModernIni([](const char *temp) {
+    for (const auto &item : items)
+      if (item.iniKey) {
+        char text[16];
+        snprintf(text, sizeof(text), "%d", item.get());
+        if (!WritePrivateProfileStringA("GuruminModern", item.iniKey, text, temp))
+          return false;
+      }
+    return true;
+  });
   status = ok ? "Saved to GuruminModern.ini" : "Could not save";
   log("Settings overlay: save ok=%d", ok);
 }
 static void buildItems() {
   using C = std::vector<gurumin::OverlayChoice>;
   auto &s = modernSettings;
-  items.push_back(choiceItem("Anti-aliasing", "AntiAliasing", s.antiAliasing,
-                             C{{0, "Native"}, {1, "FXAA - Low"}, {2, "FXAA - High"}}));
+  if (!vrSession)
+    items.push_back(choiceItem("Anti-aliasing", "AntiAliasing", s.antiAliasing,
+                               C{{0, "Native"}, {1, "FXAA - Low"}, {2, "FXAA - High"}}));
   items.push_back(choiceItem("Shadow edges", "ShadowSoftness", s.shadowSoftness,
                              C{{0, "Sharp"}, {1, "Soft"}, {2, "Softer"}}));
   C filtering{{1, "Native filtering"}, {0, "Nearest (pixelated)"}};
@@ -102,32 +104,46 @@ static void install() {
     return;
   installed = true;
   buildItems();
-  void *target = nullptr;
-  bool keyboard =
-      MH_CreateHookApiEx(L"user32", "GetAsyncKeyState", reinterpret_cast<void *>(getAsyncKeyStateHook),
-                         reinterpret_cast<void **>(&originalGetAsyncKeyState), &target) == MH_OK &&
-      MH_EnableHook(target) == MH_OK &&
-      MH_CreateHookApiEx(L"user32", "GetKeyState", reinterpret_cast<void *>(getKeyStateHook),
-                         reinterpret_cast<void **>(&originalGetKeyState), &target) == MH_OK &&
-      MH_EnableHook(target) == MH_OK &&
-      MH_CreateHookApiEx(L"user32", "GetKeyboardState", reinterpret_cast<void *>(getKeyboardStateHook),
-                         reinterpret_cast<void **>(&originalGetKeyboardState), &target) == MH_OK &&
-      MH_EnableHook(target) == MH_OK;
-  if (!keyboard)
+  const char *names[] = {"GetAsyncKeyState", "GetKeyState", "GetKeyboardState"};
+  void *hooks[] = {reinterpret_cast<void *>(getAsyncKeyStateHook),
+                   reinterpret_cast<void *>(getKeyStateHook),
+                   reinterpret_cast<void *>(getKeyboardStateHook)};
+  void **originals[] = {reinterpret_cast<void **>(&originalGetAsyncKeyState),
+                        reinterpret_cast<void **>(&originalGetKeyState),
+                        reinterpret_cast<void **>(&originalGetKeyboardState)};
+  void *targets[3]{};
+  unsigned created = 0, enabled = 0;
+  while (created < 3 && MH_CreateHookApiEx(L"user32", names[created], hooks[created],
+                                          originals[created], &targets[created]) == MH_OK)
+    ++created;
+  if (created == 3)
+    while (enabled < 3 && MH_EnableHook(targets[enabled]) == MH_OK)
+      ++enabled;
+  bool keyboard = enabled == 3;
+  if (!keyboard) {
+    for (unsigned i = 0; i < enabled; ++i)
+      MH_DisableHook(targets[i]);
+    for (unsigned i = 0; i < created; ++i)
+      MH_RemoveHook(targets[i]);
     originalGetAsyncKeyState = GetAsyncKeyState;
-  bool pad = hookPadPoll();
-  log("Settings overlay: %u rows, keyboard %s, pad %s (F9 or both stick clicks)",
-      unsigned(items.size()), keyboard ? "hooked" : "not hooked", pad ? "hooked" : "not hooked");
+  }
+  padHooked = hookPadPoll();
+  installed = keyboard || padHooked;
+  log("Settings overlay: %u rows, keyboard %s, pad %s", unsigned(items.size()),
+      keyboard ? "hooked" : "not hooked", padHooked ? "hooked" : "not hooked");
 }
-
 // From the pad poll: remember the pad, and hide it from the game while open.
 static void filterPad(int *state) {
-  if (!state)
+  if (!installed || !state)
     return;
   memcpy(padSnapshot, state, sizeof(padSnapshot));
-  padSnapshotValid = true;
+  padSnapshotAt = nowSeconds();
+  auto *buttons = reinterpret_cast<unsigned char *>(state) + 0x30;
+  if (vrSession && ((buttons[8] && buttons[9]) || vrChordSince >= 0))
+    buttons[8] = buttons[9] = 0;
   if (!blockingGame())
     return;
+  vrGuardHeld = false;
   for (int i = 0; i < 6; ++i)
     state[i] = 0x8000;
   for (int i = 8; i < 12; ++i)
@@ -135,13 +151,13 @@ static void filterPad(int *state) {
   memset(reinterpret_cast<unsigned char *>(state) + 0x30, 0, 32);
 }
 struct Controls {
-  bool up, down, left, right, accept, close, toggle, any;
+  bool up, down, left, right, accept, close, toggle, thumbs, any;
 };
 static Controls readControls() {
   bool front = GetForegroundWindow() == gameWindow;
   auto key = [&](int vk) { return front && (originalGetAsyncKeyState(vk) & 0x8000) != 0; };
   Controls c{};
-  const int *pad = padSnapshotValid ? padSnapshot : nullptr;
+  const int *pad = padSnapshotAt >= 0 && nowSeconds() - padSnapshotAt < .2 ? padSnapshot : nullptr;
   auto button = [&](int i) { return pad && (reinterpret_cast<const unsigned char *>(pad)[0x30 + i] & 0x80); };
   unsigned pov = pad ? unsigned(pad[8]) : 0xffffffffu;
   bool povUp = pov == 0 || pov == 4500 || pov == 31500, povDown = pov >= 13500 && pov <= 22500;
@@ -152,18 +168,34 @@ static Controls readControls() {
   c.right = key(VK_RIGHT) || povRight || (pad && pad[0] > 0xd000);
   c.accept = key(VK_RETURN) || key(VK_SPACE) || button(0);
   c.close = key(VK_ESCAPE) || button(1);
-  c.toggle = key(VK_F9) || (button(8) && button(9));
-  c.any = c.up || c.down || c.left || c.right || c.accept || c.close || c.toggle;
+  c.thumbs = button(8) && button(9);
+  c.toggle = key(VK_F9) || (!vrSession && c.thumbs);
+  c.any = c.up || c.down || c.left || c.right || c.accept || c.close || c.toggle || button(8) || button(9);
   return c;
 }
 static void handleInput() {
   double now = nowSeconds();
   Controls c = readControls();
   bool toggled = gurumin::overlayKeyFires(keyToggle, c.toggle, now) && keyToggle.pressedAt == now;
+  if (vrSession && padHooked) {
+    if (c.thumbs) {
+      if (vrChordSince < 0)
+        vrChordSince = now;
+      if (!vrChordHeld && now - vrChordSince >= .65) {
+        vrChordHeld = true;
+        toggled = true;
+      }
+    } else if (vrChordSince >= 0) {
+      if (!vrChordHeld && !blockingGame())
+        vrRecenterRequested = true;
+      vrChordSince = -1;
+      vrChordHeld = false;
+    }
+  }
   if (!open) {
     if (draining && !c.any)
       draining = false;
-    if (toggled) {
+    if (toggled && !draining) {
       open = true;
       dirty = true;
       status = "";
@@ -175,6 +207,11 @@ static void handleInput() {
   int rows = int(items.size());
   if (toggled || (gurumin::overlayKeyFires(keyClose, c.close, now) && keyClose.pressedAt == now))
     open = false;
+  if (!open) {
+    draining = true;
+    log("Settings overlay: closed");
+    return;
+  }
   if (gurumin::overlayKeyFires(keyUp, c.up, now))
     selected = gurumin::overlayNextRow(selected, -1, rows), dirty = true;
   if (gurumin::overlayKeyFires(keyDown, c.down, now))
@@ -224,7 +261,7 @@ static bool renderPanel(IDirect3DDevice9 *device, UINT targetHeight) {
     return true;
   HDC dc = CreateCompatibleDC(nullptr);
   BITMAPINFO info{};
-  info.bmiHeader = {sizeof(BITMAPINFOHEADER), LONG(width), -LONG(height), 1, 32, BI_RGB};
+  info.bmiHeader = {sizeof(BITMAPINFOHEADER), LONG(width), -LONG(height), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
   void *pixels = nullptr;
   HBITMAP bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0) : nullptr;
   HFONT font = CreateFontA(-fontPixels, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
@@ -287,75 +324,97 @@ static bool renderPanel(IDirect3DDevice9 *device, UINT targetHeight) {
     DeleteDC(dc);
   return ok;
 }
-static void drawPanel(IDirect3DDevice9 *device) {
-  IDirect3DSurface9 *back = nullptr, *previousTarget = nullptr;
+static bool drawPanel(IDirect3DDevice9 *device, IDirect3DSurface9 *hud) {
+  IDirect3DSurface9 *target = hud, *previousTarget = nullptr;
   D3DSURFACE_DESC desc{};
-  if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)))
-    return;
-  back->GetDesc(&desc);
+  D3DVIEWPORT9 previousViewport{};
+  if (target)
+    target->AddRef();
+  else if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &target)))
+    return false;
   IDirect3DStateBlock9 *state = nullptr;
-  if (renderPanel(device, desc.Height) &&
+  bool ok = false;
+  if (SUCCEEDED(target->GetDesc(&desc)) && renderPanel(device, desc.Height) &&
       SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &state)) &&
+      SUCCEEDED(device->GetViewport(&previousViewport)) &&
       SUCCEEDED(device->GetRenderTarget(0, &previousTarget)) && SUCCEEDED(device->BeginScene())) {
-    setTarget(device, 0, back);
-    D3DVIEWPORT9 viewport{0, 0, desc.Width, desc.Height, 0, 1};
-    setViewport(device, &viewport);
-    device->SetVertexShader(nullptr);
-    device->SetPixelShader(nullptr);
-    device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
-    device->SetRenderState(D3DRS_ZENABLE, FALSE);
-    device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-    device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-    device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-    device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
-    device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-    device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
-    device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
-    device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-    device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-    device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
-    device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-    device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-    device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
-    device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
-    device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-    device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
-    device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
-    device->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
-    device->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
-    device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
-    device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
-    setSampler(device, 0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
-    setSampler(device, 0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
-    setSampler(device, 0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-    setSampler(device, 0, D3DSAMP_SRGBTEXTURE, FALSE);
-    device->SetTexture(0, panel);
-    struct Vertex {
-      float x, y, z, rhw, u, v;
-    };
-    float left = float((desc.Width - panelWidth) / 2) - .5f;
-    float top = float((desc.Height - panelHeight) / 2) - .5f;
-    float right = left + float(panelWidth), bottom = top + float(panelHeight);
-    Vertex quad[4] = {{left, top, 0, 1, 0, 0},
-                      {right, top, 0, 1, 1, 0},
-                      {left, bottom, 0, 1, 0, 1},
-                      {right, bottom, 0, 1, 1, 1}};
-    drawUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex));
+    if (SUCCEEDED(setTarget(device, 0, target))) {
+      D3DVIEWPORT9 viewport{0, 0, desc.Width, desc.Height, 0, 1};
+      setViewport(device, &viewport);
+      device->SetVertexShader(nullptr);
+      device->SetPixelShader(nullptr);
+      device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+      device->SetRenderState(D3DRS_ZENABLE, FALSE);
+      device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+      device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+      device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+      device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+      device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+      device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+      device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
+      device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+      device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+      device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+      device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+      device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+      if (hud) {
+        // The OpenXR HUD image uses premultiplied RGB and coverage alpha.
+        device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, TRUE);
+        device->SetRenderState(D3DRS_SRCBLENDALPHA, D3DBLEND_ONE);
+        device->SetRenderState(D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA);
+        device->SetRenderState(D3DRS_BLENDOPALPHA, D3DBLENDOP_ADD);
+      }
+      device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+      device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+      device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+      device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+      device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+      device->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+      device->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+      device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+      device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+      setSampler(device, 0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+      setSampler(device, 0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+      setSampler(device, 0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+      setSampler(device, 0, D3DSAMP_SRGBTEXTURE, FALSE);
+      device->SetTexture(0, panel);
+      struct Vertex {
+        float x, y, z, rhw, u, v;
+      };
+      float left = (float(desc.Width) - float(panelWidth)) / 2 - .5f;
+      float top = (float(desc.Height) - float(panelHeight)) / 2 - .5f;
+      float right = left + float(panelWidth), bottom = top + float(panelHeight);
+      Vertex quad[4] = {{left, top, 0, 1, 0, 0},
+                        {right, top, 0, 1, 1, 0},
+                        {left, bottom, 0, 1, 0, 1},
+                        {right, bottom, 0, 1, 1, 1}};
+      ok = SUCCEEDED(drawUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex)));
+    }
     device->EndScene();
     state->Apply();
     setTarget(device, 0, previousTarget);
+    setViewport(device, &previousViewport);
+    textures::refreshBinding(device);
   }
   if (previousTarget)
     previousTarget->Release();
   if (state)
     state->Release();
-  back->Release();
+  target->Release();
+  return ok;
 }
-static void beforePresent(IDirect3DDevice9 *device) {
+static bool beforePresent(IDirect3DDevice9 *device, IDirect3DSurface9 *hud) {
   if (!installed)
-    return;
+    return false;
   handleInput();
-  if (open)
-    drawPanel(device);
+  bool visible = open && drawPanel(device, hud);
+  if (visible && hud && diagnostics) {
+    static bool logged;
+    if (!logged) {
+      log("Settings overlay: drawn into the OpenXR HUD");
+      logged = true;
+    }
+  }
+  return visible;
 }
 } // namespace settings_overlay
