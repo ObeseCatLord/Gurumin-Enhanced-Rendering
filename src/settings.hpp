@@ -58,6 +58,9 @@ struct ModernSettings {
   int cameraZoomInKey = 0x21, cameraZoomOutKey = 0x22; // PageUp / PageDown.
   int shadowResolution = 256;
   int antiAliasing = 0; // Native, FXAA Low, FXAA High.
+  // Supersampling: the game renders at this percent of the window size and
+  // is scaled down to it (100 off, 150, 200). Windowed and borderless only.
+  int renderScale = 100;
   bool uiFiltering = true, worldFiltering = true;
   bool vrEnabled = false;
   int vrScale = 0; // 0 life size, 1 diorama, 2 first person (Parin's eyes).
@@ -284,6 +287,9 @@ inline bool cameraTown(int scene, const char *asset, std::size_t capacity) {
 }
 inline bool validShadowResolution(int edge) {
   return edge == 256 || edge == 512 || edge == 1024 || edge == 2048;
+}
+inline bool validRenderScale(int percent) {
+  return percent == 100 || percent == 150 || percent == 200;
 }
 inline bool validAntiAliasing(int quality) {
   return quality >= 0 && quality <= 2;

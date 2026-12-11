@@ -1,0 +1,19 @@
+# Load the last save (UNLCK, Parin facing an NPC) and open the dialogue.
+wait 10
+press a            # PRESS ENTER
+wait 3
+press down         # Start New Game -> Continue
+wait 1
+press a 0.3
+wait 2
+shot save_list
+press a 0.3        # load the highlighted save
+until map mp_ 30
+wait 3
+shot field
+press a 0.3        # talk
+wait 2
+shot dialogue
+press a 0.3
+wait 2
+shot dialogue_next

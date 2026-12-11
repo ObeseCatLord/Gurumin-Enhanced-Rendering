@@ -1426,6 +1426,7 @@ static void installNativeHooks() {
 }
 static void autotestInput(int *state);
 #include "camera.hpp"
+#include "supersampling.hpp"
 #include "autotest.hpp"
 static gurumin::FramePacer framePacer;
 static bool pacingFocused;
@@ -1466,6 +1467,10 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
     if (GetMonitorInfoA(MonitorFromWindow(gameWindow, MONITOR_DEFAULTTOPRIMARY),
                         &mi)) {
       int width = outputWidth, height = outputHeight;
+      if (supersampling::chain) {
+        width = int(supersampling::windowWidth);
+        height = int(supersampling::windowHeight);
+      }
       if (vrSession) {
         // The side-by-side VR target is wider than any desktop: present it
         // scaled into a borderless window that fits the monitor.
@@ -1514,7 +1519,8 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
   }
   autotest::beforePresent(d);
   vrBeforePresent(d);
-  HRESULT result = vrSkipPresent(d) ? D3D_OK : present(d, a, b, w, r);
+  HRESULT result = vrSkipPresent(d) ? D3D_OK
+                                     : supersampling::present(d, [&] { return present(d, a, b, w, r); });
   paceAfterPresent(result);
   vrAfterPresent();
   return result;
@@ -2031,6 +2037,7 @@ static HRESULT WINAPI resetHook(IDirect3DDevice9 *d, D3DPRESENT_PARAMETERS *p) {
   resetCameraControls();
   vrDeviceLost();
   textures::replacementBound = false;
+  supersampling::release();
   HRESULT result = resetDevice(d, p);
   if (SUCCEEDED(result)) {
     shadowReset(true);
@@ -2043,6 +2050,7 @@ static HRESULT WINAPI resetHook(IDirect3DDevice9 *d, D3DPRESENT_PARAMETERS *p) {
     skinBodies.clear();
     sharedFrame = sharedTick = cameraFrame = ~0u;
     hudSeen = false;
+    supersampling::createChain(d, *p);
     vrDeviceCreated(d);
   }
   log("Reset %ux%u hr=%08lx", p->BackBufferWidth, p->BackBufferHeight,
@@ -2086,6 +2094,7 @@ static HRESULT WINAPI deviceHook(IDirect3D9 *d, UINT a, D3DDEVTYPE type, HWND w,
       p->BackBufferFormat = D3DFMT_UNKNOWN;
       p->FullScreen_RefreshRateInHz = 0;
       game<int>(0x1de4c40) = 0;
+      supersampling::windowWidth = supersampling::windowHeight = 0;
       effectiveResolution({int(desktop.Width), int(desktop.Height)});
       h = createDevice(d, a, type, w, flags, p, out);
       outputWidth = p->BackBufferWidth;
@@ -2118,6 +2127,7 @@ static HRESULT WINAPI deviceHook(IDirect3D9 *d, UINT a, D3DDEVTYPE type, HWND w,
     if(supported && nativeHooksInstalled && !installShadowHooks())
       log("Optional high-resolution shadow hooks unavailable; native retained");
     installCameraHooks();
+    supersampling::createChain(*out, *p);
     autotest::install();
     if (vrSession)
       vrDeviceCreated(*out);
@@ -2218,9 +2228,14 @@ static void applyModernResolution(IDirect3D9 *d) {
     log("Texture capabilities too small; preserving native mode");
     return;
   }
-  // VR presents a side-by-side pass scaled into a desktop window.
+  // VR presents a side-by-side pass scaled into a desktop window, and
+  // supersampling a larger back buffer into a borderless one.
   if (vrSession)
     game<int>(0x1de4c40) = 0;
+  if (modernSettings.renderScale > 100 && game<int>(0x1de4c40)) {
+    game<int>(0x1de4c40) = 0;
+    log("Supersampling: borderless window instead of exclusive fullscreen");
+  }
   bool fullscreen = game<int>(0x1de4c40) != 0;
   bool modeFound = !fullscreen;
   if (fullscreen) {
@@ -2249,6 +2264,18 @@ static void applyModernResolution(IDirect3D9 *d) {
     effective.width = std::min(effective.width, int(desktop.Width));
     effective.height = std::min(effective.height, int(desktop.Height));
     log("Borderless mode exceeds desktop; using visible desktop bounds");
+  }
+  supersampling::windowWidth = supersampling::windowHeight = 0;
+  if (modernSettings.renderScale > 100 && !fullscreen && !vrSession) {
+    auto scaled = supersampling::renderSize(effective);
+    if (std::max(scaled.width, scaled.height) <= std::min(maxEdge, 8192)) {
+      supersampling::windowWidth = unsigned(effective.width);
+      supersampling::windowHeight = unsigned(effective.height);
+      effective = scaled;
+    } else {
+      log("Supersampling %d%%: %dx%d exceeds the texture limit; off",
+          modernSettings.renderScale, scaled.width, scaled.height);
+    }
   }
   unsigned limit =
       unsigned(std::max({2048, effective.width, effective.height}));

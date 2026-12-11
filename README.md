@@ -37,6 +37,7 @@ TLDR:
 - Right stick free camera as an option. The game isn't made with it in mind, can look weird in town
 - Higher Resolution Shadows
 - FXAA
+- Supersampling (150% or 200% render scale) for real anti-aliasing on fast GPUs
 - Optional third person stable VR support at either life size or diorama scales
 - Steam Frame support for VR play
 - HD texture packs: replace any texture with a larger image, plus an export of
@@ -115,6 +116,13 @@ Latin-only fonts get plain ASCII instead of the full-width forms. The game's
 layout, line breaks and colours do not change. INI keys: `SharpText`,
 `SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
 game's text can hold (Shift-JIS) are drawn.
+
+**Supersampling** (also under **More settings**) renders the game at 150% or
+200% of the window size and scales each frame down to it, which smooths edges,
+thin lines and shimmering detail far better than FXAA. At 200% a 1080p window
+is rendered at 4K, so it needs a fast GPU. It works in a window or borderless;
+with exclusive fullscreen selected, the game opens as a borderless window of the
+same size instead. INI key: `RenderScale` (100, 150 or 200).
 
 **HD textures** (also under **More settings**) replace the game's textures with
 your own images. Each folder in `textures` next to `gurumin.exe` is a texture

@@ -69,10 +69,16 @@ static bool saveFrame(IDirect3DDevice9 *device, const std::wstring &path) {
   D3DSURFACE_DESC desc{};
   bool ok = SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) &&
             SUCCEEDED(back->GetDesc(&desc)) &&
-            (desc.Format == D3DFMT_X8R8G8B8 || desc.Format == D3DFMT_A8R8G8B8) &&
-            SUCCEEDED(device->CreateRenderTarget(desc.Width, desc.Height, desc.Format,
-                                                 D3DMULTISAMPLE_NONE, 0, FALSE, &plain, nullptr)) &&
-            SUCCEEDED(device->StretchRect(back, nullptr, plain, nullptr, D3DTEXF_NONE)) &&
+            (desc.Format == D3DFMT_X8R8G8B8 || desc.Format == D3DFMT_A8R8G8B8);
+  // The frame as the window shows it (scaled down when supersampling).
+  if (ok && supersampling::chain) {
+    desc.Width = supersampling::windowWidth;
+    desc.Height = supersampling::windowHeight;
+  }
+  ok = ok &&
+       SUCCEEDED(device->CreateRenderTarget(desc.Width, desc.Height, desc.Format,
+                                            D3DMULTISAMPLE_NONE, 0, FALSE, &plain, nullptr)) &&
+       supersampling::scaleBackBuffer(device, plain) &&
             SUCCEEDED(device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format,
                                                           D3DPOOL_SYSTEMMEM, &memory, nullptr)) &&
             SUCCEEDED(device->GetRenderTargetData(plain, memory));

@@ -20,8 +20,7 @@ param(
   [string]$Dll = "",
   [string[]]$Ini = @(),
   [string]$Extra = "",
-  [int]$Timeout = 300,
-  [switch]$Fullscreen
+  [int]$Timeout = 300
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -74,12 +73,6 @@ try {
   foreach ($pair in $Ini) {
     $key, $value = $pair -split '=', 2
     Set-IniKey (Join-Path $GameDir 'GuruminModern.ini') $key.Trim() $value
-  }
-  $config = Join-Path $save 'config.ini'
-  if (-not $Fullscreen -and (Test-Path $config)) {
-    $bytes = [IO.File]::ReadAllBytes($config)
-    $text = [Text.Encoding]::GetEncoding(932).GetString($bytes) -replace 'FULLSCREEN=1', 'FULLSCREEN=0'
-    [IO.File]::WriteAllBytes($config, [Text.Encoding]::GetEncoding(932).GetBytes($text))
   }
   $appid = Join-Path $GameDir 'steam_appid.txt'
   if (-not (Test-Path $appid)) { Set-Content -Path $appid -Value '322290' -Encoding ascii; $added.Add($appid) }

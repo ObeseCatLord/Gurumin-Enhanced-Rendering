@@ -911,3 +911,27 @@ Findings (E: test copy, 1920x1080 borderless, screen locked during the runs):
   the list opens on) about 18 s after start, and a 1.5 s push forward walks
   Parin forward. Every run restored the game folder and save files to their
   backed-up hashes.
+
+## 2026-12-10: Supersampling (RenderScale)
+
+Implementation: `src/supersampling.hpp`, `applyModernResolution`, the device
+and reset hooks, and the present hook.
+- The game's resolution globals (0x508b0c/10, square target edge 0x1de480c)
+  get the scaled size, so the scene, HUD and sharp text all render larger; the
+  game sees a larger screen and nothing else changes.
+- The mod creates a second swap chain at the window size and presents through
+  it: StretchRect of the back buffer (resolved first when multisampled) with a
+  linear filter, which is an exact 2x2 box at 200%. The window sizing code and
+  autotest shots use the window size.
+- Exclusive fullscreen cannot have a larger back buffer, so with RenderScale
+  above 100 the game's fullscreen flag (0x1de4c40) is cleared before the
+  device is created, as VR does: a borderless window of the same size.
+- The size must fit the device's texture limit (at most 8192); otherwise
+  supersampling stays off with a log line.
+
+Runtime evidence (autotest `tests/autotest/dialogue.txt`, E: test copy, 1920x1080,
+game MSAA 8x): `Resolution requested=1920x1080 effective=3840x2160`,
+`CreateDevice 3840x2160 windowed=1 msaa=8`, `Supersampling: 3840x2160 rendered,
+1920x1080 shown, chain hr=00000000`; the field shot has the full scene and HUD
+in place with smoother outlines than RenderScale=100. Not checked: the mouse
+pointer in menus (the harness cannot move the mouse).
