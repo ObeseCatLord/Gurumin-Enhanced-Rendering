@@ -74,6 +74,9 @@ static unsigned outputWidth, outputHeight;
 static void effectiveResolution(gurumin::Resolution);
 static bool setResolutionTextureLimit(unsigned);
 static unsigned codeImmediate(uintptr_t);
+static bool patchTextureLimit(uintptr_t, unsigned);
+// Set once an HD texture with mip levels exists (textures.hpp).
+static bool texturesMipmapped;
 static void costumeLookFrame();
 static HWND gameWindow;
 static bool windowSized;
@@ -104,6 +107,10 @@ template <class T> static T &game(uintptr_t rva) {
 static HRESULT WINAPI samplerHook(IDirect3DDevice9 *d, DWORD stage,
                                   D3DSAMPLERSTATETYPE state, DWORD value) {
   DWORD requested = value;
+  // HD textures carry mip levels; the game's own textures have one, so a
+  // linear mip filter changes nothing for them.
+  if (texturesMipmapped && state == D3DSAMP_MIPFILTER && value == D3DTEXF_NONE)
+    value = D3DTEXF_LINEAR;
   if (supported && state == D3DSAMP_MAXANISOTROPY) {
     // The added 5x..16x labels need index - 1, while the native sampler
     // path subtracts two. Adapt that native boundary for the new entries;
@@ -1320,6 +1327,7 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
   return focusCombine(a, b, c);
 }
 #include "sharp_text.hpp"
+#include "textures.hpp"
 template <class T>
 static bool nativeHook(uintptr_t rva, T detour, T &original) {
   auto addr = reinterpret_cast<void *>(gameBase + rva);
@@ -1959,6 +1967,7 @@ static HRESULT WINAPI textureHook(IDirect3DDevice9 *d, UINT w, UINT h,
                                   HANDLE *shared) {
   if (usage & D3DUSAGE_RENDERTARGET)
     log("RT texture %ux%u usage=%lx", w, h, (unsigned long)usage);
+  textures::deviceCopyFormat(levels, fmt, pool);
   HRESULT hr = createTexture(d, w, h, levels, usage, fmt, pool, o, shared);
   if ((usage & D3DUSAGE_RENDERTARGET) || FAILED(hr))
     log("Texture result %ux%u hr=%08lx", w, h, (unsigned long)hr);
@@ -2100,6 +2109,8 @@ static HRESULT WINAPI deviceHook(IDirect3D9 *d, UINT a, D3DDEVTYPE type, HWND w,
     hook(*out, 47, viewportHook, setViewport);
     hook(*out, 43, clearHook, clear);
     installNativeHooks();
+    if (nativeHooksInstalled)
+      textures::install(*out);
     if(supported && nativeHooksInstalled && !installShadowHooks())
       log("Optional high-resolution shadow hooks unavailable; native retained");
     installCameraHooks();

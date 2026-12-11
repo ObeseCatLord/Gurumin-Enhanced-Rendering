@@ -80,6 +80,10 @@ struct ModernSettings {
   // resolution instead of the game's 17-pixel bitmap font.
   bool sharpText = false, sharpTextBold = false;
   char sharpTextFont[32] = "MS PGothic";
+  // HD texture packs (textures\<pack>\*.png): 0 off, 1 on, 2 on and export the
+  // game's textures to textures\_export\.
+  int textures = 1;
+  char texturePacks[128] = "*"; // pack folders by priority; * = all, alphabetical
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
 // PSP outfits, present only when the separate PSP Outfits mod is installed.

@@ -837,3 +837,38 @@ build/custom-font-test-backup):
   input); the game was started from it with the INI set directly.
 - Test copy, config.ini and system.sav restored to their backed-up hashes;
   the test font and steam_appid.txt removed.
+
+## 2026-12-10: HD texture packs and texture export
+
+Implementation (`src/textures.hpp`, pure helpers in `src/texture_pack.hpp`):
+- Hooks: Texture_LoadIti 0x736f60 (records the file name of the texture being
+  loaded) and TextureObject::Create 0x71c410 (swaps in the pack image, falls
+  back to the original on failure). The size limit (0x800) in Create is raised
+  to the device's maximum (capped at 8192) only when a larger image arrives.
+- Buffers handed to Create are 24-bit BGR (0x77d950 packs byte 2 as red) plus an
+  optional alpha buffer; pack images are read with WIC and converted.
+- Quality: 0x77d950 builds R5G6B5/A4R4G4B4 system-memory textures with one
+  level, and 0x7a11e0 copies them to a DEFAULT-pool texture of the same format
+  on first use. For replaced textures only, the upload hook builds an
+  X8R8G8B8/A8R8G8B8 texture with a full box-filtered mip chain and fills the
+  same object fields; the device-copy hook passes its format and level count
+  to the device CreateTexture hook so UpdateTexture matches. A MIPFILTER NONE
+  request becomes LINEAR once such a texture exists (the game's own textures
+  have one level, so nothing else changes). The copy budget still counts
+  w*h*2 bytes for them.
+- Export (Textures=2, background thread): IT3 MAT4 chunks (gpack-compressed
+  0x180-byte records, texture names at +0x40/+0x100) give each texture's
+  models; raw ITI types (0/1 and the raw copy after the JPEG in 888/889) are
+  decoded directly; packed 666/667 ones are written when the game loads them.
+  Groups: character base names, cfNN faces, mp_XX maps, a name-prefix table,
+  then the models' groups ("Shared" when several).
+
+Runtime evidence (E: test copy, 1920x1080 borderless):
+- Export: models=952, textures=1105, written=1030, packed=75 (written as the
+  game loaded them); Parin's texture red (the first build had red/blue swapped).
+- Test pack `TestPack` with char02b2 at 4x (1024x1024, green grid drawn on it)
+  and gf04_00 at 4x with its channels rotated. Log: `32-bit mipmapped upload
+  hooks=0,0`, `char02b2 256x256 -> 1024x1024 from pack "TestPack" (32-bit,
+  mipmapped)`. The attract demo shows Parin with the green grid and correct
+  colours; no errors in the log. gf04_00 was not reached (the screen was
+  locked, so no key input reached the game past the title).
