@@ -7,7 +7,7 @@ The mod (built d3d9.dll) plays the script through the game's own pad input
 (see src\autotest_script.hpp for the commands), so the game needs no keyboard
 focus and the screen may be locked. Shots and the log land in -Out.
 
-Before the run, d3d9.dll, GuruminModern.ini and GuruminModern.log in the game
+Before the run, d3d9.dll, GuruminModern.ini, GuruminModern.log and GuruminModern-files.log in the game
 folder and config.ini and system.sav in %APPDATA%\FALCOM\GURUMIN are copied to
 <Out>\backup; afterwards they are restored and their hashes checked.
 -Ini "Key=Value" sets GuruminModern.ini keys for the run, -Extra copies a
@@ -40,6 +40,7 @@ $kept = @(
   @{ Path = Join-Path $GameDir 'd3d9.dll' },
   @{ Path = Join-Path $GameDir 'GuruminModern.ini' },
   @{ Path = Join-Path $GameDir 'GuruminModern.log' },
+  @{ Path = Join-Path $GameDir 'GuruminModern-files.log' },
   @{ Path = Join-Path $save 'config.ini' },
   @{ Path = Join-Path $save 'system.sav' }
 )
@@ -126,6 +127,8 @@ public static class AutotestWindows{
   Start-Sleep -Milliseconds 500
   $log = Join-Path $GameDir 'GuruminModern.log'
   if (Test-Path $log) { Copy-Item $log (Join-Path $Out 'GuruminModern.log') -Force }
+  $filesLog = Join-Path $GameDir 'GuruminModern-files.log'
+  if (Test-Path $filesLog) { Copy-Item $filesLog (Join-Path $Out 'GuruminModern-files.log') -Force }
   for ($i = $added.Count - 1; $i -ge 0; $i--) { Remove-Item -LiteralPath $added[$i] -Recurse -Force -ErrorAction SilentlyContinue }
   $restored = $true
   foreach ($k in $kept) {
@@ -139,6 +142,6 @@ public static class AutotestWindows{
   Write-Output ("Restored: " + $(if ($restored) { 'yes, hashes match' } else { 'NO' }))
 }
 $runLog = Join-Path $Out 'GuruminModern.log'
-if (Test-Path $runLog) { Select-String -Path $runLog -Pattern '^(Autotest|Fault|Textures):' | ForEach-Object { $_.Line } }
+if (Test-Path $runLog) { Select-String -Path $runLog -Pattern '^(Autotest|Fault|Textures|Mod files):' | ForEach-Object { $_.Line } }
 Get-ChildItem -Path $Out -Filter *.png | ForEach-Object { "Shot: $($_.FullName)" }
 Write-Output "Output: $Out"

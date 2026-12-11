@@ -1321,6 +1321,7 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
 }
 #include "unicode_text.hpp"
 #include "sharp_text.hpp"
+#include "mod_files.hpp"
 #include "textures.hpp"
 template <class T>
 static bool nativeHook(uintptr_t rva, T detour, T &original) {
@@ -2370,10 +2371,38 @@ extern "C" IDirect3D9 *WINAPI Direct3DCreate9(UINT version) {
   }
   return d;
 }
+// Mod files must be in place before the game reads its first file, which is
+// before the launcher shows. The C runtime's start-up calls GetCommandLineA
+// first, outside the loader lock: the hooks are installed there, once.
+using GetCommandLineFn = LPSTR(WINAPI *)();
+static GetCommandLineFn originalGetCommandLine;
+static void **getCommandLineSlot;
+static LPSTR WINAPI modFilesBootstrap() {
+  if (getCommandLineSlot) {
+    replaceImport(getCommandLineSlot, reinterpret_cast<void *>(originalGetCommandLine));
+    getCommandLineSlot = nullptr;
+    if (modernIniPath()) {
+      gurumin::ModernSettings saved;
+      readModFileSettings(saved, modernIni);
+      mod_files::apply(saved.modFiles, saved.modFolders, mod_files::executableMatches());
+    }
+  }
+  return originalGetCommandLine();
+}
+static void installModFilesBootstrap() {
+  uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
+  void **slot = importSlot(base, "GetCommandLineA", "KERNEL32.dll");
+  if (!slot)
+    return;
+  originalGetCommandLine = reinterpret_cast<GetCommandLineFn>(*slot);
+  if (replaceImport(slot, reinterpret_cast<void *>(modFilesBootstrap)))
+    getCommandLineSlot = slot;
+}
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, void *) {
   if (why == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(h);
     installLauncherBootstrap();
+    installModFilesBootstrap();
   }
   return TRUE;
 }

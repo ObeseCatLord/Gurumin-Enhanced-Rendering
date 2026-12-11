@@ -1053,3 +1053,69 @@ place while the stick is pushed with the panel open and walks after it closes.
 With FreeCamera=0 and SharpText=0: 6 rows, the pad hooked by the overlay,
 `save ok=1` and "Saved to GuruminModern.ini" on the panel; the runner restored
 the INI (hashes match).
+
+## 2026-12-11: Mod files (replacement folder)
+
+Port of the gurumin-decomp JP mod's `mod\` folder (`docs/MODDING_FILES.md`) to
+the EN Steam game. Implementation: `src/mod_files.hpp` (Windows side),
+`src/mod_file_rules.hpp` (names, folder lists, open modes, `.itm` and `.de2`
+checks; tested in `tests/settings_test.cpp`).
+- EN entry points: the game's CRT is linked into game.exe; `_fopen` 0x7e2dfd
+  and `_fopen_s` both call `__fsopen` 0x7e2d39 (cdecl(path, mode, share),
+  prologue `6a 0c 68 .. .. .. .. e8`), hooked at RVA 0x3e2d39. Music and voice
+  streams go through winmm `mmioOpenA` (EN 0x7bf170 tries `<dir>.arc`, `.dat`,
+  then the file itself); `Bgm_Play` 0x5a5500 reads the `.de2` header through
+  fopen and the stream through mmio, so both are redirected.
+- Other modules (the PSP Outfits `dinput8.dll` uses the Universal CRT
+  `_wfopen`, which calls KernelBase directly) are covered by KernelBase
+  `CreateFileA/W`, `GetFileAttributes(Ex)A/W`, `FindFirstFileA` and
+  `FindFirstFileExW` hooks, for reads of paths in the game folder or relative
+  paths, skipped while the game's own fopen/mmio is being handled.
+- Install time: the game reads `test.dat`, fonts and menus before its launcher
+  shows. The hooks are installed on the C runtime start-up's first
+  `GetCommandLineA` (IAT swap from DllMain, restored on first call), outside
+  the loader lock, with the saved settings; accepting the launcher applies
+  changed settings again.
+- No file checksum in EN: the JP Game_Startup checksums `map.itm` and
+  `test.dat` (File_Checksum 0x101602d0); EN Game_Startup 0x609f70 has no such
+  call (the Script Fixes replace `bin\map.itm` in place). `.itm` files still
+  carry sum/xor and the loader refuses a mismatch; the cipher's key
+  "GURUguruMinmIN_" (RVA 0x44f62c) and 64-byte table (RVA 0x44f5e8) are read
+  from the game's memory. `.de2` keeps the name-keyed header check
+  (de2_header.py); a failing header feeds the anti-tamper table. A replacement
+  that fails either check is not handed to the game; the game's file is used.
+- Texture packs: Texture_LoadIti reads the `.iti` through fopen, then the pack
+  swaps pixels in TextureObject::Create, so a pack PNG wins over an `.iti` in
+  `mod`. PNG/JPEG files in mod folders join the packs at the lowest priority.
+
+Runtime evidence (E: test copy, 1920x1080, `build/modfiles-test/`, each run
+restored by autotest.ps1 with hash checks; `game.exe` and `bin\map.itm` hashes
+unchanged before and after):
+- Baseline log run: 1,044 fopen and 27 mmio opens through the hooks, including
+  `bin\map.itm`, `3ddata\*.it3/*.iti`, `bgm\*.de2` (fopen + mmio) and
+  `wav\*.itm` (mmio).
+- `mod\` with the Script Fixes (PSP Outfits) `bin\map.itm`, `char02b5.it3` as
+  `char02b0.it3`, a magenta 64x64 `char02b1.png`, BGM03 re-headed as `BGM40.de2`,
+  BGM03 unchanged as `bgm08.de2` and `MENU1A.itm` with one flipped byte:
+  `map.itm <- mod\Script Fixes\bin\map.itm`, `char02b0.it3 <- ...`,
+  `bgm40.de2 <- ...`, `Textures: char02b1 128x128 -> 64x64 from pack "mod"`,
+  and "is not used ... the game's file is used" for `bgm08.de2` (header) and
+  `MENU1A.itm` (checksums). The save screen showed Parin in the school uniform
+  with magenta hair; the field loaded and the game kept running.
+- PSP Outfits: with its 8 models moved from `3ddata` to `mod\PSP Outfits\` and
+  `CostumeLook=13`, the save screen shows the Vampire outfit
+  (`psp_look13_3ddata_vs_mod.jpg`). With all 98 of its files (models and
+  `wav\pspv*.itm`) moved and `CostumeLook=15`, `char02b15.it3` and `spscop.it3`
+  load from `mod` and the field loads. The PSP voices were not played in these
+  runs. The files were restored to `3ddata`/`wav` (md5 checked).
+- The fork's build (main after 1.8.0, its own texture code) gave the same
+  replacement and fallback lines and `char02b1 ... from pack "mod"` in that run.
+- Launcher: the Mods group with the Mod files row renders in More settings
+  (`launcher_more_settings.png`); `mod\README.txt` is written on start.
+
+Open: several runs stalled in game mode 50 (the opening) until the timeout,
+with and without mod files, including the previous build (`dist\d3d9.dll`)
+with no mod folder, while another application was running; not tied to this
+feature. HD movies (2x/4x `.mmv`, gurumin-decomp
+`docs/MOVIES_HD.md`) are a follow-up: `.mmv` files already open through fopen
+(`3ddata\logo.mmv`), but larger frames need the movie decoder's size limits.
