@@ -121,7 +121,9 @@ your own images. Each folder in `textures` next to `gurumin.exe` is a texture
 pack; a PNG or JPEG in it (in any sub-folder) replaces the game texture of the
 same name, so `textures\MyPack\char02b2.png` replaces Parin's `char02b2.iti`.
 Replacements can be larger than the originals (2x, 4x, ...) and are kept in
-32-bit colour with mipmaps instead of the game's 16 bits. To see what there is
+32-bit colour with mipmaps. Missing, corrupt, oversized, or unsupported
+replacements fall back to the original texture. Choose **Off** to use the
+original textures everywhere. To see what there is
 to replace, pick *Texture packs + export game textures* and start the game
 once: `textures\_export` then holds every texture as PNG, sorted into folders by
 character (Parin, Kuruto, Pepper, ...), enemy, boss, map area, effects,
@@ -378,8 +380,8 @@ GURUMIN_STOCK_DIR='/path/to/Gurumin A Monstrous Adventure' python3 tests/install
 The fixture accepts stock executables or verified `.guruminfix-original` sidecars.
 It creates temporary copies and never changes the live installation. The C++
 portable tests are under `tests/`; `native_render_test.cpp` exercises the actual
-proxy with a fake game image under Windows or Wine. See `SENIOR_REVIEW.md` for
-review dispositions and `MODLOG.md` for reverse-engineering and validation notes.
+proxy with a fake game image under Windows or Wine. See `MODLOG.md` for
+reverse-engineering and validation notes.
 
 ## Credits and license
 

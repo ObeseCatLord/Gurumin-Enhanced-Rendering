@@ -283,8 +283,79 @@ static unsigned __thiscall verifyParticleDraw(void *obj, const float *view,
   }
   return 456;
 }
+// Exercise the real texture binding hook with a driver that can reject HD.
+struct PackTexture {
+  void **vtable;
+  PackTexture *replacement = nullptr;
+  DWORD levels = 0;
+  ULONG references = 1;
+};
+static HRESULT WINAPI packGetData(PackTexture *self, REFGUID id, void *data, DWORD *size) {
+  if (IsEqualGUID(id, textures::ReplacementKey) && self->replacement) {
+    assert(*size == sizeof(self->replacement));
+    *static_cast<PackTexture **>(data) = self->replacement;
+    ++self->replacement->references;
+    return D3D_OK;
+  }
+  if (IsEqualGUID(id, textures::ReplacementLevelsKey) && self->levels) {
+    assert(*size == sizeof(self->levels));
+    *static_cast<DWORD *>(data) = self->levels;
+    return D3D_OK;
+  }
+  return D3DERR_NOTFOUND;
+}
+static HRESULT WINAPI packSetData(PackTexture *self, REFGUID id, const void *data, DWORD size, DWORD flags) {
+  assert(IsEqualGUID(id, textures::ReplacementLevelsKey) && size == sizeof(DWORD) && !flags);
+  self->levels = *static_cast<const DWORD *>(data);
+  return D3D_OK;
+}
+static ULONG WINAPI packRelease(PackTexture *self) { return --self->references; }
+static HRESULT WINAPI packFreeData(PackTexture *self, REFGUID id) {
+  assert(IsEqualGUID(id, textures::ReplacementKey) && self->replacement);
+  packRelease(self->replacement);
+  self->replacement = nullptr;
+  return D3D_OK;
+}
+static IDirect3DBaseTexture9 *packRejected, *packBound;
+static unsigned packBinds;
+static HRESULT WINAPI packBind(IDirect3DDevice9 *, DWORD, IDirect3DBaseTexture9 *texture) {
+  ++packBinds;
+  if (texture == packRejected)
+    return D3DERR_INVALIDCALL;
+  packBound = texture;
+  return D3D_OK;
+}
+static void testTexturePackFallback() {
+  void *vtable[7]{};
+  vtable[2] = reinterpret_cast<void *>(packRelease);
+  vtable[4] = reinterpret_cast<void *>(packSetData);
+  vtable[5] = reinterpret_cast<void *>(packGetData);
+  vtable[6] = reinterpret_cast<void *>(packFreeData);
+  PackTexture hd{vtable, nullptr, 5, 2}, stock{vtable, &hd}, unmodified{vtable};
+  auto hdTexture = reinterpret_cast<IDirect3DBaseTexture9 *>(&hd);
+  auto stockTexture = reinterpret_cast<IDirect3DBaseTexture9 *>(&stock);
+  auto unmodifiedTexture = reinterpret_cast<IDirect3DBaseTexture9 *>(&unmodified);
+  void *deviceIdentity = nullptr;
+  auto device = reinterpret_cast<IDirect3DDevice9 *>(&deviceIdentity);
+  textures::setTexture = packBind;
+  textures::replacementsReady = true;
+  assert(SUCCEEDED(textures::setTextureHook(device, 0, stockTexture)));
+  assert(packBinds == 1 && packBound == hdTexture && textures::replacementBound);
+  assert(SUCCEEDED(textures::setTextureHook(device, 0, unmodifiedTexture)));
+  assert(packBinds == 2 && packBound == unmodifiedTexture && !textures::replacementBound);
+  packRejected = hdTexture;
+  assert(SUCCEEDED(textures::setTextureHook(device, 0, stockTexture)));
+  assert(packBinds == 4 && packBound == stockTexture && !textures::replacementBound);
+  assert(!stock.replacement && !hd.levels && hd.references == 1);
+  assert(SUCCEEDED(textures::setTextureHook(device, 0, stockTexture)));
+  assert(packBinds == 5 && packBound == stockTexture);
+  textures::replacementsReady = false;
+  textures::bindingDevice = nullptr;
+  textures::setTexture = nullptr;
+}
 int main() {
   logFile = stderr;
+  testTexturePackFallback();
   std::vector<unsigned char> fakeGame(0x1e28100);
   gameBase = reinterpret_cast<uintptr_t>(fakeGame.data());
   game<unsigned>(0x1de47f4) = 1;

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 — 2026-12-10
 
 - **HD texture packs.** New *HD textures* setting under More settings. Folders
   in `textures` are texture packs: a PNG or JPEG named like a game texture
@@ -8,6 +8,8 @@
   `TexturePacks`). *Texture packs + export game textures* writes every texture
   as PNG to `textures\_export`, sorted into folders by character, enemy, boss,
   map area and type, with `index.html` listing the models that use each one.
+- A missing or unusable pack image keeps the game's original texture, including
+  when Direct3D refuses to bind a replacement.
 
 ## 1.6.0 — 2026-12-10
 

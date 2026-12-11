@@ -101,7 +101,6 @@ under Proton (fallback, same-tick updates, multiple candidates/pass separation/s
 frame). Projected-quad77fbe0 scope uses actual viewport W/H, forwards native vertices
 without UI corrections, then restores dimensions. These fixes need visual acceptance
 for face/cane, gates, door/tree animation and moving smoke; no claims of completion.
-Review disposition recorded in SENIOR_REVIEW.md.
 
 2026-10-06 23:55: User confirms rhythm bar nowlooks good; eyes still judder.
 Runtime actual face mode31 (not15), body/hair/cane33, alpha worldobjects30.
@@ -155,7 +154,7 @@ build with original3440target retained pending optional display clarification.
 
 The user confirmed the preceding judder fixes. New work preserves that renderer
 and its native 30 Hz simulation reference. Astra (`gpt-6-astra`, verified xhigh)
-reviewed the plan; recommendations and disposition are in SETTINGS_PLAN.md.
+reviewed the launcher and controller plan.
 
 Verified original launcher: MFC main resource 102, Start ID3 / Close ID1 /
 Cancel ID2 / Reset ID1023, graphics page resource130 / resolution combo1006.
@@ -253,7 +252,7 @@ New title/fade coverage and skybox report remain under investigation.
 
 ## Reviewed graphics batch, 2026-10-07
 
-Astra xhigh review completed; dispositions and test plan in GRAPHICS_PLAN.md.
+Astra xhigh reviewed the graphics batch.
 Implemented alternate-native-projection sky camera adapter, proportional
 full-width title pattern, exact solid fade/iris coverage, post-character
 Falcom opening wings, independent UI/world asset sampling, optional shadow
@@ -877,3 +876,15 @@ Runtime evidence (E: test copy, 1920x1080 borderless):
   keeps the original texture instead of unwinding out of the hook. A
   16384x64 PNG for char02b2 logged `cannot use char02b2 from pack "TestPack"
   (16384x64, limit 8192); original kept` and the game ran on.
+
+### Native texture fallback
+
+The stock texture creator (0x71c410) allocates and copies pixel buffers before
+calling the native upload. A successful system-memory upload does not guarantee
+the later GPU copy (0x7a11e0), which can fail while allocating its cache entry
+or during UpdateTexture. The stage-0 binder (0x7a58b0) also ignores SetTexture's
+return code. Keep the original system-memory texture and its normal device-cache
+copy. Associate a managed 32-bit mip chain with those resources using D3D
+private data so the replacement follows their lifetime. Only substitute at
+SetTexture, where a rejected bind can immediately retry the native texture.
+Native dimensions and sampler settings stay reusable for the original.

@@ -6,8 +6,8 @@
 // Texture_LoadIti (EN 0x736f60, cdecl(path, flags, force)) reads
 // 3ddata\<name>.iti, decodes it and hands RGB and alpha (3 bytes per pixel
 // each, blue first) to TextureObject::Create (0x71c410, thiscall(w, h, rgb, alpha, flags)),
-// which copies them and builds the D3D texture. The hooks note the name in the
-// first and swap the pixels in the second.
+// which copies them and builds the stock D3D texture. The hooks associate an
+// optional replacement with the stock texture without changing native dimensions.
 #include "texture_pack.hpp"
 #include <wincodec.h>
 #include <atomic>
@@ -15,26 +15,21 @@
 #include <thread>
 
 namespace textures {
-constexpr uintptr_t LoadItiRva = 0x336f60, CreateRva = 0x31c410, LimitWidthRva = 0x31c41e,
-                    LimitHeightRva = 0x31c432, UploadRva = 0x37d950, DeviceCopyRva = 0x3a11e0,
-                    NewHandleRva = 0x3a1080, BoundA = 0x1de47ec, BoundB = 0x1de47f0,
-                    Device = 0x1da3540;
+constexpr uintptr_t LoadItiRva = 0x336f60, CreateRva = 0x31c410,
+                    DeviceCopyRva = 0x3a11e0, Device = 0x1da3540;
 using LoadItiFn = int(__cdecl *)(const char *, int, int);
 using CreateFn = unsigned(__thiscall *)(void *, int, int, const uint8_t *, const uint8_t *, int);
-// 0x77d950: thiscall(w, h, bgr, alpha) builds the system-memory texture
-// (R5G6B5, or A4R4G4B4 with alpha, one level); 0x7a11e0(handle, texture, w, h,
-// opaque) makes the device copy on first use, in the same 16-bit format.
-using UploadFn = bool(__thiscall *)(int *, int, int, const uint8_t *, const uint8_t *);
 using DeviceCopyFn = IDirect3DTexture9 *(__cdecl *)(int, IDirect3DTexture9 *, int, int, int);
+using SetTextureFn = HRESULT(WINAPI *)(IDirect3DDevice9 *, DWORD, IDirect3DBaseTexture9 *);
 static LoadItiFn loadIti;
 static CreateFn create;
-static UploadFn upload;
 static DeviceCopyFn deviceCopy;
-static thread_local bool upgradeUpload;               // next upload is an HD texture
-static thread_local D3DFORMAT copyFormat = D3DFMT_UNKNOWN; // device copy of one
-static thread_local UINT copyLevels;
-static unsigned upgraded;
-static bool installed, uploadHooked;
+static SetTextureFn setTexture;
+static bool installed, replacementBinding, replacementsReady;
+static IDirect3DDevice9 *bindingDevice;
+static bool replacementBound;
+static constexpr GUID ReplacementKey{0xd35fefba, 0x2c3d, 0x46f8, {0x85,0x30,0x4a,0x16,0x97,0x34,0x3e,0x26}};
+static constexpr GUID ReplacementLevelsKey{0x521c054c, 0x444e, 0x4e24, {0xaa,0x28,0x50,0xc3,0x39,0xb9,0xaa,0x2c}};
 static int maxTextureSize = 2048;
 static std::wstring gameFolder, texturesFolder, exportFolder;
 static std::map<std::string, std::pair<std::wstring, std::string>> replacements; // key -> file, pack
@@ -425,14 +420,6 @@ static void indexPacks() {
   log("Textures: %u replacement textures in %u packs", unsigned(replacements.size()),
       unsigned(packs.size()));
 }
-static void raiseSizeLimit(int edge) {
-  unsigned current = codeImmediate(LimitWidthRva);
-  if (unsigned(edge) <= current)
-    return;
-  patchTextureLimit(LimitWidthRva, unsigned(edge));
-  patchTextureLimit(LimitHeightRva, unsigned(edge));
-  log("Textures: game texture size limit raised %u -> %d", current, edge);
-}
 // One mip level from the one above (2x2 box filter, odd edges clamped).
 static void downsample(const uint32_t *src, int sw, int sh, uint32_t *dst, int dw, int dh) {
   for (int y = 0; y < dh; ++y)
@@ -450,15 +437,15 @@ static void downsample(const uint32_t *src, int sw, int sh, uint32_t *dst, int d
       dst[y * dw + x] = out;
     }
 }
-// Every level of `texture` from the game's BGR (and alpha) buffers. False when
-// a level cannot be locked or memory runs out.
-static bool fillMipChain(IDirect3DTexture9 *texture, int w, int h, const uint8_t *bgr,
-                         const uint8_t *alpha) {
+// Every level of the replacement, starting with WIC's BGRA pixels.
+static bool fillMipChain(IDirect3DTexture9 *texture, int w, int h,
+                         const std::vector<uint8_t> &bgra, bool withAlpha) {
   try {
     std::vector<uint32_t> level(size_t(w) * h), next;
-    for (size_t i = 0, n = level.size(); i < n; ++i)
-      level[i] = uint32_t(bgr[i * 3]) | uint32_t(bgr[i * 3 + 1]) << 8 |
-                 uint32_t(bgr[i * 3 + 2]) << 16 | uint32_t(alpha ? alpha[i * 3] : 255) << 24;
+    memcpy(level.data(), bgra.data(), bgra.size());
+    if (!withAlpha)
+      for (auto &pixel : level)
+        pixel |= 0xff000000u;
     int lw = w, lh = h;
     DWORD levels = texture->GetLevelCount();
     for (DWORD l = 0; l < levels; ++l) {
@@ -470,131 +457,149 @@ static bool fillMipChain(IDirect3DTexture9 *texture, int w, int h, const uint8_t
         lw = nw;
         lh = nh;
       }
-      D3DLOCKED_RECT rect;
+      D3DLOCKED_RECT rect{};
       if (FAILED(texture->LockRect(l, &rect, nullptr, 0)))
         return false;
       for (int y = 0; y < lh; ++y)
         memcpy(static_cast<uint8_t *>(rect.pBits) + y * rect.Pitch, &level[size_t(y) * lw],
                size_t(lw) * 4);
-      texture->UnlockRect(l);
+      if (FAILED(texture->UnlockRect(l)))
+        return false;
     }
     return true;
   } catch (const std::bad_alloc &) {
     return false;
   }
 }
-// HD textures: 32-bit with a full mip chain instead of the game's 16 bits.
-static bool __fastcall uploadHook(int *self, void *, int w, int h, const uint8_t *bgr,
-                                  const uint8_t *alpha) {
-  if (!upgradeUpload)
-    return upload(self, w, h, bgr, alpha);
-  upgradeUpload = false;
-  auto device = game<IDirect3DDevice9 *>(Device);
-  bool alphaBuffer = uintptr_t(alpha) > 2;
-  if (!device || uintptr_t(alpha) == 1 || uintptr_t(alpha) == 2)
-    return upload(self, w, h, bgr, alpha);
-  IDirect3DTexture9 *texture = nullptr;
-  if (FAILED(device->CreateTexture(UINT(w), UINT(h), 0, 0,
-                                   alphaBuffer ? D3DFMT_A8R8G8B8 : D3DFMT_X8R8G8B8,
-                                   D3DPOOL_SYSTEMMEM, &texture, nullptr)))
-    return upload(self, w, h, bgr, alpha);
-  if (!fillMipChain(texture, w, h, bgr, alphaBuffer ? alpha : nullptr)) {
-    texture->Release();
-    return upload(self, w, h, bgr, alpha);
-  }
-  // The same object fields 0x77d950 fills: texture, surface, size, kind
-  // (1 opaque, 2 alpha) and the device-copy handle.
-  if (game<int *>(BoundA) == self)
-    game<int *>(BoundA) = reinterpret_cast<int *>(1);
-  if (game<int *>(BoundB) == self)
-    game<int *>(BoundB) = reinterpret_cast<int *>(1);
-  self[0] = reinterpret_cast<intptr_t>(texture);
-  self[1] = 0;
-  self[2] = w;
-  self[3] = h;
-  self[4] = 0;
-  self[6] = 0;
-  self[7] = alphaBuffer ? 2 : 1;
-  self[5] = reinterpret_cast<int(__cdecl *)()>(gameBase + NewHandleRva)();
-  texturesMipmapped = true;
-  ++upgraded;
-  return true;
+
+// D3D private data owns the replacement reference for the lifetime of the
+// native texture. The game's native cache can still discard and recopy it.
+static IDirect3DBaseTexture9 *getReplacement(IDirect3DBaseTexture9 *stock) {
+  IDirect3DBaseTexture9 *replacement = nullptr;
+  DWORD size = sizeof(replacement);
+  if (stock && SUCCEEDED(stock->GetPrivateData(ReplacementKey, &replacement, &size)))
+    return replacement;
+  return nullptr;
 }
+static DWORD replacementLevels(IDirect3DBaseTexture9 *texture) {
+  DWORD levels = 0, size = sizeof(levels);
+  return texture && SUCCEEDED(texture->GetPrivateData(ReplacementLevelsKey, &levels, &size))
+      ? levels : 0;
+}
+
 static IDirect3DTexture9 *__cdecl deviceCopyHook(int handle, IDirect3DTexture9 *source, int w, int h,
                                                  int opaque) {
-  D3DSURFACE_DESC desc{};
-  if (source && SUCCEEDED(source->GetLevelDesc(0, &desc)) && desc.Pool == D3DPOOL_SYSTEMMEM &&
-      (desc.Format == D3DFMT_A8R8G8B8 || desc.Format == D3DFMT_X8R8G8B8)) {
-    copyFormat = desc.Format;
-    copyLevels = source->GetLevelCount();
+  auto stock = deviceCopy(handle, source, w, h, opaque);
+  if (stock && replacementsReady) {
+    if (auto hd = getReplacement(source)) {
+      if (replacementLevels(hd))
+        stock->SetPrivateData(ReplacementKey, hd, sizeof(hd), D3DSPD_IUNKNOWN);
+      hd->Release();
+    }
   }
-  auto result = deviceCopy(handle, source, w, h, opaque);
-  copyFormat = D3DFMT_UNKNOWN;
+  return stock;
+}
+
+static HRESULT WINAPI setTextureHook(IDirect3DDevice9 *device, DWORD stage, IDirect3DBaseTexture9 *stock) {
+  if (!replacementsReady || stage != 0)
+    return setTexture(device, stage, stock);
+  if (device != bindingDevice) {
+    bindingDevice = device;
+    replacementBound = false;
+  }
+  if (auto hd = getReplacement(stock)) {
+    DWORD levels = replacementLevels(hd);
+    if (levels) {
+      HRESULT result = setTexture(device, stage, hd);
+      if (SUCCEEDED(result)) {
+        replacementBound = levels > 1;
+        hd->Release();
+        if (diagnostics) {
+          static unsigned loggedBinds;
+          if (loggedBinds++ < 10)
+            log("Textures: bound HD texture with %lu mip levels", (unsigned long)levels);
+        }
+        return result;
+      }
+      DWORD rejected = 0;
+      hd->SetPrivateData(ReplacementLevelsKey, &rejected, sizeof(rejected), 0);
+      if (failed++ < 20)
+        log("Textures: replacement bind failed (%08lx); original kept", (unsigned long)result);
+    }
+    hd->Release();
+    stock->FreePrivateData(ReplacementKey);
+  }
+  HRESULT result = setTexture(device, stage, stock);
+  // A state-restoration path can rebind the HD object returned by GetTexture.
+  if (SUCCEEDED(result))
+    replacementBound = replacementLevels(stock) > 1;
   return result;
 }
-// Called from the device's CreateTexture hook: the device copy of an HD
-// texture takes its format and mip levels (UpdateTexture needs them equal).
-static void deviceCopyFormat(UINT &levels, D3DFORMAT &format, D3DPOOL pool) {
-  if (copyFormat == D3DFMT_UNKNOWN || pool != D3DPOOL_DEFAULT)
-    return;
-  levels = copyLevels;
-  format = copyFormat;
-  copyFormat = D3DFMT_UNKNOWN;
-}
-// The pack image as the game's buffers: BGR, and alpha (repeated in 3 bytes)
-// when the original texture has it. False keeps the original texture.
-static bool prepareReplacement(const std::wstring &file, bool withAlpha, int &w, int &h,
-                               std::vector<uint8_t> &rgb, std::vector<uint8_t> &alpha) {
-  std::vector<uint8_t> bgra;
-  if (!readImage(file, maxTextureSize, w, h, bgra))
-    return false;
-  size_t n = size_t(w) * h;
-  try {
-    rgb.resize(n * 3);
-    alpha.resize(withAlpha ? n * 3 : 0);
-  } catch (const std::bad_alloc &) {
-    return false;
+
+// Enable mip filtering only around draws that actually use a replacement.
+// Preserve explicit native filtering and the primitive-local nearest policy.
+class MipFilter {
+  IDirect3DDevice9 *device;
+  bool active = false;
+public:
+  MipFilter(IDirect3DDevice9 *d, bool point) : device(d) {
+    DWORD filter = 0;
+    if (replacementBound && d == bindingDevice &&
+        SUCCEEDED(d->GetSamplerState(0, D3DSAMP_MIPFILTER, &filter)) && filter == D3DTEXF_NONE)
+      active = SUCCEEDED(d->SetSamplerState(0, D3DSAMP_MIPFILTER, point ? D3DTEXF_POINT : D3DTEXF_LINEAR));
   }
-  for (size_t i = 0; i < n; ++i) {
-    rgb[i * 3] = bgra[i * 4];
-    rgb[i * 3 + 1] = bgra[i * 4 + 1];
-    rgb[i * 3 + 2] = bgra[i * 4 + 2];
-    if (withAlpha)
-      alpha[i * 3] = alpha[i * 3 + 1] = alpha[i * 3 + 2] = bgra[i * 4 + 3];
+  ~MipFilter() {
+    if (active)
+      device->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
   }
-  return true;
-}
+  MipFilter(const MipFilter &) = delete;
+  MipFilter &operator=(const MipFilter &) = delete;
+};
+
 static unsigned __fastcall createHook(void *self, void *, int w, int h, const uint8_t *rgb,
                                       const uint8_t *alpha, int flags) {
   if (loading.empty() || created)
     return create(self, w, h, rgb, alpha, flags);
   created = true;
   bool alphaBuffer = uintptr_t(alpha) > 2;
-  if (modernSettings.textures == 2)
+  if (modernSettings.textures == 2 && w > 0 && h > 0)
     exportLoaded(loading, w, h, rgb, alphaBuffer ? alpha : nullptr);
-  auto found = replacements.find(loading);
+  const auto result = create(self, w, h, rgb, alpha, flags);
+  if (!result || !replacementBinding)
+    return result;
+  const auto found = replacements.find(loading);
   if (found == replacements.end())
-    return create(self, w, h, rgb, alpha, flags);
+    return result;
+  // The native routine leaves this source pointer and its format kind at +0
+  // and +0x1c. Kind 0 denotes resources outside the device-copy cache.
+  const auto object = static_cast<const uintptr_t *>(self);
+  auto stock = reinterpret_cast<IDirect3DTexture9 *>(object[0]);
+  auto device = game<IDirect3DDevice9 *>(Device);
+  if (!device || !stock || (object[7] != 1 && object[7] != 2))
+    return result;
   int iw = 0, ih = 0;
-  std::vector<uint8_t> newRgb, newAlpha;
-  if (!prepareReplacement(found->second.first, alphaBuffer, iw, ih, newRgb, newAlpha)) {
-    if (failed++ < 20)
-      log("Textures: cannot use %s from pack \"%s\" (%dx%d, limit %d); original kept",
-          loading.c_str(), found->second.second.c_str(), iw, ih, maxTextureSize);
-    return create(self, w, h, rgb, alpha, flags);
+  std::vector<uint8_t> bgra;
+  IDirect3DTexture9 *hd = nullptr;
+  bool usable = readImage(found->second.first, maxTextureSize, iw, ih, bgra) &&
+                SUCCEEDED(device->CreateTexture(iw, ih, 0, 0, alphaBuffer ? D3DFMT_A8R8G8B8 : D3DFMT_X8R8G8B8,
+                                               D3DPOOL_MANAGED, &hd, nullptr)) &&
+                fillMipChain(hd, iw, ih, bgra, alphaBuffer);
+  if (usable) {
+    DWORD levels = hd->GetLevelCount();
+    usable = levels && SUCCEEDED(hd->SetPrivateData(ReplacementLevelsKey, &levels, sizeof(levels), 0)) &&
+             SUCCEEDED(stock->SetPrivateData(ReplacementKey, hd, sizeof(hd), D3DSPD_IUNKNOWN));
   }
-  raiseSizeLimit(std::max(iw, ih));
-  upgradeUpload = uploadHooked;
-  unsigned result = create(self, iw, ih, newRgb.data(), alphaBuffer ? newAlpha.data() : alpha, flags);
-  upgradeUpload = false;
-  if (!result) {
-    if (failed++ < 20)
-      log("Textures: game refused %s %dx%d; original kept", loading.c_str(), iw, ih);
-    return create(self, w, h, rgb, alpha, flags);
+  if (hd)
+    hd->Release();
+  if (usable) {
+    replacementsReady = true;
+    if (replaced++ < 200)
+      log("Textures: %s %dx%d -> %dx%d from pack \"%s\" (32-bit, mipmapped)",
+          loading.c_str(), w, h, iw, ih, found->second.second.c_str());
+  } else if (failed++ < 20) {
+    log("Textures: cannot use %s from pack \"%s\" (%dx%d, limit %d); original kept",
+        loading.c_str(), found->second.second.c_str(), iw, ih, maxTextureSize);
   }
-  if (replaced++ < 200)
-    log("Textures: %s %dx%d -> %dx%d from pack \"%s\" (%s)", loading.c_str(), w, h, iw, ih,
-        found->second.second.c_str(), upgraded ? "32-bit, mipmapped" : "16-bit");
   return result;
 }
 static int __cdecl loadItiHook(const char *path, int flags, int force) {
@@ -677,23 +682,21 @@ static void install(IDirect3DDevice9 *device) {
     MH_RemoveHook(reinterpret_cast<void *>(gameBase + CreateRva));
   }
   if (installed && !replacements.empty()) {
-    auto c = MH_CreateHook(reinterpret_cast<void *>(gameBase + UploadRva),
-                           reinterpret_cast<void *>(uploadHook), reinterpret_cast<void **>(&upload));
-    auto d = MH_CreateHook(reinterpret_cast<void *>(gameBase + DeviceCopyRva),
-                           reinterpret_cast<void *>(deviceCopyHook),
-                           reinterpret_cast<void **>(&deviceCopy));
-    if (c == MH_OK && d == MH_OK) {
-      c = MH_EnableHook(reinterpret_cast<void *>(gameBase + DeviceCopyRva));
-      d = c == MH_OK ? MH_EnableHook(reinterpret_cast<void *>(gameBase + UploadRva)) : c;
-    }
-    uploadHooked = c == MH_OK && d == MH_OK;
-    if (!uploadHooked) {
-      for (uintptr_t rva : {UploadRva, DeviceCopyRva}) {
-        MH_DisableHook(reinterpret_cast<void *>(gameBase + rva));
-        MH_RemoveHook(reinterpret_cast<void *>(gameBase + rva));
+    auto target = reinterpret_cast<void *>(gameBase + DeviceCopyRva);
+    auto status = MH_CreateHook(target, reinterpret_cast<void *>(deviceCopyHook),
+                                reinterpret_cast<void **>(&deviceCopy));
+    if (status == MH_OK) {
+      status = MH_EnableHook(target);
+      if (status == MH_OK) {
+        hook(device, 65, setTextureHook, setTexture);
+        replacementBinding = setTexture != nullptr;
+        if (!replacementBinding)
+          MH_DisableHook(target);
       }
+      if (!replacementBinding)
+        MH_RemoveHook(target);
     }
-    log("Textures: 32-bit mipmapped upload hooks=%d,%d", c, d);
+    log("Textures: device copy hook=%d replacement binding=%d", status, replacementBinding);
   }
   log("Textures: hooks=%d,%d mode=%d max size=%d", a, b, modernSettings.textures, maxTextureSize);
   if (installed && modernSettings.textures == 2) {

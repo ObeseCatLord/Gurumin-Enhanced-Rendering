@@ -74,9 +74,6 @@ static unsigned outputWidth, outputHeight;
 static void effectiveResolution(gurumin::Resolution);
 static bool setResolutionTextureLimit(unsigned);
 static unsigned codeImmediate(uintptr_t);
-static bool patchTextureLimit(uintptr_t, unsigned);
-// Set once an HD texture with mip levels exists (textures.hpp).
-static bool texturesMipmapped;
 static void costumeLookFrame();
 static HWND gameWindow;
 static bool windowSized;
@@ -107,10 +104,6 @@ template <class T> static T &game(uintptr_t rva) {
 static HRESULT WINAPI samplerHook(IDirect3DDevice9 *d, DWORD stage,
                                   D3DSAMPLERSTATETYPE state, DWORD value) {
   DWORD requested = value;
-  // HD textures carry mip levels; the game's own textures have one, so a
-  // linear mip filter changes nothing for them.
-  if (texturesMipmapped && state == D3DSAMP_MIPFILTER && value == D3DTEXF_NONE)
-    value = D3DTEXF_LINEAR;
   if (supported && state == D3DSAMP_MAXANISOTROPY) {
     // The added 5x..16x labels need index - 1, while the native sampler
     // path subtracts two. Adapt that native boundary for the new entries;
@@ -1580,7 +1573,9 @@ static HRESULT submitUP(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT n,
                         const void *data,UINT stride) {
   HRESULT sharp;
   if(sharp_text::draw(d,t,n,data,stride,sharp)) return sharp;
-  PointSampler sampling(d,nearestAssetSampler(d));
+  bool point = nearestAssetSampler(d);
+  PointSampler sampling(d, point);
+  textures::MipFilter mip(d, point);
   return drawUP(d,t,n,data,stride);
 }
 using DrawIndexedFn=HRESULT(WINAPI*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT);
@@ -1595,20 +1590,26 @@ static HRESULT WINAPI indexedHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,INT bas
   if (vrPass && vrCurrentRegion() < 0 && actualViewport.Width == outputWidth &&
       actualViewport.Height == outputHeight)
     ++vrUnscopedDraws;
-  PointSampler sampling(d,nearestAssetSampler(d));
+  bool point = nearestAssetSampler(d);
+  PointSampler sampling(d, point);
+  textures::MipFilter mip(d, point);
   return drawIndexed(d,t,base,min,vertices,start,count);
 }
 static HRESULT WINAPI primitiveHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT start,UINT count) {
   if (vrPass && vrCurrentRegion() < 0 && actualViewport.Width == outputWidth &&
       actualViewport.Height == outputHeight)
     ++vrUnscopedDraws;
-  PointSampler sampling(d,nearestAssetSampler(d));
+  bool point = nearestAssetSampler(d);
+  PointSampler sampling(d, point);
+  textures::MipFilter mip(d, point);
   return drawPrimitive(d,t,start,count);
 }
 static HRESULT WINAPI indexedUPHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT min,
                                     UINT vertices,UINT count,const void *indices,
                                     D3DFORMAT format,const void *data,UINT stride) {
-  PointSampler sampling(d,nearestAssetSampler(d));
+  bool point = nearestAssetSampler(d);
+  PointSampler sampling(d, point);
+  textures::MipFilter mip(d, point);
   return drawIndexedUP(d,t,min,vertices,count,indices,format,data,stride);
 }
 static HRESULT WINAPI drawHook(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, UINT n,
@@ -1967,7 +1968,6 @@ static HRESULT WINAPI textureHook(IDirect3DDevice9 *d, UINT w, UINT h,
                                   HANDLE *shared) {
   if (usage & D3DUSAGE_RENDERTARGET)
     log("RT texture %ux%u usage=%lx", w, h, (unsigned long)usage);
-  textures::deviceCopyFormat(levels, fmt, pool);
   HRESULT hr = createTexture(d, w, h, levels, usage, fmt, pool, o, shared);
   if ((usage & D3DUSAGE_RENDERTARGET) || FAILED(hr))
     log("Texture result %ux%u hr=%08lx", w, h, (unsigned long)hr);
@@ -2027,6 +2027,7 @@ static HRESULT WINAPI resetHook(IDirect3DDevice9 *d, D3DPRESENT_PARAMETERS *p) {
   sceneAA.reset();
   resetCameraControls();
   vrDeviceLost();
+  textures::replacementBound = false;
   HRESULT result = resetDevice(d, p);
   if (SUCCEEDED(result)) {
     shadowReset(true);
