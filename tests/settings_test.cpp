@@ -1,5 +1,6 @@
 #include <cstring>
 #include "../src/settings.hpp"
+#include "../src/sharp_text_layout.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -265,4 +266,69 @@ int main() {
          costumeKnownLocked(1, 0) && !costumeKnownLocked(1, 1));
   assert(titleMap(0) && titleMap(1) && !titleMap(12));
   assert(validPspOutfitVoices(0) && validPspOutfitVoices(1) && !validPspOutfitVoices(2));
+  // Sharp text replays the rasterizer's layout (0x7a2790 / 0x7a3720).
+  auto stored = [](unsigned code) { return code == 0x8261 ? 7 : 10; };
+  auto ab = layoutGameText("\x82\x60\x82\x61", 0x0fff, 9, stored);
+  assert(ab.width == 19 && ab.glyphs.size() == 2 && ab.glyphs[0].code == 0x8260 &&
+         ab.glyphs[1].x == 11 && ab.glyphs[1].width == 7);
+  auto ascii = layoutGameText("Ab", 0x0fff, 9, stored);
+  assert(ascii.glyphs[0].code == 0x8260 && ascii.glyphs[1].code == 0x8282 && ascii.width == 22);
+  auto digits = layoutGameText("12", 0x0fff, 9, stored);
+  assert(digits.width == 18 && digits.glyphs[1].x == 9 && digits.glyphs[1].code == 0x8251 &&
+         digits.glyphs[1].width == 9);
+  auto gaps = layoutGameText("A_ A", 0x0fff, 9, stored);
+  assert(gaps.glyphs.size() == 2 && gaps.glyphs[1].x == 11 + 1 + 6 && gaps.width == 29);
+  bool cleared = false;
+  for (auto &span : gaps.spans) cleared |= span.clear && span.x0 == 12 && span.x1 == 18;
+  assert(cleared);
+  auto tab = layoutGameText("As080A", 0x0fff, 9, stored);
+  assert(tab.glyphs[1].x == 90 && tab.width == 101);
+  auto colored = layoutGameText("A[15A!", 0x0fff, 9, stored);
+  assert(colored.glyphs[0].color == 0x0fff && colored.glyphs[1].color == 15 &&
+         colored.glyphs[2].code == 0x8149 && colored.glyphs[2].width == 10 && colored.width == 33);
+  assert(layoutGameText("s", 0, 9, stored).glyphs[0].code == 0x8293);
+  assert(textGlyphRecord(0x8141) == 0 && textGlyphRecord(0x8142) == 0x48 &&
+         textGlyphRecord(0x8000) == 0x1c0 && textGlyphRecord(0x889f) == (0x889f - 0x8141) * 0x48 &&
+         textGlyphRecord(0xe040) == 0x1c0);
+  assert(argb4444To8888(0x0f80) == 0x00ff8800 && argb4444To8888(0xf000) == 0xff000000);
+  assert(sharpTextCharacter(0xff21) == L'A' && sharpTextCharacter(0x3000) == L' ' &&
+         sharpTextCharacter(0x2019) == L'\'' && sharpTextCharacter(0x3042) == 0x3042);
+  assert(sharpTextScale(1080, 16384) == 3 && sharpTextScale(2160, 16384) == 5 &&
+         sharpTextScale(480, 16384) == 1 && sharpTextScale(4320, 4096) == 6 &&
+         sharpTextScale(100, 0) == 1);
+  assert(validSharpTextFont("MS PGothic") && !validSharpTextFont("") && !validSharpTextFont(nullptr) &&
+         !validSharpTextFont("a\nb") && !validSharpTextFont("0123456789012345678901234567890123"));
+  assert(sharpTextFontFile(L"MyFont.ttf") && sharpTextFontFile(L"A.OTF") &&
+         sharpTextFontFile(L"set.TtC") && !sharpTextFontFile(L"readme.txt") &&
+         !sharpTextFontFile(L".ttf") && !sharpTextFontFile(L"font.ttf.bak") &&
+         !sharpTextFontFile(L"font.tt") && !sharpTextFontFile(nullptr));
+  {
+    auto fonts = orderSharpTextFonts(
+        {"Zed", "@MS PGothic", "arial", "Localized Gothic", "Bitter", "Zed",
+         "A Very Long Family Name That Will Not Fit"},
+        {"MS PGothic", "Arial"}, "Custom Saved", {"Localized Gothic", "arial"});
+    std::vector<std::string> expected{"MS PGothic", "Arial", "Bitter", "Zed", "Custom Saved"};
+    assert(fonts == expected);
+    assert(orderSharpTextFonts({"Bitter"}, {}, "bitter").size() == 1);
+    assert(orderSharpTextFonts({}, {"MS PGothic"}, "MS PGothic").size() == 1);
+  }
+  assert(sharpTextCharacter(0xff21, true) == 0xff21);
+  // Two touching boxes of 10+1 texels at scale 2 (span 44 px): natural
+  // advances 20+20 are spread by 1.1 and centred; a separate word starts anew.
+  std::vector<TextGlyph> runGlyphs = {{0, 10, 0x8260, 0}, {11, 10, 0x8261, 0}, {40, 10, 0x8262, 0}};
+  auto placed = placeSharpGlyphs(runGlyphs, {20, 20, 22}, 2);
+  assert(placed[0] == 1 && placed[1] == 23 && placed[2] == 80);
+  auto tight = placeSharpGlyphs({{4, 10, 0x8260, 0}}, {60}, 2); // too wide: k 0.8, centred
+  assert(tight[0] == -11);
+  auto narrowStart = placeSharpGlyphs({{0, 10, 0x8260, 0}}, {10}, 2); // k 1.3, left edge kept
+  assert(narrowStart[0] == 2);
+  // Across a 6-texel space (12 px natural): boxes 0..10, 11..21, 28..38 span
+  // 78 px; natural 20+20+12+20 = 72, spread by 78/72.
+  std::vector<TextGlyph> spaced = {{0, 10, 0x8260, 0}, {11, 10, 0x8261, 0}, {28, 10, 0x8262, 0}};
+  auto merged = placeSharpGlyphs(spaced, {20, 20, 20}, 2, 12);
+  assert(merged[0] == 1 && merged[1] == 22 && merged[2] == 57);
+  auto separate = placeSharpGlyphs(spaced, {20, 20, 20}, 2);
+  assert(separate[2] == 57 && separate[1] == 23);
+  ModernSettings textDefaults;
+  assert(!textDefaults.sharpText && !strcmp(textDefaults.sharpTextFont, "MS PGothic"));
 }

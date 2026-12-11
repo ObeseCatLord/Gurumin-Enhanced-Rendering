@@ -1319,6 +1319,7 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
   ViewportCanvas canvas;
   return focusCombine(a, b, c);
 }
+#include "sharp_text.hpp"
 template <class T>
 static bool nativeHook(uintptr_t rva, T detour, T &original) {
   auto addr = reinterpret_cast<void *>(gameBase + rva);
@@ -1417,8 +1418,10 @@ static void installNativeHooks() {
     MH_RemoveHook(MH_ALL_HOOKS);
     supported = false;
     log("Native hooks unavailable; leaving native rendering unchanged");
-  } else
+  } else {
     nativeHooksInstalled = true;
+    sharp_text::install();
+  }
 }
 #include "camera.hpp"
 static gurumin::FramePacer framePacer;
@@ -1567,6 +1570,8 @@ static bool nearestAssetSampler(IDirect3DDevice9 *d) {
 }
 static HRESULT submitUP(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT n,
                         const void *data,UINT stride) {
+  HRESULT sharp;
+  if(sharp_text::draw(d,t,n,data,stride,sharp)) return sharp;
   PointSampler sampling(d,nearestAssetSampler(d));
   return drawUP(d,t,n,data,stride);
 }

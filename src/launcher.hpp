@@ -84,6 +84,12 @@ static void loadModernSettings() {
   int unlocks = read("KnownCostumeUnlocks", -1);
   knownCostumeUnlocks = unlocks >= 0 ? unlocks : -1;
   modernSettings.seasonalOutfitsAllYear = read("SeasonalOutfitsAllYear", 0) != 0;
+  modernSettings.sharpText = read("SharpText", 0) != 0;
+  modernSettings.sharpTextBold = read("SharpTextBold", 0) != 0;
+  char face[64] = {};
+  GetPrivateProfileStringA("GuruminModern", "SharpTextFont", "", face, sizeof(face), modernIni);
+  if (gurumin::validSharpTextFont(face))
+    strcpy(modernSettings.sharpTextFont, face);
 }
 // Whether the game folder has the model of a costume (base name char02b, the
 // player's in the Steam build). PSP outfits exist only with the PSP mod.
@@ -177,6 +183,12 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
   write("CostumeLook", s.costumeLook);
   write("PspOutfitVoices", s.pspOutfitVoices);
   write("SeasonalOutfitsAllYear", s.seasonalOutfitsAllYear);
+  write("SharpText", s.sharpText);
+  if (ok && gurumin::validSharpTextFont(s.sharpTextFont)) {
+    ok = WritePrivateProfileStringA("GuruminModern", "SharpTextFont", s.sharpTextFont, temp) != FALSE;
+    if (!ok)
+      log("Settings save key=SharpTextFont error=%lu", (unsigned long)GetLastError());
+  }
   // Keep unrelated settings, comments and advanced controller preferences.
   if (ok) {
     // The profile-cache flush returns zero even on success (Win32 contract).
@@ -215,6 +227,42 @@ static std::vector<gurumin::Resolution> launcherModes;
 static gurumin::ModernSettings launcherDraft;
 static bool pendingAcceptance, acceptedSettings;
 
+// Fonts offered for sharp text: a few common ones first, then every other
+// scalable family (installed or in the `fonts` folder), plus the saved one.
+static std::vector<std::string> sharpTextFonts;
+static int CALLBACK fontFound(const LOGFONTA *font, const TEXTMETRICA *metrics, DWORD type,
+                              LPARAM found) {
+  auto ntm = reinterpret_cast<const NEWTEXTMETRICA *>(metrics);
+  if ((type & TRUETYPE_FONTTYPE) || (ntm->ntmFlags & (NTM_PS_OPENTYPE | NTM_TT_OPENTYPE)))
+    reinterpret_cast<std::vector<std::string> *>(found)->push_back(font->lfFaceName);
+  return 1;
+}
+// Families matching `name` ("" for all); Japanese fonts report their
+// localized names on a Japanese system.
+static std::vector<std::string> scalableFonts(const char *name) {
+  std::vector<std::string> found;
+  if (HDC screen = GetDC(nullptr)) {
+    LOGFONTA lf{};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    strncpy(lf.lfFaceName, name, LF_FACESIZE - 1);
+    EnumFontFamiliesExA(screen, &lf, fontFound, reinterpret_cast<LPARAM>(&found), 0);
+    ReleaseDC(nullptr, screen);
+  }
+  return found;
+}
+static void listSharpTextFonts(const char *saved) {
+  sharp_text::loadFontFolder();
+  std::vector<std::string> preferred, aliases;
+  for (const char *name : {"MS PGothic", "Meiryo UI", "Yu Gothic UI", "Segoe UI", "Arial",
+                           "Verdana", "Tahoma", "Trebuchet MS", "Georgia", "Comic Sans MS"}) {
+    auto names = scalableFonts(name);
+    if (names.empty())
+      continue;
+    preferred.push_back(name);
+    aliases.insert(aliases.end(), names.begin(), names.end());
+  }
+  sharpTextFonts = gurumin::orderSharpTextFonts(scalableFonts(""), preferred, saved, aliases);
+}
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
   if (message == WM_INITDIALOG) {
@@ -233,9 +281,9 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     const char *labels[] = {"Shadow resolution", "Anti-aliasing", "UI textures",
                             "World textures", "First-person turn", "Smooth turn speed",
                             "First-person wrist HUD", "Parin's costume look",
-                            "PSP outfit voices", "Seasonal outfits"};
-    for(int row=0; row<10; ++row) {
-      control("STATIC",labels[row],0,6100+row,12,16+row*28,104,12);
+                            "PSP outfit voices", "Seasonal outfits", "Text font"};
+    for(int row=0; row<11; ++row) {
+      control("STATIC",labels[row],0,6140+row,12,16+row*28,104,12);
       if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
                   6110+row,120,12+row*28,156,150)) {
         EndDialog(window,IDCANCEL); return TRUE;
@@ -288,13 +336,25 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
            launcherDraft.pspOutfitVoices);
     choice(6119,"On their dates (default)",0,launcherDraft.seasonalOutfitsAllYear);
     choice(6119,"In the closet all year",1,launcherDraft.seasonalOutfitsAllYear);
+    // Text font: 0 the game's bitmap font, n the (n-1)th listed TrueType font.
+    listSharpTextFonts(launcherDraft.sharpTextFont);
+    int selectedFont = 0;
+    for(size_t i=0;i<sharpTextFonts.size();++i)
+      if(launcherDraft.sharpText && !_stricmp(sharpTextFonts[i].c_str(),launcherDraft.sharpTextFont))
+        selectedFont=int(i)+1;
+    choice(6120,"Original bitmap font (default)",0,selectedFont);
+    for(size_t i=0;i<sharpTextFonts.size();++i) {
+      char label[64];
+      snprintf(label,sizeof(label),"%s (sharp)",sharpTextFonts[i].c_str());
+      choice(6120,label,int(i)+1,selectedFont);
+    }
     control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
             "stats and abilities stay those of the equipped costume. Locked costumes show "
             "the equipped one. "
             "Changes apply when you accept the main settings window.",
-            0,6120,12,296,264,34);
-    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,336,68,18);
-    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,336,68,18);
+            0,6130,12,324,264,34);
+    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,364,68,18);
+    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,364,68,18);
     return TRUE;
   }
   if(message==WM_CLOSE) { EndDialog(window,IDCANCEL); return TRUE; }
@@ -302,8 +362,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     EndDialog(window,IDCANCEL); return TRUE;
   }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[10];
-    for(int row=0;row<10;++row) {
+    int values[11];
+    for(int row=0;row<11;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -316,7 +376,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validVrPalmHud(values[6]) ||
        !gurumin::validCostumeLook(values[7]) ||
        !gurumin::validPspOutfitVoices(values[8]) ||
-       values[9]<0 || values[9]>1) return TRUE;
+       values[9]<0 || values[9]>1 || values[10]<0 ||
+       values[10]>int(sharpTextFonts.size())) return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
     launcherDraft.uiFiltering=values[2]!=0;
@@ -327,6 +388,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.costumeLook=values[7];
     launcherDraft.pspOutfitVoices=values[8];
     launcherDraft.seasonalOutfitsAllYear=values[9]!=0;
+    launcherDraft.sharpText=values[10]!=0;
+    if(values[10]>0)
+      snprintf(launcherDraft.sharpTextFont,sizeof(launcherDraft.sharpTextFont),"%s",
+               sharpTextFonts[values[10]-1].c_str());
     EndDialog(window,IDOK); return TRUE;
   }
   return FALSE;
@@ -338,7 +403,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=288; t->cy=366;
+  t->cx=288; t->cy=394;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);

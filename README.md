@@ -98,6 +98,22 @@ Kimono on January 1–3, the Santa outfit on December 24 from 19:00 and on
 December 25. *In the closet all year* offers both on every day (the Santa
 outfit needs the PSP Outfits mod).
 
+**Text font** (also under **More settings**) draws the dialogue boxes, speech
+bubbles, menus and subtitles with a TrueType font at your screen resolution
+instead of the game's 17-pixel bitmap font, which turns blocky when scaled to
+1080p or 4K. *MS PGothic (sharp)* keeps the original look (the bitmap font was
+made from it), only crisp. The list starts with a few common fonts and then
+offers every other TrueType or OpenType font installed in Windows. To use a font
+without installing it, make a `fonts` folder next to `gurumin.exe` and put its
+`.ttf`, `.otf` or `.ttc` files there; the mod loads them for the game only and
+they appear in the list under their family name. Latin fonts are usually
+narrower, so their letters are spaced out (within limits) to keep every line
+where the game puts it. A font must have the letters the game's text uses;
+Latin-only fonts get plain ASCII instead of the full-width forms. The game's
+layout, line breaks and colours do not change. INI keys: `SharpText`,
+`SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
+game's text can hold (Shift-JIS) are drawn.
+
 **Costume voices** come from the PSP version and play as they did there, for
 the costume Parin is drawn in: the Nurse, Swimsuit and Santa lines always, the
 others with their helmet (Kimono with the Magic Hood, Work Uniform with the

@@ -1,0 +1,356 @@
+// Sharp text: the game's dialogue, menu and subtitle lines drawn with a
+// TrueType font at output resolution instead of the 17-texel bitmap font.
+//
+// The font object (EN VA 0xda747c, made by Font_Init 0x7a1b50) caches 32
+// lines. A cache miss rasterizes the line (0x7a2790) into the slot's buffer,
+// uploads it to the slot's 640x32 ARGB4444 texture and draws it as one quad
+// (0x78ae20, clipped 0x71d180). The hook lets the game do all of that and
+// renders the same layout into a texture `scale` times larger; the quad is
+// drawn with that texture and the UVs rescaled, so layout never changes.
+#include "sharp_text_layout.hpp"
+
+namespace sharp_text {
+constexpr uintptr_t RasterizeRva = 0x3a2790, ResourceTable = 0x198f6a0,
+                    DeviceTextures = 0x1dff508; // 0x7a11e0's cache, 0x200 entries
+constexpr int Slots = 32, CellRows = 17, TextureRows = 18;
+// Font object fields (relative to the object).
+constexpr unsigned SlotBuffers = 0xc, SlotTextures = 0x208c, FontRecords = 0x238c,
+                   FontRecordsYen = 0x2390, DigitWidth = 0x2398;
+struct Slot {
+  IDirect3DTexture9 *texture = nullptr; // ours, 640*scale x 18*scale
+  void **resource = nullptr;           // the game's slot texture resource
+  int scale = 0;
+  bool valid = false;
+};
+static Slot slots[Slots];
+static IDirect3DDevice9 *device;
+static HDC dc;
+static HBITMAP bitmap;
+static uint32_t *bits;
+static HFONT font;
+static int gdiScale, maxTextureWidth;
+static bool fontHasFullWidth; // the font has its own full-width Latin forms
+static std::unordered_map<wchar_t, int> advances;
+using RasterizeFn = unsigned(__thiscall *)(void *, void *, int, int, const char *,
+                                           unsigned, void *);
+static RasterizeFn rasterize;
+static bool installed;
+static unsigned lines, substitutions, layoutMismatches;
+
+// The texture 0x7a58b0 binds for a resource: entry[0], or for resources with
+// entry[7] set (the text slots) the device copy 0x7a11e0 keeps for entry[5].
+static IDirect3DBaseTexture9 *boundTexture(void **resource) {
+  if (!resource)
+    return nullptr;
+  if (!resource[7])
+    return static_cast<IDirect3DBaseTexture9 *>(resource[0]);
+  auto handle = reinterpret_cast<intptr_t>(resource[5]);
+  if (handle < 0 || handle >= 0x200)
+    return nullptr;
+  return game<IDirect3DBaseTexture9 *>(DeviceTextures + handle * 4);
+}
+static void releaseGdi() {
+  if (dc)
+    DeleteDC(dc);
+  if (bitmap)
+    DeleteObject(bitmap);
+  if (font)
+    DeleteObject(font);
+  dc = nullptr;
+  bitmap = nullptr;
+  font = nullptr;
+  bits = nullptr;
+  gdiScale = 0;
+  advances.clear();
+}
+static bool prepareGdi(int scale) {
+  if (dc && gdiScale == scale)
+    return true;
+  releaseGdi();
+  dc = CreateCompatibleDC(nullptr);
+  BITMAPINFO info{};
+  info.bmiHeader.biSize = sizeof(info.bmiHeader);
+  info.bmiHeader.biWidth = 640 * scale;
+  info.bmiHeader.biHeight = -TextureRows * scale;
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  info.bmiHeader.biCompression = BI_RGB;
+  void *pixels = nullptr;
+  bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0)
+              : nullptr;
+  LOGFONTA lf{};
+  lf.lfHeight = CellRows * scale; // cell height, as the game's GDI fallback
+  lf.lfWeight = modernSettings.sharpTextBold ? FW_BOLD : FW_NORMAL;
+  lf.lfCharSet = DEFAULT_CHARSET;
+  lf.lfOutPrecision = OUT_TT_PRECIS;
+  lf.lfQuality = ANTIALIASED_QUALITY;
+  strncpy(lf.lfFaceName, modernSettings.sharpTextFont, LF_FACESIZE - 1);
+  font = CreateFontIndirectA(&lf);
+  if (!dc || !bitmap || !pixels || !font) {
+    log("Sharp text: GDI setup failed scale=%d", scale);
+    releaseGdi();
+    return false;
+  }
+  bits = static_cast<uint32_t *>(pixels);
+  SelectObject(dc, bitmap);
+  SelectObject(dc, font);
+  SetBkMode(dc, TRANSPARENT);
+  SetTextColor(dc, RGB(255, 255, 255));
+  SetTextAlign(dc, TA_TOP | TA_LEFT | TA_NOUPDATECP);
+  gdiScale = scale;
+  WORD glyphIndex = 0xffff;
+  fontHasFullWidth = GetGlyphIndicesW(dc, L"\xff21", 1, &glyphIndex,
+                                      GGI_MARK_NONEXISTING_GLYPHS) == 1 &&
+                     glyphIndex != 0xffff;
+  char face[LF_FACESIZE] = {};
+  GetTextFaceA(dc, LF_FACESIZE, face);
+  TEXTMETRICA metrics{};
+  GetTextMetricsA(dc, &metrics);
+  log("Sharp text font requested=%s used=%s scale=%d height=%ld ascent=%ld fullWidth=%d",
+      modernSettings.sharpTextFont, face, scale, (long)metrics.tmHeight,
+      (long)metrics.tmAscent, fontHasFullWidth);
+  return true;
+}
+static int advance(wchar_t c) {
+  auto found = advances.find(c);
+  if (found != advances.end())
+    return found->second;
+  SIZE size{};
+  int width = GetTextExtentPoint32W(dc, &c, 1, &size) ? int(size.cx) : 0;
+  advances[c] = width;
+  return width;
+}
+static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
+  int width = 640 * scale, height = TextureRows * scale;
+  if (slot.texture && slot.scale != scale) {
+    slot.texture->Release();
+    slot.texture = nullptr;
+  }
+  if (!slot.texture &&
+      FAILED(device->CreateTexture(width, height, 1, 0, D3DFMT_A8R8G8B8,
+                                   D3DPOOL_MANAGED, &slot.texture, nullptr))) {
+    slot.texture = nullptr;
+    return false;
+  }
+  slot.scale = scale;
+  if (!prepareGdi(scale))
+    return false;
+  memset(bits, 0, size_t(width) * height * 4);
+  std::vector<wchar_t> characters(line.glyphs.size(), 0);
+  std::vector<int> advances(line.glyphs.size(), 0);
+  for (size_t i = 0; i < line.glyphs.size(); ++i) {
+    const auto &glyph = line.glyphs[i];
+    char bytes[2] = {char(glyph.code >> 8), char(glyph.code & 0xff)};
+    wchar_t c = 0;
+    if (MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, bytes, 2, &c, 1) != 1)
+      c = 0;
+    // Full-width forms only where the font draws them about as wide as the
+    // bitmap glyph (MS PGothic); em-wide or font-linked ones become ASCII.
+    wchar_t ascii = gurumin::sharpTextCharacter(c, false);
+    if (ascii != c && !(fontHasFullWidth && advance(c) * 4 <= (glyph.width + 1) * scale * 5))
+      c = ascii;
+    characters[i] = c == L' ' ? 0 : c;
+    // Unknown characters keep the game's box as their advance.
+    advances[i] = characters[i] ? advance(c) : (glyph.width + 1) * scale;
+  }
+  auto left = gurumin::placeSharpGlyphs(line.glyphs, advances, scale, advance(L' '));
+  for (size_t i = 0; i < line.glyphs.size(); ++i)
+    if (characters[i])
+      TextOutW(dc, left[i], 0, &characters[i], 1);
+  GdiFlush();
+  // Per game column: colour and whether the game filled it (rows 0..16).
+  uint32_t color[640];
+  unsigned char filled[640] = {};
+  uint32_t first = gurumin::argb4444To8888(line.glyphs.empty()
+                                               ? (line.spans.empty() ? 0 : line.spans[0].color)
+                                               : line.glyphs[0].color);
+  for (auto &c : color)
+    c = first & 0xffffff;
+  for (const auto &span : line.spans)
+    for (int x = std::max(0, span.x0); x < std::min(640, span.x1); ++x) {
+      color[x] = gurumin::argb4444To8888(span.color);
+      filled[x] = span.clear ? 0 : 1;
+    }
+  for (const auto &glyph : line.glyphs)
+    for (int x = std::max(0, glyph.x); x < std::min(640, glyph.x + glyph.width + 1); ++x)
+      color[x] = (color[x] & 0xff000000) | (gurumin::argb4444To8888(glyph.color) & 0xffffff);
+  D3DLOCKED_RECT locked{};
+  if (FAILED(slot.texture->LockRect(0, &locked, nullptr, 0)))
+    return false;
+  for (int y = 0; y < height; ++y) {
+    auto row = reinterpret_cast<uint32_t *>(static_cast<unsigned char *>(locked.pBits) +
+                                            size_t(y) * locked.Pitch);
+    const uint32_t *source = bits + size_t(y) * width;
+    bool cellRow = y < CellRows * scale;
+    for (int x = 0; x < width; ++x) {
+      int column = x / scale;
+      uint32_t base = color[column];
+      uint32_t background = cellRow && filled[column] ? base >> 24 : 0;
+      uint32_t coverage = (source[x] >> 8) & 0xff;
+      uint32_t alpha = std::max(background, coverage);
+      row[x] = (alpha << 24) | (base & 0xffffff);
+    }
+  }
+  slot.texture->UnlockRect(0);
+  return true;
+}
+static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int x,
+                                         int y, const char *text, unsigned color,
+                                         void *mode) {
+  unsigned width = rasterize(object, buffer, x, y, text, color, mode);
+  if (!modernSettings.sharpText || mode || x || y || !text)
+    return width;
+  auto base = static_cast<unsigned char *>(object);
+  int index = -1;
+  for (int i = 0; i < Slots; ++i)
+    if (*reinterpret_cast<void **>(base + SlotBuffers + i * 4) == buffer)
+      index = i;
+  auto records = *reinterpret_cast<const uint16_t *const *>(base + FontRecords);
+  if (index < 0 || !records)
+    return width;
+  Slot &slot = slots[index];
+  slot.valid = false;
+  auto yen = *reinterpret_cast<const uint16_t *const *>(base + FontRecordsYen);
+  int digitWidth = *reinterpret_cast<int *>(base + DigitWidth);
+  auto stored = [&](unsigned code) {
+    const uint16_t *table = code == gurumin::SjisYen && yen ? yen : records;
+    return int(table[gurumin::textGlyphRecord(code) + 3] >> 9) & 0x1f;
+  };
+  auto line = gurumin::layoutGameText(text, color & 0xffff, digitWidth, stored);
+  if (line.width != int(width)) {
+    if (layoutMismatches++ < 8)
+      log("Sharp text layout mismatch slot=%d game=%u ours=%d text=%.80s", index,
+          width, line.width, text);
+    return width;
+  }
+  auto d = game<IDirect3DDevice9 *>(0x1da3540);
+  if (!d)
+    return width;
+  if (d != device) { // a new device: our textures belonged to the old one
+    for (auto &s : slots)
+      s = {};
+    device = d;
+    D3DCAPS9 caps{};
+    maxTextureWidth = SUCCEEDED(d->GetDeviceCaps(&caps)) ? int(caps.MaxTextureWidth) : 2048;
+  }
+  int resource = *reinterpret_cast<int *>(base + SlotTextures + index * 4);
+  auto entry = reinterpret_cast<void **>(gameBase + ResourceTable + resource * 0x38);
+  int scale = gurumin::sharpTextScale(int(outputHeight), maxTextureWidth);
+  slot.resource = entry;
+  slot.valid = render(slot, line, scale);
+  if (diagnostics && lines < 40)
+    log("Sharp text line slot=%d width=%u scale=%d color=%04x managed=%d ok=%d "
+        "text=%.80s",
+        index, width, scale, color & 0xffff, reinterpret_cast<int *>(entry)[7] != 0,
+        slot.valid, text);
+  ++lines;
+  return width;
+}
+// Called for every native DrawPrimitiveUP; draws a text quad with the sharp
+// texture when one of the cached lines' textures is bound.
+static bool draw(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, UINT count,
+                 const void *data, UINT stride, HRESULT &result) {
+  if (!installed || !modernSettings.sharpText || stride != 32 ||
+      type != D3DPT_TRIANGLESTRIP || count != 2)
+    return false;
+  IDirect3DBaseTexture9 *bound = nullptr;
+  if (FAILED(d->GetTexture(0, &bound)) || !bound)
+    return false;
+  Slot *slot = nullptr;
+  for (auto &s : slots)
+    if (s.valid && s.texture && boundTexture(s.resource) == bound)
+      slot = &s;
+  if (!slot) {
+    bound->Release();
+    return false;
+  }
+  unsigned char copy[4 * 32];
+  memcpy(copy, data, sizeof(copy));
+  float vScale = 32.f / TextureRows; // UVs address the game's 640x32 texture
+  for (int i = 0; i < 4; ++i)
+    reinterpret_cast<float *>(copy + i * 32)[7] *= vScale;
+  DWORD minFilter = 0, magFilter = 0, mipFilter = 0, addressU = 0, addressV = 0;
+  d->GetSamplerState(0, D3DSAMP_MINFILTER, &minFilter);
+  d->GetSamplerState(0, D3DSAMP_MAGFILTER, &magFilter);
+  d->GetSamplerState(0, D3DSAMP_MIPFILTER, &mipFilter);
+  d->GetSamplerState(0, D3DSAMP_ADDRESSU, &addressU);
+  d->GetSamplerState(0, D3DSAMP_ADDRESSV, &addressV);
+  d->SetTexture(0, slot->texture);
+  d->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+  d->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+  d->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  d->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+  d->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+  result = drawUP(d, type, count, copy, stride);
+  d->SetSamplerState(0, D3DSAMP_MINFILTER, minFilter);
+  d->SetSamplerState(0, D3DSAMP_MAGFILTER, magFilter);
+  d->SetSamplerState(0, D3DSAMP_MIPFILTER, mipFilter);
+  d->SetSamplerState(0, D3DSAMP_ADDRESSU, addressU);
+  d->SetSamplerState(0, D3DSAMP_ADDRESSV, addressV);
+  d->SetTexture(0, bound);
+  bound->Release();
+  if (diagnostics && substitutions < 40) {
+    auto f = reinterpret_cast<const float *>(copy);
+    auto g = reinterpret_cast<const float *>(copy + 3 * 32);
+    log("Sharp text draw slot=%d scale=%d xy=%.1f,%.1f..%.1f,%.1f uv=%.4f,%.4f..%.4f,%.4f",
+        int(slot - slots), slot->scale, f[0], f[1], g[0], g[1], f[6], f[7], g[6], g[7]);
+  }
+  ++substitutions;
+  return true;
+}
+// Font files in the `fonts` folder next to the game, loaded for this process
+// only (nothing is installed in Windows); they are then chosen by family name.
+static void loadFontFolder() {
+  static bool loaded;
+  if (loaded)
+    return;
+  loaded = true;
+  wchar_t folder[MAX_PATH];
+  DWORD n = GetModuleFileNameW(nullptr, folder, MAX_PATH);
+  wchar_t *slash = n && n < MAX_PATH ? wcsrchr(folder, L'\\') : nullptr;
+  if (!slash || size_t(slash - folder) + 9 >= MAX_PATH)
+    return;
+  wcscpy(slash + 1, L"fonts\\");
+  wchar_t *name = slash + 7, pattern[MAX_PATH];
+  swprintf(pattern, MAX_PATH, L"%ls*", folder);
+  WIN32_FIND_DATAW entry;
+  HANDLE find = FindFirstFileW(pattern, &entry);
+  if (find == INVALID_HANDLE_VALUE)
+    return;
+  int files = 0, faces = 0;
+  do {
+    if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        !gurumin::sharpTextFontFile(entry.cFileName) ||
+        size_t(name - folder) + wcslen(entry.cFileName) >= MAX_PATH)
+      continue;
+    wcscpy(name, entry.cFileName);
+    int added = AddFontResourceExW(folder, FR_PRIVATE, nullptr);
+    ++files;
+    faces += added;
+    if (!added)
+      log("Sharp text: font file not loaded: %ls", entry.cFileName);
+  } while (FindNextFileW(find, &entry));
+  FindClose(find);
+  log("Sharp text: fonts folder files=%d faces=%d", files, faces);
+}
+static void install() {
+  if (installed || !modernSettings.sharpText || !supported)
+    return;
+  loadFontFolder();
+  if (!gurumin::validSharpTextFont(modernSettings.sharpTextFont)) {
+    log("Sharp text: invalid font name; bitmap font kept");
+    return;
+  }
+  auto target = reinterpret_cast<void *>(gameBase + RasterizeRva);
+  auto status = MH_CreateHook(target, reinterpret_cast<void *>(rasterizeHook),
+                              reinterpret_cast<void **>(&rasterize));
+  if (status == MH_OK) {
+    status = MH_EnableHook(target);
+    if (status != MH_OK)
+      MH_RemoveHook(target);
+  }
+  installed = status == MH_OK;
+  log("Sharp text hook=%d font=%s bold=%d", status, modernSettings.sharpTextFont,
+      modernSettings.sharpTextBold);
+}
+} // namespace sharp_text
