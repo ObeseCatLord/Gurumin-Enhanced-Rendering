@@ -980,3 +980,33 @@ Runtime evidence (autotest to the main menu and save list, E: test copy,
 1920x1080, Segoe UI): `Sharp text font ... size=110% ... top=-4 ... edge=1`;
 the save list with Outline shows single black contours, Drop shadow a dark
 offset, and SharpTextEdge=0 matches the earlier sharp text.
+
+## 2026-12-10: Characters beyond Shift-JIS (text\characters.tsv)
+
+Implementation: `src/unicode_text.hpp`, `src/unicode_text_map.hpp` (parser and
+placeholder codes, tested in `tests/settings_test.cpp`), the code lookup in
+`sharp_text::render`, `tools/unicode_text.py`.
+- Font records (dumped at runtime): the font object is a static at RVA
+  0x524d68 (the `this` of the rasterizer 0x7a2790), its record table pointer at
+  +0x238c. A record is 72 words: 4 header words (word 3 holds the width in bits
+  9-13), then 17 rows of 8 bytes, 16 pixels of 4-bit coverage, the leftmost in
+  the low nibble. 'A' (0x8260) ends at row 12, so the baseline is row 13.
+- The table covers 0x8141..0xbc09; codes CP932 leaves unassigned there
+  (0x84bf-0x84fc, 0x85xx, 0x86xx, 0x879d-0x87fc, 0x8840-0x889e; 628) hold a
+  default blob of width 8. The mod draws each mapped character into its record
+  with GDI (MS PGothic bold, then Arial, Segoe UI, Tahoma if the glyph is
+  missing) at the 17-row cell, once per record table (checked every frame).
+  Bold GDI advances equal the bitmap font's widths (A 12, a 9; normal weight
+  gives 11 and 8), so the bold advance is the stored width.
+- Sharp text maps placeholders to their characters before MultiByteToWideChar
+  (which rejects them), so its layout check matches the game's.
+- Patching a string in gurumin.exe does not work for tests: the PSP Outfits
+  mod in the test copy then refuses to start ("requires Steam 1.4"). The test
+  script pokes the text into the loaded .rdata instead (RVA 0x44a70c
+  "Continue", 0x4496f8 "Item List").
+
+Runtime evidence (autotest `tests/autotest/unicode_menu.txt` with
+`tests/autotest/characters.tsv`, E: test copy, 1920x1080): `Unicode text: 3 of
+3 characters drawn into the font (baseline row 13)`; the main menu shows
+"Mañana" and "Über ß" in the bitmap font and in sharp text (Segoe UI), spaced
+like the surrounding letters.

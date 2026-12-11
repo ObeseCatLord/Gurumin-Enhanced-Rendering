@@ -3,6 +3,7 @@
 #include "../src/sharp_text_layout.hpp"
 #include "../src/texture_pack.hpp"
 #include "../src/autotest_script.hpp"
+#include "../src/unicode_text_map.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -339,6 +340,20 @@ int main() {
     assert(validSharpTextEdge(2) && !validSharpTextEdge(3) && validSharpTextSize(110) &&
            !validSharpTextSize(105));
   }
+  {
+    int placeholders = 0;
+    for (unsigned code = 0x8100; code < 0x8a00; ++code)
+      placeholders += unicodePlaceholderCode(code);
+    assert(placeholders == 628 && unicodePlaceholderCode(0x8540) && !unicodePlaceholderCode(0x857f) &&
+           !unicodePlaceholderCode(0x84be) && !unicodePlaceholderCode(0x889f));
+    std::string error;
+    auto map = parseUnicodeCharacters("\xef\xbb\xbf# test\r\n8540\t\xc3\xb1\r\n\n86A0\t\xe1\xba\xa1\n"
+                                      "8260\tA\n8541\tab\n", error);
+    assert(map.size() == 2 && map[0].code == 0x8540 && map[0].character == 0xf1 &&
+           map[1].code == 0x86a0 && map[1].character == 0x1ea1 && error == "line 5: 8260\tA");
+    size_t used = 0;
+    assert(!decodeUtf8Character("\xc0\x80", 0, used) && !used);
+  }
   assert(sharpTextScale(1080, 16384) == 3 && sharpTextScale(2160, 16384) == 5 &&
          sharpTextScale(480, 16384) == 1 && sharpTextScale(4320, 4096) == 6 &&
          sharpTextScale(100, 0) == 1);
@@ -503,6 +518,11 @@ int main() {
                             "until mode x 3", "until map mp_", "jump"})
       assert(!parseAutotestScript(bad).error.empty() && parseAutotestScript(bad).steps.empty());
     assert(parseAutotestScript("wait 1\nfly\n").error == "line 2: unknown command");
+    auto poke = parseAutotestScript("poke 84950c 4d 85 40").steps[0];
+    assert(poke.command == AutotestCommand::Poke && poke.address == 0x84950c &&
+           poke.text == std::string("\x4d\x85\x40", 3));
+    for (const char *bad : {"poke 10", "poke zz 41", "poke 10 100"})
+      assert(!parseAutotestScript(bad).error.empty());
     // A press holds, then releases; a direction is the left stick.
     auto press = parseAutotestScript("press a down").steps[0];
     auto held = autotestInputAt(press, .1), released = autotestInputAt(press, .2);

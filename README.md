@@ -117,6 +117,18 @@ layout, line breaks and colours do not change. INI keys: `SharpText`,
 `SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
 game's text can hold (Shift-JIS) are drawn.
 
+**Translations beyond Shift-JIS.** The game's text is Shift-JIS, which lacks
+letters such as ñ, ü, ß, ł or ő. A translation can still use them: each such
+character is written as an unassigned Shift-JIS code, and `text\characters.tsv`
+next to `gurumin.exe` (UTF-8, one `<code in hex><TAB><character>` line each)
+tells the mod which character each code stands for. The mod draws those
+characters into the game's own font when it loads, so they work with the
+original bitmap font and with sharp text, and the game's layout uses their real
+widths. `tools/unicode_text.py encode translated.txt game.txt --map
+characters.tsv` turns UTF-8 text into game text and keeps the map up to date
+(`decode` goes back). Up to 628 extra characters fit, enough for alphabetic
+scripts; Hangul does not fit.
+
 **Text size** and **Text edge** (also under **More settings**) adjust sharp
 fonts: the letters can be drawn at 90% to 120% of the original size (the lines
 stay where the game puts them), and thin Latin fonts read better with a black
@@ -424,8 +436,10 @@ reads the script named by the `GURUMIN_AUTOTEST` environment variable and plays
 it through the game's own pad input. It saves the frames the script asks for as
 PNG files and logs the map changes; nothing of this runs without the variable.
 Commands: `wait`, `press`, `hold`, `stick`, `shot`, `until map`, `until mode`,
-`log` and `quit` (see `src/autotest_script.hpp`). `tests/autotest/` has scripts
-for the title screen and for loading the last save into gameplay.
+`log`, `poke` (write bytes into game memory, such as test text) and `quit` (see
+`src/autotest_script.hpp`). `tests/autotest/` has scripts for the title screen,
+for loading the last save into gameplay, and `unicode_menu.txt`, which needs
+`tests/autotest/characters.tsv` copied to `text\characters.tsv` in the game.
 
 ## Credits and license
 

@@ -151,6 +151,18 @@ static void beforePresent(IDirect3DDevice9 *device) {
       log("Autotest: %s", step.text.c_str());
       done = true;
       break;
+    case gurumin::AutotestCommand::Poke: {
+      auto target = reinterpret_cast<void *>(gameBase + step.address);
+      DWORD previous = 0;
+      bool ok = VirtualProtect(target, step.text.size(), PAGE_EXECUTE_READWRITE, &previous);
+      if (ok) {
+        memcpy(target, step.text.data(), step.text.size());
+        VirtualProtect(target, step.text.size(), previous, &previous);
+      }
+      log("Autotest: poke %u bytes at RVA %x ok=%d", unsigned(step.text.size()), step.address, ok);
+      done = true;
+      break;
+    }
     case gurumin::AutotestCommand::Quit:
       finish();
       return;

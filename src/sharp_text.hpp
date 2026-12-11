@@ -155,14 +155,16 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
   for (size_t i = 0; i < line.glyphs.size(); ++i) {
     const auto &glyph = line.glyphs[i];
     char bytes[2] = {char(glyph.code >> 8), char(glyph.code & 0xff)};
-    wchar_t c = 0;
-    if (MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, bytes, 2, &c, 1) != 1)
-      return false;
-    // Full-width forms only where the font draws them about as wide as the
-    // bitmap glyph (MS PGothic); em-wide or font-linked ones become ASCII.
-    wchar_t ascii = gurumin::sharpTextCharacter(c, false);
-    if (ascii != c && !(fontHasFullWidth && advance(c) * 4 <= (glyph.width + 1) * scale * 5))
-      c = ascii;
+    wchar_t c = unicode_text::character(glyph.code);
+    if (!c) {
+      if (MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, bytes, 2, &c, 1) != 1)
+        return false;
+      // Full-width forms only where the font draws them about as wide as the
+      // bitmap glyph (MS PGothic); em-wide or font-linked ones become ASCII.
+      wchar_t ascii = gurumin::sharpTextCharacter(c, false);
+      if (ascii != c && !(fontHasFullWidth && advance(c) * 4 <= (glyph.width + 1) * scale * 5))
+        c = ascii;
+    }
     characters[i] = c == L' ' ? 0 : c;
     // Unknown characters keep the game's box as their advance.
     advances[i] = characters[i] ? advance(c) : (glyph.width + 1) * scale;

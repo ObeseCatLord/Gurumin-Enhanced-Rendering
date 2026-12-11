@@ -1319,6 +1319,7 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
   ViewportCanvas canvas;
   return focusCombine(a, b, c);
 }
+#include "unicode_text.hpp"
 #include "sharp_text.hpp"
 #include "textures.hpp"
 template <class T>
@@ -1421,6 +1422,7 @@ static void installNativeHooks() {
     log("Native hooks unavailable; leaving native rendering unchanged");
   } else {
     nativeHooksInstalled = true;
+    unicode_text::load();
     sharp_text::install();
   }
 }
@@ -1518,6 +1520,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
         supported ? game<unsigned>(0x1de47f8) : 0);
   }
   autotest::beforePresent(d);
+  unicode_text::patchFontRecords();
   vrBeforePresent(d);
   HRESULT result = vrSkipPresent(d) ? D3D_OK
                                      : supersampling::present(d, [&] { return present(d, a, b, w, r); });

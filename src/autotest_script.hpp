@@ -11,6 +11,8 @@
 //   until map <name> <seconds>    wait until the loaded map's name starts
 //                                 with <name> (the log lists map changes)
 //   log <text>
+//   poke <rva> <byte>...          write bytes (hex) into the game's memory,
+//                                 e.g. test text in one of its strings
 //   quit
 // Buttons: a b x y lb rb back start ls rs lt rt, and up down left right,
 // which push the left stick (menus follow the stick, not the D-pad; a press
@@ -23,7 +25,7 @@
 
 namespace gurumin {
 enum class AutotestCommand {
-  Wait, Press, Hold, Stick, Shot, UntilMode, UntilMap, Log, Quit
+  Wait, Press, Hold, Stick, Shot, UntilMode, UntilMap, Log, Poke, Quit
 };
 // Bits 0-11: the DIJOYSTATE buttons in the game's order (A B X Y LB RB Back
 // Start LS RS LT RT); bits 12-15: left stick up, down, left, right.
@@ -35,7 +37,8 @@ struct AutotestStep {
   float x = 0, y = 0;
   double seconds = 0;
   int mode = 0;
-  std::string text;
+  std::string text;      // shot and map names, log text, poke bytes
+  unsigned address = 0;  // poke: the RVA
   int line = 0;
 };
 struct AutotestScript {
@@ -143,6 +146,22 @@ inline AutotestScript parseAutotestScript(const std::string &source) {
       while (!step.text.empty() && (step.text.back() == ' ' || step.text.back() == '\r' ||
                                     step.text.back() == '\t'))
         step.text.pop_back();
+    } else if (name == "poke") {
+      auto hex = [](const std::string &word, unsigned limit, unsigned &value) {
+        char *end = nullptr;
+        unsigned long parsed = std::strtoul(word.c_str(), &end, 16);
+        value = unsigned(parsed);
+        return !word.empty() && end && !*end && parsed <= limit;
+      };
+      if (words.size() < 3 || !hex(words[1], 0x7fffffff, step.address))
+        return fail("poke <rva> <byte>...");
+      for (size_t i = 2; i < words.size(); ++i) {
+        unsigned byte = 0;
+        if (!hex(words[i], 0xff, byte))
+          return fail("poke bytes are hex, 00 to ff");
+        step.text.push_back(char(byte));
+      }
+      step.command = AutotestCommand::Poke;
     } else if (name == "quit") {
       step.command = AutotestCommand::Quit;
     } else {

@@ -32,6 +32,7 @@ def main():
     folder.mkdir(parents=True)
     files=['README.md','LICENSE','VERSION','CHANGELOG.md','THIRD_PARTY_NOTICES.md',
            'tools/install.py','tools/steam.py','tools/steam_launch.py','tools/patch.py',
+           'tools/unicode_text.py',
            'dist/d3d9.dll','dist/GuruminModern.ini','dist/GuruminModern-FXAA-LICENSE.txt',
            'dist/GuruminVR/gurumin_vr_host.exe','dist/GuruminVR/openxr_loader.dll',
            'dist/GuruminVR/OpenXR-LICENSE.txt',
