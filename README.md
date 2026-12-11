@@ -39,6 +39,8 @@ TLDR:
 - FXAA
 - Optional third person stable VR support at either life size or diorama scales
 - Steam Frame support for VR play
+- HD texture packs: replace any texture with a larger image, plus an export of
+  every game texture sorted by character, enemy, map and type with an HTML index
 - Costume look (transmog): Parin can wear any unlocked costume's look while
   keeping the stats and abilities of the costume she has equipped
 - Costume voices from the PSP version for the Kimono, Nurse, Work Uniform,
@@ -113,6 +115,23 @@ Latin-only fonts get plain ASCII instead of the full-width forms. The game's
 layout, line breaks and colours do not change. INI keys: `SharpText`,
 `SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
 game's text can hold (Shift-JIS) are drawn.
+
+**HD textures** (also under **More settings**) replace the game's textures with
+your own images. Each folder in `textures` next to `gurumin.exe` is a texture
+pack; a PNG or JPEG in it (in any sub-folder) replaces the game texture of the
+same name, so `textures\MyPack\char02b2.png` replaces Parin's `char02b2.iti`.
+Replacements can be larger than the originals (2x, 4x, ...) and are kept in
+32-bit colour with mipmaps instead of the game's 16 bits. To see what there is
+to replace, pick *Texture packs + export game textures* and start the game
+once: `textures\_export` then holds every texture as PNG, sorted into folders by
+character (Parin, Kuruto, Pepper, ...), enemy, boss, map area, effects,
+interface and so on, and `textures\_export\index.html` shows them all with the
+models that use each one and a filter box. A few textures are packed in a format
+only the game can decode; they are exported when the game first loads them.
+Copy the ones you want into your pack folder and edit them there. INI keys:
+`Textures` (0 off, 1 packs, 2 packs + export) and `TexturePacks` (pack folders
+in order of priority, comma-separated; `*` = all, alphabetical).
+`textures\README.txt` is written on the first start with the same notes.
 
 **Costume voices** come from the PSP version and play as they did there, for
 the costume Parin is drawn in: the Nurse, Swimsuit and Santa lines always, the

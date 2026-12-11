@@ -1,10 +1,37 @@
 #include <cstring>
 #include "../src/settings.hpp"
 #include "../src/sharp_text_layout.hpp"
+#include "../src/texture_pack.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
 using namespace gurumin;
+// Literal-only ExecUnpack stream, emitting bytes in the order the reader takes them.
+static std::vector<uint8_t> gpackLiterals(const std::vector<uint8_t> &data) {
+  std::vector<uint8_t> out(8, 0);
+  uint32_t n = uint32_t(data.size());
+  memcpy(&out[0], &n, 4);
+  out.push_back(0); out.push_back(0); // block length
+  out.push_back(0);                   // ignored
+  size_t flags = out.size();
+  out.push_back(0);
+  int count = 8, used = 0, width = 8;
+  auto bit = [&](int b) {
+    if (used == count) {
+      flags = out.size();
+      out.push_back(0); out.push_back(0);
+      used = 0; count = width = 16;
+    }
+    if (b) out[flags + used / 8] |= uint8_t(1 << (used % 8));
+    ++used;
+  };
+  (void)width;
+  for (uint8_t c : data) { bit(0); out.push_back(c); }
+  bit(1); bit(1); for (int i = 0; i < 5; ++i) bit(0);
+  out.push_back(0); // offset low byte: 0 = end of block
+  out.push_back(0); // no more blocks
+  return out;
+}
 int main() {
   auto modes = resolutionChoices({3440, 1440}, {3440, 1440});
   assert(modes.size() == 15);
@@ -331,4 +358,113 @@ int main() {
   assert(separate[2] == 57 && separate[1] == 23);
   ModernSettings textDefaults;
   assert(!textDefaults.sharpText && !strcmp(textDefaults.sharpTextFont, "MS PGothic"));
+  {
+    std::vector<uint8_t> plain{'A', 'B'};
+    std::vector<uint8_t> manual{2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0c, 'A', 'B', 0, 0, 0, 0};
+    assert(gpackUnpack(manual.data(), manual.size()) == plain);
+    std::vector<uint8_t> big(5000);
+    for (size_t i = 0; i < big.size(); ++i) big[i] = uint8_t(i * 7);
+    auto packed = gpackLiterals(big);
+    assert(gpackUnpack(packed.data(), packed.size()) == big);
+    assert(gpackUnpack(packed.data(), packed.size() - 3).empty());
+    // A back-reference past the start of the block is refused.
+    std::vector<uint8_t> badRef{4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x06, 9, 0, 0};
+    assert(gpackUnpack(badRef.data(), badRef.size()).empty());
+    // Model with one MAT4 chunk: two materials, a texture and a second (light map).
+    std::vector<uint8_t> records(2 * 0x180, 0);
+    strcpy(reinterpret_cast<char *>(&records[0x40]), "3DDATA\\Char02B2.iti");
+    strcpy(reinterpret_cast<char *>(&records[0x180 + 0x40]), "mp_0101");
+    strcpy(reinterpret_cast<char *>(&records[0x180 + 0x100]), "mp_0101L");
+    auto mat = gpackLiterals(records);
+    std::vector<uint8_t> model{'I', 'N', 'F', 'O', 4, 0, 0, 0, 1, 2, 3, 4, 'M', 'A', 'T', '4'};
+    uint32_t size = uint32_t(8 + mat.size()), count = 2, packedSize = uint32_t(mat.size());
+    model.insert(model.end(), reinterpret_cast<uint8_t *>(&size), reinterpret_cast<uint8_t *>(&size) + 4);
+    model.insert(model.end(), reinterpret_cast<uint8_t *>(&count), reinterpret_cast<uint8_t *>(&count) + 4);
+    model.insert(model.end(), reinterpret_cast<uint8_t *>(&packedSize), reinterpret_cast<uint8_t *>(&packedSize) + 4);
+    model.insert(model.end(), mat.begin(), mat.end());
+    std::vector<std::string> textureNames{"char02b2", "mp_0101", "mp_0101l"};
+    assert(it3TextureNames(model) == textureNames);
+    model.resize(model.size() - 10); // truncated chunk: no names, no crash
+    assert(it3TextureNames(model).empty());
+  }
+  assert(textureKey("3ddata\\Char02B2.iti") == "char02b2" && textureKey("x/char02b2.iti.png") == "char02b2" &&
+         textureKey("MP_0101.PNG") == "mp_0101" && textureKey("plain") == "plain");
+  assert(replacementImageFile("a.PNG") && replacementImageFile("b.jpeg") && !replacementImageFile("c.txt") &&
+         !replacementImageFile(".png.bak"));
+  {
+    std::vector<uint8_t> iti(12 + 4 + 3 + 2 * 2 * 3 * 2);
+    uint32_t header[4] = {889, 2, 2, 3};
+    memcpy(iti.data(), header, 16);
+    uint32_t n2 = 0;
+    memcpy(&iti[19], &n2, 4); // no second JPEG
+    iti.resize(23 + 2 * 2 * 3 * 2);
+    for (int i = 0; i < 12; ++i) { iti[23 + i] = uint8_t(10 + i); iti[35 + i] = 200; }
+    auto img = decodeIti(iti);
+    assert(img.ok() && img.width == 2 && img.height == 2 && img.rgb[0] == 10 && img.alpha.size() == 12 &&
+           img.alpha[11] == 200);
+    iti.resize(iti.size() - 1);
+    assert(!decodeIti(iti).ok());
+    std::vector<uint8_t> raw(12 + 3, 7);
+    uint32_t h0[3] = {0, 1, 1};
+    memcpy(raw.data(), h0, 12);
+    assert(decodeIti(raw).ok() && decodeIti(raw).alpha.empty());
+    uint32_t h666[3] = {666, 1, 1};
+    memcpy(raw.data(), h666, 12);
+    assert(!decodeIti(raw).ok() && decodeIti(raw).width == 1);
+  }
+  assert(textureGroup("char02b2", {}) == "Characters/Parin");
+  assert(textureGroup("char02c1", {}) == "Characters/Fake Parin");
+  assert(textureGroup("bs_001ar", {}) == "Bosses/Boss Sap" && textureGroup("bs_001b2", {}) == "Bosses/Armored Boss Sap");
+  assert(textureGroup("en_001", {}) == "Enemies/Slime" && textureGroup("cf02_smile", {}) == "Characters/Parin");
+  assert(textureGroup("black", {"bs_001"}) == "Bosses/Boss Sap");
+  assert(textureGroup("black", {"bs_001", "h_kaban", "mp_0203"}) == "Shared");
+  assert(textureGroup("black", {"mp_0101", "mp_0203"}) == "Maps/Shared");
+  assert(textureGroup("black", {"mp_0101", "mp_0102"}) == "Maps/mp_01");
+  assert(modelLabel("bs_001") == "bs_001 (Boss Sap)" && modelLabel("h_kaban") == "h_kaban");
+  assert(textureGroup("mp_0101", {}) == "Maps/mp_01" && textureGroup("kabe1", {"mp_0203"}) == "Maps/mp_02");
+  assert(textureGroup("gf_menu", {}) == "Interface" && textureGroup("lens04", {}) == "Effects" &&
+         textureGroup("zzz", {}) == "Other" && textureGroup("tex", {"o_123"}) == "Objects");
+  {
+    std::vector<std::string> all{"b", "_export", "A", ".git"};
+    assert((texturePackOrder("*", all) == std::vector<std::string>{"A", "b"}));
+    assert((texturePackOrder("", all) == std::vector<std::string>{"A", "b"}));
+    assert((texturePackOrder(" Mine , Other,Mine,_export", all) == std::vector<std::string>{"Mine", "Other"}));
+  }
+  assert(htmlEscape("<a&\"b\">") == "&lt;a&amp;&quot;b&quot;&gt;");
+  {
+    assert(replacementSizeAllowed(8192, 8192, 8192) && replacementSizeAllowed(1, 1, 2048));
+    assert(!replacementSizeAllowed(8193, 16, 8192) && !replacementSizeAllowed(16, 16384, 8192));
+    assert(!replacementSizeAllowed(0, 16, 8192) && !replacementSizeAllowed(16, 16, 0));
+    // A header bigger than the limit is refused before any pixel memory.
+    int w = 0, h = 0, pixelReads = 0;
+    std::vector<uint8_t> bgra;
+    auto header = [](unsigned width, unsigned height) {
+      return [=](unsigned &w, unsigned &h) {
+        w = width;
+        h = height;
+        return true;
+      };
+    };
+    auto countReads = [&](std::vector<uint8_t> &) {
+      ++pixelReads;
+      return true;
+    };
+    assert(!readReplacementImage(8192, header(16384, 16384), countReads, w, h, bgra));
+    assert(w == 16384 && h == 16384 && pixelReads == 0 && bgra.empty());
+    assert(!readReplacementImage(8192, header(0xffffffffu, 4), countReads, w, h, bgra));
+    assert(pixelReads == 0 && bgra.empty());
+    // Within the limit: one buffer of w*h*4 bytes, filled by the reader.
+    assert(readReplacementImage(8192, header(64, 32), countReads, w, h, bgra));
+    assert(w == 64 && h == 32 && pixelReads == 1 && bgra.size() == 64 * 32 * 4);
+    // A failed header or pixel read, and running out of memory, are failures.
+    auto noHeader = [](unsigned &, unsigned &) { return false; };
+    assert(!readReplacementImage(8192, noHeader, countReads, w, h, bgra) && pixelReads == 1);
+    auto failRead = [](std::vector<uint8_t> &) { return false; };
+    assert(!readReplacementImage(8192, header(4, 4), failRead, w, h, bgra));
+    auto outOfMemory = [](std::vector<uint8_t> &) -> bool { throw std::bad_alloc(); };
+    bgra.assign(16, 1);
+    assert(!readReplacementImage(8192, header(4, 4), outOfMemory, w, h, bgra) && bgra.empty());
+  }
+  ModernSettings textureDefaults;
+  assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));
 }
