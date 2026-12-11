@@ -1,0 +1,17 @@
+# Title -> Main Menu -> Continue -> the save the list opens on (the last one
+# used; UNLCK on the test copy) -> gameplay, then a short walk.
+wait 10
+press a            # PRESS ENTER
+wait 3
+press down         # Start New Game -> Continue
+wait 1
+press a 0.3
+wait 2
+shot save_list
+press a 0.3        # load the highlighted save
+until map mp_ 30
+wait 3
+shot field
+stick 0 1 1.5      # walk forward
+wait 1
+shot walked

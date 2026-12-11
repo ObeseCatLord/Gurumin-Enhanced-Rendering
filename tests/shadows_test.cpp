@@ -83,10 +83,12 @@ int main() {
 
   modernSettings.shadowResolution = 256;
   assert(shadowRequestedEdge() == 256);
-  assert(!shadowDepthSize(640, 480, kShadowDepthAllocateReturnRva).enlarged);
+  assert(!shadowDepthSize(640, 480, kShadowDepthAllocateReturnRvas[0]).enlarged);
   modernSettings.shadowResolution = 2048;
-  auto enlarged = shadowDepthSize(1440, 1024, kShadowDepthAllocateReturnRva);
-  assert(enlarged.enlarged && enlarged.width == 2048 && enlarged.height == 2048);
+  for (uintptr_t caller : kShadowDepthAllocateReturnRvas) {
+    auto enlarged = shadowDepthSize(1440, 1024, caller);
+    assert(enlarged.enlarged && enlarged.width == 2048 && enlarged.height == 2048);
+  }
   auto unrelated = shadowDepthSize(1440, 1024, 0x3a4159);
   assert(!unrelated.enlarged && unrelated.width == 1440 && unrelated.height == 1024);
   modernSettings.shadowResolution = 777;

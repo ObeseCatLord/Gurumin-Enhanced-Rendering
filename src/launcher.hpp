@@ -56,9 +56,15 @@ static void loadModernSettings() {
   int zoomIn = read("CameraZoomInKey", 0x21), zoomOut = read("CameraZoomOutKey", 0x22);
   modernSettings.cameraZoomInKey = zoomIn > 0 && zoomIn < 255 ? zoomIn : 0x21;
   modernSettings.cameraZoomOutKey = zoomOut > 0 && zoomOut < 255 ? zoomOut : 0x22;
+  int softness = read("ShadowSoftness", 0);
+  if (softness >= 0 && softness <= 2)
+    modernSettings.shadowSoftness = softness;
   int shadow = read("ShadowResolution", 256);
   if (gurumin::validShadowResolution(shadow))
     modernSettings.shadowResolution = shadow;
+  int renderScale = read("RenderScale", 100);
+  if (gurumin::validRenderScale(renderScale))
+    modernSettings.renderScale = renderScale;
   int aa = read("AntiAliasing", 0);
   if (gurumin::validAntiAliasing(aa))
     modernSettings.antiAliasing = aa;
@@ -86,6 +92,12 @@ static void loadModernSettings() {
   modernSettings.seasonalOutfitsAllYear = read("SeasonalOutfitsAllYear", 0) != 0;
   modernSettings.sharpText = read("SharpText", 0) != 0;
   modernSettings.sharpTextBold = read("SharpTextBold", 0) != 0;
+  int textSize = read("SharpTextSize", 100);
+  if (gurumin::validSharpTextSize(textSize))
+    modernSettings.sharpTextSize = textSize;
+  int textEdge = read("SharpTextEdge", 0);
+  if (gurumin::validSharpTextEdge(textEdge))
+    modernSettings.sharpTextEdge = textEdge;
   char face[64] = {};
   GetPrivateProfileStringA("GuruminModern", "SharpTextFont", "", face, sizeof(face), modernIni);
   if (gurumin::validSharpTextFont(face))
@@ -178,7 +190,9 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
   write("InvertCameraX", s.invertX);
   write("InvertCameraY", s.invertY);
   write("ShadowResolution", s.shadowResolution);
+  write("ShadowSoftness", s.shadowSoftness);
   write("AntiAliasing", s.antiAliasing);
+  write("RenderScale", s.renderScale);
   write("UIFiltering", s.uiFiltering);
   write("WorldFiltering", s.worldFiltering);
   write("VREnabled", s.vrEnabled);
@@ -190,6 +204,8 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
   write("PspOutfitVoices", s.pspOutfitVoices);
   write("SeasonalOutfitsAllYear", s.seasonalOutfitsAllYear);
   write("SharpText", s.sharpText);
+  write("SharpTextSize", s.sharpTextSize);
+  write("SharpTextEdge", s.sharpTextEdge);
   write("Textures", s.textures);
   if (ok && gurumin::validSharpTextFont(s.sharpTextFont)) {
     ok = WritePrivateProfileStringA("GuruminModern", "SharpTextFont", s.sharpTextFont, temp) != FALSE;
@@ -286,17 +302,37 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       if(c) SendMessageA(c,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
       return c;
     };
+    // A row's number is its combo id (6110 + row) and its place in the Apply
+    // handler's values[]; the groups only decide where it is shown.
     const char *labels[] = {"Shadow resolution", "Anti-aliasing", "UI textures",
-                            "World textures", "First-person turn", "Smooth turn speed",
-                            "First-person wrist HUD", "Parin's costume look",
-                            "PSP outfit voices", "Seasonal outfits", "Text font",
-                            "HD textures"};
-    for(int row=0; row<12; ++row) {
-      control("STATIC",labels[row],0,6140+row,12,16+row*28,104,12);
-      if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
-                  6110+row,120,12+row*28,156,150)) {
-        EndDialog(window,IDCANCEL); return TRUE;
+                            "World textures", "Turning", "Smooth turn speed",
+                            "Wrist HUD", "Costume look", "PSP outfit voices",
+                            "Seasonal outfits", "Font", "HD textures", "Supersampling",
+                            "Shadow edges", "Size", "Edge"};
+    struct Group { const char *title; int column; std::vector<int> rows; };
+    const Group groups[] = {
+        {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
+        {"Text", 0, {10, 14, 15}},
+        {"Parin's costumes", 1, {7, 8, 9}},
+        {"VR, first person", 1, {4, 5, 6}},
+    };
+    constexpr int ColumnWidth = 274, RowHeight = 18;
+    int columnBottom[2] = {6, 6};
+    for (size_t g = 0; g < sizeof(groups) / sizeof(groups[0]); ++g) {
+      const Group &group = groups[g];
+      int x = 8 + group.column * (ColumnWidth + 8), top = columnBottom[group.column];
+      int y = top + 12;
+      for (int row : group.rows) {
+        control("STATIC",labels[row],0,6140+row,x+8,y+2,96,10);
+        if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
+                    6110+row,x+108,y,ColumnWidth-116,150)) {
+          EndDialog(window,IDCANCEL); return TRUE;
+        }
+        y += RowHeight;
       }
+      // After its rows, so the frame stays behind them.
+      control("BUTTON",group.title,BS_GROUPBOX,6160+int(g),x,top,ColumnWidth,y-top+2);
+      columnBottom[group.column] = y + 8;
     }
     auto choice = [&](int id,const char *text,int value,int selected) {
       HWND c = GetDlgItem(window,id);
@@ -361,13 +397,32 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6121,"Texture packs (default)",1,launcherDraft.textures);
     choice(6121,"Texture packs + export game textures",2,launcherDraft.textures);
     choice(6121,"Off",0,launcherDraft.textures);
+    // Supersampling: render larger than the window and scale down.
+    choice(6122,"Off (default)",100,launcherDraft.renderScale);
+    choice(6122,"150% (needs a fast GPU)",150,launcherDraft.renderScale);
+    choice(6122,"200% (needs a very fast GPU)",200,launcherDraft.renderScale);
+    choice(6123,"Sharp (default)",0,launcherDraft.shadowSoftness);
+    choice(6123,"Soft",1,launcherDraft.shadowSoftness);
+    choice(6123,"Softer",2,launcherDraft.shadowSoftness);
+    // Sharp text only: letter size and a dark edge for thin fonts.
+    for(int size : gurumin::SharpTextSizes) {
+      char label[40];
+      snprintf(label,sizeof(label),"%d%%%s",size,size==100?" (default)":"");
+      choice(6124,label,size,launcherDraft.sharpTextSize);
+    }
+    choice(6125,"None (default)",gurumin::SharpTextPlain,launcherDraft.sharpTextEdge);
+    choice(6125,"Outline",gurumin::SharpTextOutline,launcherDraft.sharpTextEdge);
+    choice(6125,"Drop shadow",gurumin::SharpTextShadow,launcherDraft.sharpTextEdge);
     control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
             "stats and abilities stay those of the equipped costume. Locked costumes show "
             "the equipped one. HD textures: see textures\\README.txt next to the game. "
+            "Supersampling works in a window or borderless, not exclusive fullscreen. "
+            "Text size and edge apply to sharp fonts only. "
             "Changes apply when you accept the main settings window.",
-            0,6130,12,352,264,42);
-    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,400,68,18);
-    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,400,68,18);
+            0,6130,290,columnBottom[1]+2,ColumnWidth,58);
+    int buttons = std::max(columnBottom[0], columnBottom[1] + 62);
+    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
+    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
     return TRUE;
   }
   if(message==WM_CLOSE) { EndDialog(window,IDCANCEL); return TRUE; }
@@ -375,8 +430,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     EndDialog(window,IDCANCEL); return TRUE;
   }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[12];
-    for(int row=0;row<12;++row) {
+    int values[16];
+    for(int row=0;row<16;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -390,7 +445,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validCostumeLook(values[7]) ||
        !gurumin::validPspOutfitVoices(values[8]) ||
        values[9]<0 || values[9]>1 || values[10]<0 ||
-       values[10]>int(sharpTextFonts.size()) || values[11]<0 || values[11]>2) return TRUE;
+       values[10]>int(sharpTextFonts.size()) || values[11]<0 || values[11]>2 ||
+       !gurumin::validRenderScale(values[12]) || values[13]<0 || values[13]>2 ||
+       !gurumin::validSharpTextSize(values[14]) || !gurumin::validSharpTextEdge(values[15]))
+      return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
     launcherDraft.uiFiltering=values[2]!=0;
@@ -403,6 +461,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.seasonalOutfitsAllYear=values[9]!=0;
     launcherDraft.sharpText=values[10]!=0;
     launcherDraft.textures=values[11];
+    launcherDraft.renderScale=values[12];
+    launcherDraft.shadowSoftness=values[13];
+    launcherDraft.sharpTextSize=values[14];
+    launcherDraft.sharpTextEdge=values[15];
     if(values[10]>0)
       snprintf(launcherDraft.sharpTextFont,sizeof(launcherDraft.sharpTextFont),"%s",
                sharpTextFonts[values[10]-1].c_str());
@@ -417,7 +479,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=288; t->cy=430;
+  t->cx=572; t->cy=250;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);

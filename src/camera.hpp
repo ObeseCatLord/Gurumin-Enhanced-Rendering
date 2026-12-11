@@ -99,6 +99,7 @@ static void resetCameraControls(bool discardPitch = false) {
 static void __cdecl cameraInputHook(int *state) {
   nativeInput(state);
   vrInputOverlay(state);
+  padPollFilters(state);
   cameraSample.valid = false;
   if (!cameraEligible() || !game<int>(0x1e280d4))
     return;
@@ -524,4 +525,20 @@ static void installCameraHooks() {
   resetCameraControls(true);
   log(vrSession ? "Camera/input hooks enabled for VR"
                 : "Steam Input right-stick orbit enabled");
+}
+// The pad poll for the autotest and the settings overlay; the camera hook
+// already wraps it when the free camera or VR is on.
+static void __cdecl padPollHook(int *state) {
+  nativeInput(state);
+  padPollFilters(state);
+}
+static bool hookPadPoll() {
+  static bool hooked;
+  if (cameraHooksActive || hooked)
+    return true;
+  auto target = reinterpret_cast<void *>(gameBase + 0x3ae330);
+  hooked = MH_CreateHook(target, reinterpret_cast<void *>(padPollHook),
+                         reinterpret_cast<void **>(&nativeInput)) == MH_OK &&
+           MH_EnableHook(target) == MH_OK;
+  return hooked;
 }

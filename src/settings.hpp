@@ -57,7 +57,12 @@ struct ModernSettings {
   int cameraWheelZoom = 1;
   int cameraZoomInKey = 0x21, cameraZoomOutKey = 0x22; // PageUp / PageDown.
   int shadowResolution = 256;
+  // Shadow edges: 0 as drawn (sharp), 1 soft, 2 softer.
+  int shadowSoftness = 0;
   int antiAliasing = 0; // Native, FXAA Low, FXAA High.
+  // Supersampling: the game renders at this percent of the window size and
+  // is scaled down to it (100 off, 150, 200). Windowed and borderless only.
+  int renderScale = 100;
   bool uiFiltering = true, worldFiltering = true;
   bool vrEnabled = false;
   int vrScale = 0; // 0 life size, 1 diorama, 2 first person (Parin's eyes).
@@ -80,6 +85,10 @@ struct ModernSettings {
   // resolution instead of the game's 17-pixel bitmap font.
   bool sharpText = false, sharpTextBold = false;
   char sharpTextFont[32] = "MS PGothic";
+  // Sharp text letter size in percent of the bitmap font's cell, and a dark
+  // edge behind the letters (SharpTextPlain, SharpTextOutline, SharpTextShadow).
+  int sharpTextSize = 100;
+  int sharpTextEdge = 0;
   // HD texture packs (textures\<pack>\*.png): 0 off, 1 on, 2 on and export the
   // game's textures to textures\_export\.
   int textures = 1;
@@ -284,6 +293,16 @@ inline bool cameraTown(int scene, const char *asset, std::size_t capacity) {
 }
 inline bool validShadowResolution(int edge) {
   return edge == 256 || edge == 512 || edge == 1024 || edge == 2048;
+}
+constexpr int SharpTextSizes[] = {90, 100, 110, 120};
+inline bool validSharpTextSize(int percent) {
+  for (int size : SharpTextSizes)
+    if (size == percent)
+      return true;
+  return false;
+}
+inline bool validRenderScale(int percent) {
+  return percent == 100 || percent == 150 || percent == 200;
 }
 inline bool validAntiAliasing(int quality) {
   return quality >= 0 && quality <= 2;

@@ -29,7 +29,7 @@ static HDC dc;
 static HBITMAP bitmap;
 static uint32_t *bits;
 static HFONT font;
-static int gdiScale, maxTextureWidth;
+static int gdiScale, gdiSize, maxTextureWidth;
 static bool fontHasFullWidth; // the font has its own full-width Latin forms
 static std::unordered_map<wchar_t, int> advances;
 using RasterizeFn = unsigned(__thiscall *)(void *, void *, int, int, const char *,
@@ -64,8 +64,17 @@ static void releaseGdi() {
   gdiScale = 0;
   advances.clear();
 }
+static int top; // the row TextOut starts letters at
+// Larger letters keep the baseline of the 100 % size where they fit; the
+// accents (inside the internal leading) and the descenders stay in the texture.
+static int letterTop(const TEXTMETRICA &metrics, int scale) {
+  int baseline = int(metrics.tmAscent) * 100 / modernSettings.sharpTextSize;
+  int y = baseline - int(metrics.tmAscent);
+  y = std::min(y, TextureRows * scale - int(metrics.tmHeight));
+  return std::max(y, -int(metrics.tmInternalLeading));
+}
 static bool prepareGdi(int scale) {
-  if (dc && gdiScale == scale)
+  if (dc && gdiScale == scale && gdiSize == modernSettings.sharpTextSize)
     return true;
   releaseGdi();
   dc = CreateCompatibleDC(nullptr);
@@ -80,7 +89,8 @@ static bool prepareGdi(int scale) {
   bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0)
               : nullptr;
   LOGFONTA lf{};
-  lf.lfHeight = CellRows * scale; // cell height, as the game's GDI fallback
+  // The cell height, as the game's GDI fallback, times the chosen size.
+  lf.lfHeight = (CellRows * scale * modernSettings.sharpTextSize + 50) / 100;
   lf.lfWeight = modernSettings.sharpTextBold ? FW_BOLD : FW_NORMAL;
   lf.lfCharSet = DEFAULT_CHARSET;
   lf.lfOutPrecision = OUT_TT_PRECIS;
@@ -99,6 +109,7 @@ static bool prepareGdi(int scale) {
   SetTextColor(dc, RGB(255, 255, 255));
   SetTextAlign(dc, TA_TOP | TA_LEFT | TA_NOUPDATECP);
   gdiScale = scale;
+  gdiSize = modernSettings.sharpTextSize;
   WORD glyphIndex = 0xffff;
   fontHasFullWidth = GetGlyphIndicesW(dc, L"\xff21", 1, &glyphIndex,
                                       GGI_MARK_NONEXISTING_GLYPHS) == 1 &&
@@ -107,9 +118,12 @@ static bool prepareGdi(int scale) {
   GetTextFaceA(dc, LF_FACESIZE, face);
   TEXTMETRICA metrics{};
   GetTextMetricsA(dc, &metrics);
-  log("Sharp text font requested=%s used=%s scale=%d height=%ld ascent=%ld fullWidth=%d",
-      modernSettings.sharpTextFont, face, scale, (long)metrics.tmHeight,
-      (long)metrics.tmAscent, fontHasFullWidth);
+  top = letterTop(metrics, scale);
+  log("Sharp text font requested=%s used=%s scale=%d size=%d%% height=%ld ascent=%ld top=%d "
+      "fullWidth=%d edge=%d",
+      modernSettings.sharpTextFont, face, scale, modernSettings.sharpTextSize,
+      (long)metrics.tmHeight, (long)metrics.tmAscent, top, fontHasFullWidth,
+      modernSettings.sharpTextEdge);
   return true;
 }
 static int advance(wchar_t c) {
@@ -142,14 +156,16 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
   for (size_t i = 0; i < line.glyphs.size(); ++i) {
     const auto &glyph = line.glyphs[i];
     char bytes[2] = {char(glyph.code >> 8), char(glyph.code & 0xff)};
-    wchar_t c = 0;
-    if (MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, bytes, 2, &c, 1) != 1)
-      return false;
-    // Full-width forms only where the font draws them about as wide as the
-    // bitmap glyph (MS PGothic); em-wide or font-linked ones become ASCII.
-    wchar_t ascii = gurumin::sharpTextCharacter(c, false);
-    if (ascii != c && !(fontHasFullWidth && advance(c) * 4 <= (glyph.width + 1) * scale * 5))
-      c = ascii;
+    wchar_t c = unicode_text::character(glyph.code);
+    if (!c) {
+      if (MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, bytes, 2, &c, 1) != 1)
+        return false;
+      // Full-width forms only where the font draws them about as wide as the
+      // bitmap glyph (MS PGothic); em-wide or font-linked ones become ASCII.
+      wchar_t ascii = gurumin::sharpTextCharacter(c, false);
+      if (ascii != c && !(fontHasFullWidth && advance(c) * 4 <= (glyph.width + 1) * scale * 5))
+        c = ascii;
+    }
     characters[i] = c == L' ' ? 0 : c;
     // Unknown characters keep the game's box as their advance.
     advances[i] = characters[i] ? advance(c) : (glyph.width + 1) * scale;
@@ -157,7 +173,7 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
   auto left = gurumin::placeSharpGlyphs(line.glyphs, advances, scale, advance(L' '));
   bool drewLine = true;
   for (size_t i = 0; i < line.glyphs.size(); ++i)
-    if (characters[i] && !TextOutW(dc, left[i], 0, &characters[i], 1)) {
+    if (characters[i] && !TextOutW(dc, left[i], top, &characters[i], 1)) {
       drewLine = false;
       break;
     }
@@ -180,21 +196,31 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
   for (const auto &glyph : line.glyphs)
     for (int x = std::max(0, glyph.x); x < std::min(640, glyph.x + glyph.width + 1); ++x)
       color[x] = (color[x] & 0xff000000) | (gurumin::argb4444To8888(glyph.color) & 0xffffff);
+  std::vector<uint8_t> coverage(size_t(width) * height);
+  for (size_t i = 0; i < coverage.size(); ++i)
+    coverage[i] = uint8_t((bits[i] >> 8) & 0xff);
+  // The edge reaches about one screen pixel at any scale; the shadow falls
+  // one game texel away.
+  int reach = modernSettings.sharpTextEdge == gurumin::SharpTextShadow ? scale
+                                                                        : std::max(1, (scale + 1) / 2);
+  int edgeStyle = gurumin::sharpTextLineHasEdge(first) ? modernSettings.sharpTextEdge
+                                                       : gurumin::SharpTextPlain;
+  auto edge = gurumin::sharpTextEdgeAlpha(coverage, width, height, edgeStyle, reach);
   D3DLOCKED_RECT locked{};
   if (FAILED(slot.texture->LockRect(0, &locked, nullptr, 0)))
     return false;
   for (int y = 0; y < height; ++y) {
     auto row = reinterpret_cast<uint32_t *>(static_cast<unsigned char *>(locked.pBits) +
                                             size_t(y) * locked.Pitch);
-    const uint32_t *source = bits + size_t(y) * width;
     bool cellRow = y < CellRows * scale;
     for (int x = 0; x < width; ++x) {
       int column = x / scale;
       uint32_t base = color[column];
       uint32_t background = cellRow && filled[column] ? base >> 24 : 0;
-      uint32_t coverage = (source[x] >> 8) & 0xff;
-      uint32_t alpha = std::max(background, coverage);
-      row[x] = (alpha << 24) | (base & 0xffffff);
+      size_t at = size_t(y) * width + x;
+      uint32_t texel = gurumin::sharpTextOverEdge(base, coverage[at], edge[at]);
+      uint32_t alpha = std::max(background, texel >> 24);
+      row[x] = (alpha << 24) | (texel & 0xffffff);
     }
   }
   slot.texture->UnlockRect(0);
@@ -364,7 +390,8 @@ static void install() {
       MH_RemoveHook(target);
   }
   installed = status == MH_OK;
-  log("Sharp text hook=%d font=%s bold=%d", status, modernSettings.sharpTextFont,
-      modernSettings.sharpTextBold);
+  log("Sharp text hook=%d font=%s bold=%d size=%d%% edge=%d", status,
+      modernSettings.sharpTextFont, modernSettings.sharpTextBold, modernSettings.sharpTextSize,
+      modernSettings.sharpTextEdge);
 }
 } // namespace sharp_text

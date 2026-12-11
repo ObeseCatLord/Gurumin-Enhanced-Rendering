@@ -181,6 +181,55 @@ inline std::vector<int> placeSharpGlyphs(const std::vector<TextGlyph> &glyphs,
   }
   return left;
 }
+constexpr int SharpTextPlain = 0, SharpTextOutline = 1, SharpTextShadow = 2;
+inline bool validSharpTextEdge(int edge) { return edge >= SharpTextPlain && edge <= SharpTextShadow; }
+// Alpha (0..255) of the edge drawn behind the letters, from their coverage
+// (`width` x `height`): the letters grown by `reach` texels in every direction
+// for an outline, or moved `reach` texels right and down for a drop shadow.
+inline std::vector<uint8_t> sharpTextEdgeAlpha(const std::vector<uint8_t> &coverage, int width,
+                                               int height, int edge, int reach) {
+  std::vector<uint8_t> result(coverage.size(), 0);
+  if (edge == SharpTextShadow) {
+    for (int y = reach; y < height; ++y)
+      for (int x = reach; x < width; ++x)
+        result[size_t(y) * width + x] = coverage[size_t(y - reach) * width + (x - reach)];
+  } else if (edge == SharpTextOutline) {
+    std::vector<uint8_t> across(coverage.size(), 0);
+    for (int y = 0; y < height; ++y)
+      for (int x = 0; x < width; ++x) {
+        uint8_t strongest = 0;
+        for (int nx = std::max(0, x - reach); nx <= std::min(width - 1, x + reach); ++nx)
+          strongest = std::max(strongest, coverage[size_t(y) * width + nx]);
+        across[size_t(y) * width + x] = strongest;
+      }
+    for (int y = 0; y < height; ++y)
+      for (int x = 0; x < width; ++x) {
+        uint8_t strongest = 0;
+        for (int ny = std::max(0, y - reach); ny <= std::min(height - 1, y + reach); ++ny)
+          strongest = std::max(strongest, across[size_t(ny) * width + x]);
+        result[size_t(y) * width + x] = strongest;
+      }
+  }
+  return result;
+}
+// Only light lines get an edge: the game draws its own darker copy of menu
+// text (colour 0xa62 under 0xfff or 0xedb) as a shadow, and that copy stays as
+// drawn.
+inline bool sharpTextLineHasEdge(uint32_t rgb) {
+  auto channel = [&](int shift) { return (rgb >> shift) & 0xff; };
+  return (channel(16) * 299 + channel(8) * 587 + channel(0) * 114) / 1000 >= 160;
+}
+// A letter texel of colour `rgb` and coverage `letter` over a black edge
+// texel of coverage `edge`.
+inline uint32_t sharpTextOverEdge(uint32_t rgb, unsigned letter, unsigned edge) {
+  unsigned alpha = letter + edge * (255 - letter) / 255;
+  if (!alpha)
+    return rgb & 0xffffff;
+  auto mix = [&](int shift) {
+    return ((((rgb >> shift) & 0xff) * letter + alpha / 2) / alpha) << shift;
+  };
+  return (alpha << 24) | mix(16) | mix(8) | mix(0);
+}
 // The game's ARGB4444 colour as 8-bit channels.
 inline uint32_t argb4444To8888(unsigned c) {
   auto n = [&](int shift) { return uint32_t((c >> shift) & 0xf) * 17u; };

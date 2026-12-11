@@ -2,6 +2,9 @@
 #include "../src/settings.hpp"
 #include "../src/sharp_text_layout.hpp"
 #include "../src/texture_pack.hpp"
+#include "../src/autotest_script.hpp"
+#include "../src/unicode_text_map.hpp"
+#include "../src/settings_overlay_menu.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -320,6 +323,50 @@ int main() {
   assert(argb4444To8888(0x0f80) == 0x00ff8800 && argb4444To8888(0xf000) == 0xff000000);
   assert(sharpTextCharacter(0xff21) == L'A' && sharpTextCharacter(0x3000) == L' ' &&
          sharpTextCharacter(0x2019) == L'\'' && sharpTextCharacter(0x3042) == 0x3042);
+  {
+    // One letter texel at (2,2) of a 5x5 line.
+    std::vector<uint8_t> letter(25, 0);
+    letter[2 * 5 + 2] = 255;
+    auto outline = sharpTextEdgeAlpha(letter, 5, 5, SharpTextOutline, 1);
+    assert(outline[1 * 5 + 1] == 255 && outline[3 * 5 + 3] == 255 && outline[0] == 0);
+    auto shadow = sharpTextEdgeAlpha(letter, 5, 5, SharpTextShadow, 2);
+    assert(shadow[4 * 5 + 4] == 255 && shadow[2 * 5 + 2] == 0);
+    auto plain = sharpTextEdgeAlpha(letter, 5, 5, SharpTextPlain, 1);
+    assert(std::count(plain.begin(), plain.end(), 0) == 25);
+    assert(sharpTextOverEdge(0xffffff, 255, 255) == 0xffffffffu);
+    assert(sharpTextOverEdge(0xffffff, 0, 255) == 0xff000000u);
+    assert(sharpTextLineHasEdge(0xffffff) && sharpTextLineHasEdge(0xeeddbb) &&
+           !sharpTextLineHasEdge(0xaa6622));
+    assert(sharpTextOverEdge(0x123456, 0, 0) == 0x123456u);
+    assert(validSharpTextEdge(2) && !validSharpTextEdge(3) && validSharpTextSize(110) &&
+           !validSharpTextSize(105));
+  }
+  {
+    int placeholders = 0;
+    for (unsigned code = 0x8100; code < 0x8a00; ++code)
+      placeholders += unicodePlaceholderCode(code);
+    assert(placeholders == 628 && unicodePlaceholderCode(0x8540) && !unicodePlaceholderCode(0x857f) &&
+           !unicodePlaceholderCode(0x84be) && !unicodePlaceholderCode(0x889f));
+    std::string error;
+    auto map = parseUnicodeCharacters("\xef\xbb\xbf# test\r\n8540\t\xc3\xb1\r\n\n86A0\t\xe1\xba\xa1\n"
+                                      "8260\tA\n8541\tab\n", error);
+    assert(map.size() == 2 && map[0].code == 0x8540 && map[0].character == 0xf1 &&
+           map[1].code == 0x86a0 && map[1].character == 0x1ea1 && error == "line 5: 8260\tA");
+    size_t used = 0;
+    assert(!decodeUtf8Character("\xc0\x80", 0, used) && !used);
+  }
+  {
+    std::vector<OverlayChoice> choices{{1, "on"}, {0, "off"}, {7, "seven"}};
+    assert(overlayChoiceIndex(choices, 7) == 2 && overlayChoiceIndex(choices, 99) == 0);
+    assert(overlayNextValue(choices, 7, 1) == 1 && overlayNextValue(choices, 1, -1) == 7 &&
+           overlayNextValue(choices, 0, 1) == 7);
+    assert(overlayNextRow(0, -1, 5) == 4 && overlayNextRow(4, 1, 5) == 0 && overlayNextRow(2, 1, 0) == 0);
+    HeldKey key;
+    assert(overlayKeyFires(key, true, 1.0) && !overlayKeyFires(key, true, 1.2) &&
+           overlayKeyFires(key, true, 1.41) && !overlayKeyFires(key, true, 1.5) &&
+           overlayKeyFires(key, true, 1.54) && !overlayKeyFires(key, false, 1.6) &&
+           overlayKeyFires(key, true, 1.61));
+  }
   assert(sharpTextScale(1080, 16384) == 3 && sharpTextScale(2160, 16384) == 5 &&
          sharpTextScale(480, 16384) == 1 && sharpTextScale(4320, 4096) == 6 &&
          sharpTextScale(100, 0) == 1);
@@ -464,6 +511,36 @@ int main() {
     auto outOfMemory = [](std::vector<uint8_t> &) -> bool { throw std::bad_alloc(); };
     bgra.assign(16, 1);
     assert(!readReplacementImage(8192, header(4, 4), outOfMemory, w, h, bgra) && bgra.empty());
+  }
+  {
+    auto script = parseAutotestScript("# comment\nwait 2\npress a\npress down 0.3\n"
+                                      "hold lb rb 1\nstick 0.5 -1 2\nshot field_1\n"
+                                      "until map mp_ 30\nuntil mode 1 5\nlog hello there \nquit\n");
+    assert(script.error.empty() && script.steps.size() == 10);
+    assert(script.steps[0].command == AutotestCommand::Wait && script.steps[0].seconds == 2 &&
+           script.steps[0].line == 2);
+    assert(script.steps[1].buttons == 1 && script.steps[1].seconds == .15);
+    assert(script.steps[2].buttons == AutotestDown && script.steps[2].seconds == .3);
+    assert(script.steps[3].command == AutotestCommand::Hold && script.steps[3].buttons == 0x30);
+    assert(script.steps[4].command == AutotestCommand::Stick && script.steps[4].y == -1);
+    assert(script.steps[5].text == "field_1");
+    assert(script.steps[6].command == AutotestCommand::UntilMap && script.steps[6].text == "mp_");
+    assert(script.steps[7].command == AutotestCommand::UntilMode && script.steps[7].mode == 1);
+    assert(script.steps[8].text == "hello there" && script.steps[9].command == AutotestCommand::Quit);
+    for (const char *bad : {"wait", "press", "press z", "hold a", "stick 2 0 1", "shot a/b",
+                            "until mode x 3", "until map mp_", "jump"})
+      assert(!parseAutotestScript(bad).error.empty() && parseAutotestScript(bad).steps.empty());
+    assert(parseAutotestScript("wait 1\nfly\n").error == "line 2: unknown command");
+    auto poke = parseAutotestScript("poke 84950c 4d 85 40").steps[0];
+    assert(poke.command == AutotestCommand::Poke && poke.address == 0x84950c &&
+           poke.text == std::string("\x4d\x85\x40", 3));
+    for (const char *bad : {"poke 10", "poke zz 41", "poke 10 100"})
+      assert(!parseAutotestScript(bad).error.empty());
+    // A press holds, then releases; a direction is the left stick.
+    auto press = parseAutotestScript("press a down").steps[0];
+    auto held = autotestInputAt(press, .1), released = autotestInputAt(press, .2);
+    assert(held.buttons == 1 && held.stick && held.y == -1 && held.x == 0);
+    assert(!released.buttons && !released.stick && autotestStepLength(press) == .3);
   }
   ModernSettings textureDefaults;
   assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));

@@ -1,0 +1,6 @@
+# Boot to the title screen and the main menu.
+wait 10
+shot title
+press a
+wait 3
+shot main_menu

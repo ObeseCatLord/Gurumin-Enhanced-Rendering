@@ -888,3 +888,168 @@ copy. Associate a managed 32-bit mip chain with those resources using D3D
 private data so the replacement follows their lifetime. Only substitute at
 SetTexture, where a rejected bind can immediately retry the native texture.
 Native dimensions and sampler settings stay reusable for the original.
+## 2026-12-10: Unattended in-game tests
+
+Implementation: `src/autotest.hpp` (player), `src/autotest_script.hpp`
+(parser, unit tested), `tools/autotest.ps1` (runner), `tools/contact_sheet.py`.
+- Input goes through the game's pad poll (0x7ae330, RVA 0x3ae330): the same
+  detour as the free camera and VR, or a hook of its own when those are off.
+  `UseGamepad` (RVA 0x1df37c8) is forced on, as VR does. Buttons are the
+  DIJOYSTATE bytes at +0x30 (A B X Y LB RB Back Start LS RS LT RT).
+- Shots: the back buffer is copied through a non-multisampled render target to
+  system memory before Present and written as PNG with WIC.
+- The map name (RVA 0x527110) is logged when it changes; `until map` waits on
+  it. The game mode at RVA 0x620814 reads 0 on the title and main menu, 10 in
+  the save list and 1 in the field.
+
+Findings (E: test copy, 1920x1080 borderless, screen locked during the runs):
+- Pad A works as Enter on the title, menus and save list. Menus follow the left
+  stick (a 0.15 s push moves one row); the D-pad (POV) does not move them, and
+  posted mouse messages are ignored (the game polls the mouse itself), so the
+  script language has no click command.
+- `tests/autotest/gameplay.txt` reaches the field (map mp_020, the UNLCK save
+  the list opens on) about 18 s after start, and a 1.5 s push forward walks
+  Parin forward. Every run restored the game folder and save files to their
+  backed-up hashes.
+
+## 2026-12-10: Supersampling (RenderScale)
+
+Implementation: `src/supersampling.hpp`, `applyModernResolution`, the device
+and reset hooks, and the present hook.
+- The game's resolution globals (0x508b0c/10, square target edge 0x1de480c)
+  get the scaled size, so the scene, HUD and sharp text all render larger; the
+  game sees a larger screen and nothing else changes.
+- The mod creates a second swap chain at the window size and presents through
+  it: StretchRect of the back buffer (resolved first when multisampled) with a
+  linear filter, which is an exact 2x2 box at 200%. The window sizing code and
+  autotest shots use the window size.
+- Exclusive fullscreen cannot have a larger back buffer, so with RenderScale
+  above 100 the game's fullscreen flag (0x1de4c40) is cleared before the
+  device is created, as VR does: a borderless window of the same size.
+- The size must fit the device's texture limit (at most 8192); otherwise
+  supersampling stays off with a log line.
+
+Runtime evidence (autotest `tests/autotest/dialogue.txt`, E: test copy, 1920x1080,
+game MSAA 8x): `Resolution requested=1920x1080 effective=3840x2160`,
+`CreateDevice 3840x2160 windowed=1 msaa=8`, `Supersampling: 3840x2160 rendered,
+1920x1080 shown, chain hr=00000000`; the field shot has the full scene and HUD
+in place with smoother outlines than RenderScale=100. Not checked: the mouse
+pointer in menus (the harness cannot move the mouse).
+
+## 2026-12-10: Soft shadows (ShadowSoftness) and the start-up shadow depth
+
+Implementation: `src/soft_shadows.hpp`, `shadowAllocateHook` in
+`src/shadows.hpp` (records the shadow0..9 target handles), the SetRenderTarget
+hook in `src/display.cpp`.
+- When the game switches render target 0 away from one of its shadow targets,
+  that silhouette is finished. The mod copies it to a 512 (Soft) or 256
+  (Softer) texture, runs a horizontal and a vertical 5-tap box pass there
+  (fixed-function, TFACTOR 1/5 per tap, additive), and stretches it back with
+  linear filtering. The device state is saved and restored with a state block.
+- Common depth (0x21a35f4) is created by two native calls: 0x79d3e1 at
+  start-up (return RVA 0x39d3e4) and 0x7a4155 (return RVA 0x3a4158). The
+  shadow code only recognised the second, so at 1920x1080 with
+  ShadowResolution=2048 the depth stayed 1920x1920 and dynamic shadows fell
+  back ("common depth is not an adequate compatible shadow surface"). Both
+  return addresses are now accepted.
+
+Runtime evidence (autotest `tests/autotest/gameplay.txt`, E: test copy,
+1920x1080, ShadowResolution=2048): `Depth 2048x2048`, ten `Shadow target
+shadowN ... actual=2048x2048`, no fallback line; with ShadowSoftness=2,
+`Soft shadows: level 2, blurred at 256 texels`. The old man's shadow in mp_0C0
+has stair-stepped edges with 0 and a smooth penumbra with 2.
+
+## 2026-12-10: Sharp text size and edge (SharpTextSize, SharpTextEdge)
+
+Implementation: `src/sharp_text.hpp` (`prepareGdi`, `letterTop`, `render`),
+`sharpTextEdgeAlpha`, `sharpTextLineHasEdge` and `sharpTextOverEdge` in
+`src/sharp_text_layout.hpp` (tested in `tests/settings_test.cpp`).
+- Size: the GDI font height is the 17-row cell times the percentage. Larger
+  letters keep the 100% baseline where they fit in the 18-row texture; the top
+  never moves above the font's internal leading. The horizontal placement is
+  unchanged (runs are still fitted to the game's spans).
+- Edge: from the letter coverage, a square dilation (outline, about one screen
+  pixel) or a copy moved one game texel right and down (drop shadow), black,
+  composited under the letters in the slot texture.
+- The game draws menu text twice: a darker copy (colour 0x0a62, luma about 114)
+  offset under the real line (0x0fff or 0x0edb), seen with Diagnostics=1 on the
+  main menu. Outlining both gave a doubled contour, so only lines with luma of
+  at least 160 get the edge.
+
+Runtime evidence (autotest to the main menu and save list, E: test copy,
+1920x1080, Segoe UI): `Sharp text font ... size=110% ... top=-4 ... edge=1`;
+the save list with Outline shows single black contours, Drop shadow a dark
+offset, and SharpTextEdge=0 matches the earlier sharp text.
+
+## 2026-12-10: Characters beyond Shift-JIS (text\characters.tsv)
+
+Implementation: `src/unicode_text.hpp`, `src/unicode_text_map.hpp` (parser and
+placeholder codes, tested in `tests/settings_test.cpp`), the code lookup in
+`sharp_text::render`, `tools/unicode_text.py`.
+- Font records (dumped at runtime): the font object is a static at RVA
+  0x524d68 (the `this` of the rasterizer 0x7a2790), its record table pointer at
+  +0x238c. A record is 72 words: 4 header words (word 3 holds the width in bits
+  9-13), then 17 rows of 8 bytes, 16 pixels of 4-bit coverage, the leftmost in
+  the low nibble. 'A' (0x8260) ends at row 12, so the baseline is row 13.
+- The table covers 0x8141..0xbc09; codes CP932 leaves unassigned there
+  (0x84bf-0x84fc, 0x85xx, 0x86xx, 0x879d-0x87fc, 0x8840-0x889e; 628) hold a
+  default blob of width 8. The mod draws each mapped character into its record
+  with GDI (MS PGothic bold, then Arial, Segoe UI, Tahoma if the glyph is
+  missing) at the 17-row cell, once per record table (checked every frame).
+  Bold GDI advances equal the bitmap font's widths (A 12, a 9; normal weight
+  gives 11 and 8), so the bold advance is the stored width.
+- Sharp text maps placeholders to their characters before MultiByteToWideChar
+  (which rejects them), so its layout check matches the game's.
+- Patching a string in gurumin.exe does not work for tests: the PSP Outfits
+  mod in the test copy then refuses to start ("requires Steam 1.4"). The test
+  script pokes the text into the loaded .rdata instead (RVA 0x44a70c
+  "Continue", 0x4496f8 "Item List").
+
+Runtime evidence (autotest `tests/autotest/unicode_menu.txt` with
+`tests/autotest/characters.tsv`, E: test copy, 1920x1080): `Unicode text: 3 of
+3 characters drawn into the font (baseline row 13)`; the main menu shows
+"Mañana" and "Über ß" in the bitmap font and in sharp text (Segoe UI), spaced
+like the surrounding letters.
+
+## 2026-12-10: More settings in groups
+
+`moreGraphicsProc` in `src/launcher.hpp` places its 16 rows in four group boxes
+in two columns (dialog 572x250 DLU instead of 288x550). Row numbers, combo ids
+(6110 + row) and the Apply handler are unchanged; group boxes are created after
+their rows so they stay behind them. Checked with `build/launcher_capture.ps1`
+against the E: test copy: all groups, combos and the note render without
+overlap.
+
+## 2026-12-10: In-game settings overlay
+
+Implementation: `src/settings_overlay.hpp`, `src/settings_overlay_menu.hpp`
+(menu logic, tested in `tests/settings_test.cpp`), `padPollFilters` and
+`hookPadPoll` (the pad poll 0x3ae330 is now shared by the camera hook, the
+autotest and the overlay; without the free camera the overlay or the autotest
+hooks it once).
+- Input: the game reads the keyboard with GetAsyncKeyState, GetKeyState and
+  GetKeyboardState (imports of gurumin.exe) and the pad through 0x3ae330.
+  While the panel is open the three APIs report no keys to the game and the
+  pad state is neutral (axes 0x8000, POV -1, no buttons); the overlay reads
+  the originals and the pad state from before the filter. After closing, the
+  game stays blind until every overlay key is released, so the B or Esc that
+  closed it does not reach the game.
+- Drawing: GDI text into a DIB, a managed A8R8G8B8 texture, one alpha-blended
+  quad on the back buffer in the present hook (own BeginScene/EndScene, a
+  D3DSBT_ALL state block and the previous render target restored), before the
+  autotest's frame capture.
+- Live settings: AntiAliasing, ShadowSoftness, UIFiltering, WorldFiltering
+  (read per draw), SharpTextSize and SharpTextEdge (new lines; the GDI font is
+  rebuilt when the size changes), FreeCamera, CameraOutOfTownOnly and
+  InvertCameraY (only when the camera hooks are installed). Save writes only
+  these keys.
+- Autotest fix: saving a 1080p PNG stalls a frame for a long time; the step
+  after a shot counted that time, so a 0.3 s press could end before the game
+  polled the pad. The step now starts after the save.
+
+Runtime evidence (`tests/autotest/settings_overlay.txt`, E: test copy, 1920x1080):
+`Settings overlay: opened`, `Shadow edges = 1`, `closed`; Parin stays in
+place while the stick is pushed with the panel open and walks after it closes.
+With FreeCamera=0 and SharpText=0: 6 rows, the pad hooked by the overlay,
+`save ok=1` and "Saved to GuruminModern.ini" on the panel; the runner restored
+the INI (hashes match).

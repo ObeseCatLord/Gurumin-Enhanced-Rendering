@@ -58,7 +58,9 @@ extern D3DVIEWPORT9 actualViewport;
 static constexpr uintptr_t kShadowAllocateRva = 0x31c5b0;
 static constexpr uintptr_t kShadowAllocateReturnRva = 0x334403;
 static constexpr uintptr_t kShadowBinderRva = 0x3a4bf0;
-static constexpr uintptr_t kShadowDepthAllocateReturnRva = 0x3a4158;
+// Both native CreateDepthStencilSurface calls that fill common depth
+// (0x21a35f4): 0x79d3e1 at start-up and 0x7a4155 when it is recreated.
+static constexpr uintptr_t kShadowDepthAllocateReturnRvas[] = {0x39d3e4, 0x3a4158};
 static constexpr uintptr_t kShadowResourceTableRva = 0x198f6a0;
 static constexpr uintptr_t kRendererDeviceRva = 0x1da3540;
 static constexpr uintptr_t kNativeCanvasWidthRva = 0x508b0c;
@@ -96,13 +98,15 @@ static UINT shadowRequestedEdge() {
 
 static bool shadowHighResolutionRequested() { return shadowRequestedEdge() > 256; }
 
-// The sole native CreateDepthStencilSurface call that populates common depth
-// is 0x7a4155 -> return RVA 0x3a4158.  Keep its depth square and at least as
-// large as both the native scene edge and the selected shadow edge.
+// Keep common depth square and at least as large as both the native scene
+// edge and the selected shadow edge.
 static ShadowDepthExtent shadowDepthSize(UINT requestWidth, UINT requestHeight,
                                          uintptr_t returnRva) {
-  if (returnRva != kShadowDepthAllocateReturnRva ||
-      !shadowHighResolutionRequested())
+  const bool commonDepth =
+      std::find(std::begin(kShadowDepthAllocateReturnRvas),
+                std::end(kShadowDepthAllocateReturnRvas),
+                returnRva) != std::end(kShadowDepthAllocateReturnRvas);
+  if (!commonDepth || !shadowHighResolutionRequested())
     return {requestWidth, requestHeight, false};
   const UINT edge = std::max({requestWidth, requestHeight, shadowRequestedEdge()});
   return {edge, edge, edge != requestWidth || edge != requestHeight};
@@ -121,6 +125,8 @@ using ShadowBindFn = unsigned(__thiscall *)(void *, int, int, int);
 static ShadowAllocateFn shadowAllocate;
 static ShadowBindFn shadowBind;
 static std::array<int, 10> shadowHandles{};
+// Every shadowN target the game allocated, at any resolution (soft shadows).
+static std::array<int, 10> shadowTargetHandles{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 static unsigned shadowReadyMask;
 static bool shadowFallback;
 static bool shadowHooksInstalled;
@@ -215,12 +221,11 @@ static bool shadowDepthMatches(void *resource, UINT edge, bool bound = true) {
          depthDesc.MultiSampleQuality == target.MultiSampleQuality;
 }
 
-static int __cdecl shadowAllocateHook(const char *name, int width, int height,
-                                      void *pixels, int flag, int unknown) {
+static int allocateShadowTarget(const char *name, int width, int height, void *pixels,
+                                int flag, int unknown, bool exactCaller) {
   if (!shadowAllocate)
     return -1;
   const int index = shadowNameIndex(name);
-  const bool exactCaller = uintptr_t(__builtin_return_address(0))-gameBase == kShadowAllocateReturnRva;
   const UINT edge = shadowRequestedEdge();
   if (index < 0 || !exactCaller || width != 256 || height != 256 ||
       flag!=1 || unknown!=0 || edge == 256 ||
@@ -250,6 +255,17 @@ static int __cdecl shadowAllocateHook(const char *name, int width, int height,
   return handle;
 }
 
+static int __cdecl shadowAllocateHook(const char *name, int width, int height,
+                                      void *pixels, int flag, int unknown) {
+  const bool exactCaller =
+      uintptr_t(__builtin_return_address(0)) - gameBase == kShadowAllocateReturnRva;
+  const int handle =
+      allocateShadowTarget(name, width, height, pixels, flag, unknown, exactCaller);
+  const int index = shadowNameIndex(name);
+  if (exactCaller && index >= 0)
+    shadowTargetHandles[unsigned(index)] = handle;
+  return handle;
+}
 static unsigned __fastcall shadowBindHook(void *resource, void *, int width, int height,
                                       int inset) {
   if (!shadowBind)

@@ -1,0 +1,29 @@
+# Load the last save, open the settings overlay with both stick clicks, change
+# Shadow edges (second row) with the stick, close it with B. The stick moves
+# that happen while the overlay is open must not move Parin.
+wait 10
+press a
+wait 3
+press down
+wait 1
+press a 0.3
+wait 2
+press a 0.3
+until map mp_ 30
+wait 3
+shot field
+press ls rs
+wait 0.5
+shot overlay_open
+press down
+press right
+stick 0 1 1
+wait 0.5
+shot overlay_changed
+press b
+wait 1
+shot overlay_closed
+stick 0 1 1
+wait 0.5
+shot walked
+quit

@@ -35,8 +35,9 @@ TLDR:
 - Actual higher internal rendering resolution, including hor+ ultrawide
 - Interpolates animations and everything for higher than 30 Hz framerates else while gameplay keeps its original 30 Hz simulation.
 - Right stick free camera as an option. The game isn't made with it in mind, can look weird in town
-- Higher Resolution Shadows
+- Higher Resolution Shadows, with optional soft edges
 - FXAA
+- Supersampling (150% or 200% render scale) for real anti-aliasing on fast GPUs
 - Optional third person stable VR support at either life size or diorama scales
 - Steam Frame support for VR play
 - HD texture packs: replace any texture with a larger image, plus an export of
@@ -115,6 +116,44 @@ Latin-only fonts get plain ASCII instead of the full-width forms. The game's
 layout, line breaks and colours do not change. INI keys: `SharpText`,
 `SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
 game's text can hold (Shift-JIS) are drawn.
+
+**In-game settings.** Press **F9**, or click both sticks, during play to
+open a settings panel over the game: anti-aliasing, shadow edges, texture
+filtering, sharp text size and edge, and the free camera options change at
+once. *Save as defaults* writes them to `GuruminModern.ini`. While the panel is
+open the game ignores the keyboard and pad (it keeps running, so open it
+somewhere safe). Settings that need a restart stay in the launcher.
+
+**Translations beyond Shift-JIS.** The game's text is Shift-JIS, which lacks
+letters such as ñ, ü, ß, ł or ő. A translation can still use them: each such
+character is written as an unassigned Shift-JIS code, and `text\characters.tsv`
+next to `gurumin.exe` (UTF-8, one `<code in hex><TAB><character>` line each)
+tells the mod which character each code stands for. The mod draws those
+characters into the game's own font when it loads, so they work with the
+original bitmap font and with sharp text, and the game's layout uses their real
+widths. `tools/unicode_text.py encode translated.txt game.txt --map
+characters.tsv` turns UTF-8 text into game text and keeps the map up to date
+(`decode` goes back). Up to 628 extra characters fit, enough for alphabetic
+scripts; Hangul does not fit.
+
+**Text size** and **Text edge** (also under **More settings**) adjust sharp
+fonts: the letters can be drawn at 90% to 120% of the original size (the lines
+stay where the game puts them), and thin Latin fonts read better with a black
+*Outline* or *Drop shadow* behind light text. INI keys: `SharpTextSize` (90,
+100, 110 or 120), `SharpTextEdge` (0 none, 1 outline, 2 drop shadow).
+
+**Supersampling** (also under **More settings**) renders the game at 150% or
+200% of the window size and scales each frame down to it, which smooths edges,
+thin lines and shimmering detail far better than FXAA. At 200% a 1080p window
+is rendered at 4K, so it needs a fast GPU. It works in a window or borderless;
+with exclusive fullscreen selected, the game opens as a borderless window of the
+same size instead. INI key: `RenderScale` (100, 150 or 200).
+
+**Shadow edges** (also under **More settings**) softens the characters'
+shadows: *Soft* and *Softer* blur each shadow before the game projects it onto
+the ground, so its outline fades instead of showing hard steps. The cost is
+small and does not grow with the shadow resolution. INI key: `ShadowSoftness`
+(0 sharp, 1 soft, 2 softer).
 
 **HD textures** (also under **More settings**) replace the game's textures with
 your own images. Each folder in `textures` next to `gurumin.exe` is a texture
@@ -382,6 +421,32 @@ It creates temporary copies and never changes the live installation. The C++
 portable tests are under `tests/`; `native_render_test.cpp` exercises the actual
 proxy with a fake game image under Windows or Wine. See `MODLOG.md` for
 reverse-engineering and validation notes.
+
+### Unattended in-game tests
+
+`tools/autotest.ps1` runs the game from a test script without anyone at the
+keyboard (the screen may even be locked) and puts the game folder back
+afterwards:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\autotest.ps1 -GameDir 'D:\Games\Gurumin' -Script tests\autotest\gameplay.txt
+python tools\contact_sheet.py build\autotest\<run>
+```
+
+The runner copies `dist\d3d9.dll` into the game folder, starts `gurumin.exe`,
+presses *Start Game* and waits for the script to finish. It backs up
+`d3d9.dll`, `GuruminModern.ini`, `GuruminModern.log`, `config.ini` and
+`system.sav` first and restores them afterwards, checking their hashes.
+`-Ini Key=Value` changes mod settings for one run, and `-Extra <folder>` copies
+files such as a texture pack into the game folder for the run only. The mod
+reads the script named by the `GURUMIN_AUTOTEST` environment variable and plays
+it through the game's own pad input. It saves the frames the script asks for as
+PNG files and logs the map changes; nothing of this runs without the variable.
+Commands: `wait`, `press`, `hold`, `stick`, `shot`, `until map`, `until mode`,
+`log`, `poke` (write bytes into game memory, such as test text) and `quit` (see
+`src/autotest_script.hpp`). `tests/autotest/` has scripts for the title screen,
+for loading the last save into gameplay, and `unicode_menu.txt`, which needs
+`tests/autotest/characters.tsv` copied to `text\characters.tsv` in the game.
 
 ## Credits and license
 
