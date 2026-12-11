@@ -58,10 +58,6 @@ static void applyInput(int *state) {
     state[1] = axis(-input.y);
   }
 }
-static void __cdecl padPollHook(int *state) {
-  nativeInput(state);
-  applyInput(state);
-}
 
 // The finished frame (back buffer) as PNG.
 static bool saveFrame(IDirect3DDevice9 *device, const std::wstring &path) {
@@ -136,6 +132,9 @@ static void beforePresent(IDirect3DDevice9 *device) {
     std::wstring name(pendingShot.begin(), pendingShot.end());
     bool saved = saveFrame(device, outputFolder + name + L".png");
     log("Autotest: shot %s %s", pendingShot.c_str(), saved ? "saved" : "failed");
+    // Saving stalls the game; the step after the shot starts when it is done.
+    now = nowSeconds();
+    stepStart = now;
   }
   while (current < script.steps.size()) {
     const auto &step = script.steps[current];
@@ -203,15 +202,7 @@ static void install() {
   begin();
   if (!active || !supported)
     return;
-  if (cameraHooksActive) {
-    inputHooked = true;
-  } else {
-    auto target = reinterpret_cast<void *>(gameBase + PadPollRva);
-    inputHooked = MH_CreateHook(target, reinterpret_cast<void *>(padPollHook),
-                                reinterpret_cast<void **>(&nativeInput)) == MH_OK &&
-                  MH_EnableHook(target) == MH_OK;
-  }
+  inputHooked = hookPadPoll();
   log("Autotest: input %s", inputHooked ? "hooked" : "unavailable");
 }
 } // namespace autotest
-static void autotestInput(int *state) { autotest::applyInput(state); }

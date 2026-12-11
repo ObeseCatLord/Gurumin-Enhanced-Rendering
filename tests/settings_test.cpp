@@ -4,6 +4,7 @@
 #include "../src/texture_pack.hpp"
 #include "../src/autotest_script.hpp"
 #include "../src/unicode_text_map.hpp"
+#include "../src/settings_overlay_menu.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -353,6 +354,18 @@ int main() {
            map[1].code == 0x86a0 && map[1].character == 0x1ea1 && error == "line 5: 8260\tA");
     size_t used = 0;
     assert(!decodeUtf8Character("\xc0\x80", 0, used) && !used);
+  }
+  {
+    std::vector<OverlayChoice> choices{{1, "on"}, {0, "off"}, {7, "seven"}};
+    assert(overlayChoiceIndex(choices, 7) == 2 && overlayChoiceIndex(choices, 99) == 0);
+    assert(overlayNextValue(choices, 7, 1) == 1 && overlayNextValue(choices, 1, -1) == 7 &&
+           overlayNextValue(choices, 0, 1) == 7);
+    assert(overlayNextRow(0, -1, 5) == 4 && overlayNextRow(4, 1, 5) == 0 && overlayNextRow(2, 1, 0) == 0);
+    HeldKey key;
+    assert(overlayKeyFires(key, true, 1.0) && !overlayKeyFires(key, true, 1.2) &&
+           overlayKeyFires(key, true, 1.41) && !overlayKeyFires(key, true, 1.5) &&
+           overlayKeyFires(key, true, 1.54) && !overlayKeyFires(key, false, 1.6) &&
+           overlayKeyFires(key, true, 1.61));
   }
   assert(sharpTextScale(1080, 16384) == 3 && sharpTextScale(2160, 16384) == 5 &&
          sharpTextScale(480, 16384) == 1 && sharpTextScale(4320, 4096) == 6 &&

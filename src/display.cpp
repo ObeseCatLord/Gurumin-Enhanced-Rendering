@@ -1426,7 +1426,10 @@ static void installNativeHooks() {
     sharp_text::install();
   }
 }
-static void autotestInput(int *state);
+// Defined after the modules that filter the pad poll (autotest, settings overlay).
+static void padPollFilters(int *state);
+static void settingsOverlayBeforePresent(IDirect3DDevice9 *device);
+static void settingsOverlayInstall();
 #include "camera.hpp"
 #include "supersampling.hpp"
 #include "autotest.hpp"
@@ -1519,6 +1522,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
         transforms, consts, supported ? game<unsigned>(0x1de47f4) : 0,
         supported ? game<unsigned>(0x1de47f8) : 0);
   }
+  settingsOverlayBeforePresent(d);
   autotest::beforePresent(d);
   unicode_text::patchFontRecords();
   vrBeforePresent(d);
@@ -2136,6 +2140,7 @@ static HRESULT WINAPI deviceHook(IDirect3D9 *d, UINT a, D3DDEVTYPE type, HWND w,
     installCameraHooks();
     supersampling::createChain(*out, *p);
     autotest::install();
+    settingsOverlayInstall();
     if (vrSession)
       vrDeviceCreated(*out);
   }
@@ -2185,6 +2190,15 @@ static bool verifyExecutable() {
 #include "launcher.hpp"
 #include "costume.hpp"
 #include "vr.hpp"
+#include "settings_overlay.hpp"
+static void padPollFilters(int *state) {
+  autotest::applyInput(state);
+  settings_overlay::filterPad(state);
+}
+static void settingsOverlayBeforePresent(IDirect3DDevice9 *device) {
+  settings_overlay::beforePresent(device);
+}
+static void settingsOverlayInstall() { settings_overlay::install(); }
 static unsigned codeImmediate(uintptr_t rva) {
   unsigned value;
   memcpy(&value, reinterpret_cast<const void *>(gameBase + rva), sizeof(value));

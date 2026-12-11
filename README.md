@@ -117,6 +117,13 @@ layout, line breaks and colours do not change. INI keys: `SharpText`,
 `SharpTextFont` (a font family name), `SharpTextBold`. Only the characters the
 game's text can hold (Shift-JIS) are drawn.
 
+**In-game settings.** Press **F9**, or click both sticks, during play to
+open a settings panel over the game: anti-aliasing, shadow edges, texture
+filtering, sharp text size and edge, and the free camera options change at
+once. *Save as defaults* writes them to `GuruminModern.ini`. While the panel is
+open the game ignores the keyboard and pad (it keeps running, so open it
+somewhere safe). Settings that need a restart stay in the launcher.
+
 **Translations beyond Shift-JIS.** The game's text is Shift-JIS, which lacks
 letters such as ñ, ü, ß, ł or ő. A translation can still use them: each such
 character is written as an unassigned Shift-JIS code, and `text\characters.tsv`

@@ -29,7 +29,7 @@ static HDC dc;
 static HBITMAP bitmap;
 static uint32_t *bits;
 static HFONT font;
-static int gdiScale, maxTextureWidth;
+static int gdiScale, gdiSize, maxTextureWidth;
 static bool fontHasFullWidth; // the font has its own full-width Latin forms
 static std::unordered_map<wchar_t, int> advances;
 using RasterizeFn = unsigned(__thiscall *)(void *, void *, int, int, const char *,
@@ -74,7 +74,7 @@ static int letterTop(const TEXTMETRICA &metrics, int scale) {
   return std::max(y, -int(metrics.tmInternalLeading));
 }
 static bool prepareGdi(int scale) {
-  if (dc && gdiScale == scale)
+  if (dc && gdiScale == scale && gdiSize == modernSettings.sharpTextSize)
     return true;
   releaseGdi();
   dc = CreateCompatibleDC(nullptr);
@@ -109,6 +109,7 @@ static bool prepareGdi(int scale) {
   SetTextColor(dc, RGB(255, 255, 255));
   SetTextAlign(dc, TA_TOP | TA_LEFT | TA_NOUPDATECP);
   gdiScale = scale;
+  gdiSize = modernSettings.sharpTextSize;
   WORD glyphIndex = 0xffff;
   fontHasFullWidth = GetGlyphIndicesW(dc, L"\xff21", 1, &glyphIndex,
                                       GGI_MARK_NONEXISTING_GLYPHS) == 1 &&

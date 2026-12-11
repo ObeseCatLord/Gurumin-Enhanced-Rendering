@@ -1019,3 +1019,37 @@ in two columns (dialog 572x250 DLU instead of 288x550). Row numbers, combo ids
 their rows so they stay behind them. Checked with `build/launcher_capture.ps1`
 against the E: test copy: all groups, combos and the note render without
 overlap.
+
+## 2026-12-10: In-game settings overlay
+
+Implementation: `src/settings_overlay.hpp`, `src/settings_overlay_menu.hpp`
+(menu logic, tested in `tests/settings_test.cpp`), `padPollFilters` and
+`hookPadPoll` (the pad poll 0x3ae330 is now shared by the camera hook, the
+autotest and the overlay; without the free camera the overlay or the autotest
+hooks it once).
+- Input: the game reads the keyboard with GetAsyncKeyState, GetKeyState and
+  GetKeyboardState (imports of gurumin.exe) and the pad through 0x3ae330.
+  While the panel is open the three APIs report no keys to the game and the
+  pad state is neutral (axes 0x8000, POV -1, no buttons); the overlay reads
+  the originals and the pad state from before the filter. After closing, the
+  game stays blind until every overlay key is released, so the B or Esc that
+  closed it does not reach the game.
+- Drawing: GDI text into a DIB, a managed A8R8G8B8 texture, one alpha-blended
+  quad on the back buffer in the present hook (own BeginScene/EndScene, a
+  D3DSBT_ALL state block and the previous render target restored), before the
+  autotest's frame capture.
+- Live settings: AntiAliasing, ShadowSoftness, UIFiltering, WorldFiltering
+  (read per draw), SharpTextSize and SharpTextEdge (new lines; the GDI font is
+  rebuilt when the size changes), FreeCamera, CameraOutOfTownOnly and
+  InvertCameraY (only when the camera hooks are installed). Save writes only
+  these keys.
+- Autotest fix: saving a 1080p PNG stalls a frame for a long time; the step
+  after a shot counted that time, so a 0.3 s press could end before the game
+  polled the pad. The step now starts after the save.
+
+Runtime evidence (`tests/autotest/settings_overlay.txt`, E: test copy, 1920x1080):
+`Settings overlay: opened`, `Shadow edges = 1`, `closed`; Parin stays in
+place while the stick is pushed with the panel open and walks after it closes.
+With FreeCamera=0 and SharpText=0: 6 rows, the pad hooked by the overlay,
+`save ok=1` and "Saved to GuruminModern.ini" on the panel; the runner restored
+the INI (hashes match).
