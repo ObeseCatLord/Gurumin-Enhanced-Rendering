@@ -872,3 +872,8 @@ Runtime evidence (E: test copy, 1920x1080 borderless):
   mipmapped)`. The attract demo shows Parin with the green grid and correct
   colours; no errors in the log. gf04_00 was not reached (the screen was
   locked, so no key input reached the game past the title).
+- Review fix: replacement images are checked against the size limit from
+  their header before any pixel memory is allocated, and running out of memory
+  keeps the original texture instead of unwinding out of the hook. A
+  16384x64 PNG for char02b2 logged `cannot use char02b2 from pack "TestPack"
+  (16384x64, limit 8192); original kept` and the game ran on.
