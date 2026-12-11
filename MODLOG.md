@@ -1010,3 +1010,12 @@ Runtime evidence (autotest `tests/autotest/unicode_menu.txt` with
 3 characters drawn into the font (baseline row 13)`; the main menu shows
 "Mañana" and "Über ß" in the bitmap font and in sharp text (Segoe UI), spaced
 like the surrounding letters.
+
+## 2026-12-10: More settings in groups
+
+`moreGraphicsProc` in `src/launcher.hpp` places its 16 rows in four group boxes
+in two columns (dialog 572x250 DLU instead of 288x550). Row numbers, combo ids
+(6110 + row) and the Apply handler are unchanged; group boxes are created after
+their rows so they stay behind them. Checked with `build/launcher_capture.ps1`
+against the E: test copy: all groups, combos and the note render without
+overlap.

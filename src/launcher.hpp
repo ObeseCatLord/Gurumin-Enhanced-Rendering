@@ -302,18 +302,37 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       if(c) SendMessageA(c,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
       return c;
     };
+    // A row's number is its combo id (6110 + row) and its place in the Apply
+    // handler's values[]; the groups only decide where it is shown.
     const char *labels[] = {"Shadow resolution", "Anti-aliasing", "UI textures",
-                            "World textures", "First-person turn", "Smooth turn speed",
-                            "First-person wrist HUD", "Parin's costume look",
-                            "PSP outfit voices", "Seasonal outfits", "Text font",
-                            "HD textures", "Supersampling", "Shadow edges",
-                            "Text size", "Text edge"};
-    for(int row=0; row<16; ++row) {
-      control("STATIC",labels[row],0,6140+row,12,16+row*28,104,12);
-      if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
-                  6110+row,120,12+row*28,156,150)) {
-        EndDialog(window,IDCANCEL); return TRUE;
+                            "World textures", "Turning", "Smooth turn speed",
+                            "Wrist HUD", "Costume look", "PSP outfit voices",
+                            "Seasonal outfits", "Font", "HD textures", "Supersampling",
+                            "Shadow edges", "Size", "Edge"};
+    struct Group { const char *title; int column; std::vector<int> rows; };
+    const Group groups[] = {
+        {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
+        {"Text", 0, {10, 14, 15}},
+        {"Parin's costumes", 1, {7, 8, 9}},
+        {"VR, first person", 1, {4, 5, 6}},
+    };
+    constexpr int ColumnWidth = 274, RowHeight = 18;
+    int columnBottom[2] = {6, 6};
+    for (size_t g = 0; g < sizeof(groups) / sizeof(groups[0]); ++g) {
+      const Group &group = groups[g];
+      int x = 8 + group.column * (ColumnWidth + 8), top = columnBottom[group.column];
+      int y = top + 12;
+      for (int row : group.rows) {
+        control("STATIC",labels[row],0,6140+row,x+8,y+2,96,10);
+        if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
+                    6110+row,x+108,y,ColumnWidth-116,150)) {
+          EndDialog(window,IDCANCEL); return TRUE;
+        }
+        y += RowHeight;
       }
+      // After its rows, so the frame stays behind them.
+      control("BUTTON",group.title,BS_GROUPBOX,6160+int(g),x,top,ColumnWidth,y-top+2);
+      columnBottom[group.column] = y + 8;
     }
     auto choice = [&](int id,const char *text,int value,int selected) {
       HWND c = GetDlgItem(window,id);
@@ -400,9 +419,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
             "Text size and edge apply to sharp fonts only. "
             "Changes apply when you accept the main settings window.",
-            0,6130,12,464,264,50);
-    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,132,520,68,18);
-    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,208,520,68,18);
+            0,6130,290,columnBottom[1]+2,ColumnWidth,58);
+    int buttons = std::max(columnBottom[0], columnBottom[1] + 62);
+    control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
+    control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
     return TRUE;
   }
   if(message==WM_CLOSE) { EndDialog(window,IDCANCEL); return TRUE; }
@@ -459,7 +479,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=288; t->cy=550;
+  t->cx=572; t->cy=250;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);
