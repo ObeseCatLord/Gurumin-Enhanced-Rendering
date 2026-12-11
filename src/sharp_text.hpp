@@ -13,6 +13,7 @@ namespace sharp_text {
 constexpr uintptr_t RasterizeRva = 0x3a2790, ResourceTable = 0x198f6a0,
                     DeviceTextures = 0x1dff508; // 0x7a11e0's cache, 0x200 entries
 constexpr int Slots = 32, CellRows = 17, TextureRows = 18;
+constexpr unsigned ResourceCount = 1600, ResourceStride = 0x38;
 // Font object fields (relative to the object).
 constexpr unsigned SlotBuffers = 0xc, SlotTextures = 0x208c, FontRecords = 0x238c,
                    FontRecordsYen = 0x2390, DigitWidth = 0x2398;
@@ -84,7 +85,7 @@ static bool prepareGdi(int scale) {
   lf.lfCharSet = DEFAULT_CHARSET;
   lf.lfOutPrecision = OUT_TT_PRECIS;
   lf.lfQuality = ANTIALIASED_QUALITY;
-  strncpy(lf.lfFaceName, modernSettings.sharpTextFont, LF_FACESIZE - 1);
+  snprintf(lf.lfFaceName, sizeof(lf.lfFaceName), "%s", modernSettings.sharpTextFont);
   font = CreateFontIndirectA(&lf);
   if (!dc || !bitmap || !pixels || !font) {
     log("Sharp text: GDI setup failed scale=%d", scale);
@@ -143,7 +144,7 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
     char bytes[2] = {char(glyph.code >> 8), char(glyph.code & 0xff)};
     wchar_t c = 0;
     if (MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, bytes, 2, &c, 1) != 1)
-      c = 0;
+      return false;
     // Full-width forms only where the font draws them about as wide as the
     // bitmap glyph (MS PGothic); em-wide or font-linked ones become ASCII.
     wchar_t ascii = gurumin::sharpTextCharacter(c, false);
@@ -154,10 +155,15 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
     advances[i] = characters[i] ? advance(c) : (glyph.width + 1) * scale;
   }
   auto left = gurumin::placeSharpGlyphs(line.glyphs, advances, scale, advance(L' '));
+  bool drewLine = true;
   for (size_t i = 0; i < line.glyphs.size(); ++i)
-    if (characters[i])
-      TextOutW(dc, left[i], 0, &characters[i], 1);
+    if (characters[i] && !TextOutW(dc, left[i], 0, &characters[i], 1)) {
+      drewLine = false;
+      break;
+    }
   GdiFlush();
+  if (!drewLine)
+    return false;
   // Per game column: colour and whether the game filled it (rows 0..16).
   uint32_t color[640];
   unsigned char filled[640] = {};
@@ -227,14 +233,19 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
   if (!d)
     return width;
   if (d != device) { // a new device: our textures belonged to the old one
-    for (auto &s : slots)
+    for (auto &s : slots) {
+      if (s.texture)
+        s.texture->Release();
       s = {};
+    }
     device = d;
     D3DCAPS9 caps{};
     maxTextureWidth = SUCCEEDED(d->GetDeviceCaps(&caps)) ? int(caps.MaxTextureWidth) : 2048;
   }
   int resource = *reinterpret_cast<int *>(base + SlotTextures + index * 4);
-  auto entry = reinterpret_cast<void **>(gameBase + ResourceTable + resource * 0x38);
+  if (unsigned(resource) >= ResourceCount)
+    return width;
+  auto entry = reinterpret_cast<void **>(gameBase + ResourceTable + resource * ResourceStride);
   int scale = gurumin::sharpTextScale(int(outputHeight), maxTextureWidth);
   slot.resource = entry;
   slot.valid = render(slot, line, scale);
@@ -250,7 +261,7 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
 // texture when one of the cached lines' textures is bound.
 static bool draw(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, UINT count,
                  const void *data, UINT stride, HRESULT &result) {
-  if (!installed || !modernSettings.sharpText || stride != 32 ||
+  if (!installed || !modernSettings.sharpText || d != device || stride != 32 ||
       type != D3DPT_TRIANGLESTRIP || count != 2)
     return false;
   IDirect3DBaseTexture9 *bound = nullptr;
@@ -264,18 +275,21 @@ static bool draw(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, UINT count,
     bound->Release();
     return false;
   }
-  unsigned char copy[4 * 32];
+  alignas(float) unsigned char copy[4 * 32];
   memcpy(copy, data, sizeof(copy));
   float vScale = 32.f / TextureRows; // UVs address the game's 640x32 texture
   for (int i = 0; i < 4; ++i)
     reinterpret_cast<float *>(copy + i * 32)[7] *= vScale;
   DWORD minFilter = 0, magFilter = 0, mipFilter = 0, addressU = 0, addressV = 0;
-  d->GetSamplerState(0, D3DSAMP_MINFILTER, &minFilter);
-  d->GetSamplerState(0, D3DSAMP_MAGFILTER, &magFilter);
-  d->GetSamplerState(0, D3DSAMP_MIPFILTER, &mipFilter);
-  d->GetSamplerState(0, D3DSAMP_ADDRESSU, &addressU);
-  d->GetSamplerState(0, D3DSAMP_ADDRESSV, &addressV);
-  d->SetTexture(0, slot->texture);
+  if (FAILED(d->GetSamplerState(0, D3DSAMP_MINFILTER, &minFilter)) ||
+      FAILED(d->GetSamplerState(0, D3DSAMP_MAGFILTER, &magFilter)) ||
+      FAILED(d->GetSamplerState(0, D3DSAMP_MIPFILTER, &mipFilter)) ||
+      FAILED(d->GetSamplerState(0, D3DSAMP_ADDRESSU, &addressU)) ||
+      FAILED(d->GetSamplerState(0, D3DSAMP_ADDRESSV, &addressV)) ||
+      FAILED(d->SetTexture(0, slot->texture))) {
+    bound->Release();
+    return false;
+  }
   d->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
   d->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
   d->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);

@@ -230,10 +230,11 @@ static bool pendingAcceptance, acceptedSettings;
 // Fonts offered for sharp text: a few common ones first, then every other
 // scalable family (installed or in the `fonts` folder), plus the saved one.
 static std::vector<std::string> sharpTextFonts;
-static int CALLBACK fontFound(const LOGFONTA *font, const TEXTMETRICA *metrics, DWORD type,
+static int CALLBACK fontFound(const LOGFONTA *font, const TEXTMETRICA *, DWORD type,
                               LPARAM found) {
-  auto ntm = reinterpret_cast<const NEWTEXTMETRICA *>(metrics);
-  if ((type & TRUETYPE_FONTTYPE) || (ntm->ntmFlags & (NTM_PS_OPENTYPE | NTM_TT_OPENTYPE)))
+  // GDI marks TrueType and OpenType outlines with this flag. Other font
+  // types need not provide the extended metrics structure.
+  if (type & TRUETYPE_FONTTYPE)
     reinterpret_cast<std::vector<std::string> *>(found)->push_back(font->lfFaceName);
   return 1;
 }

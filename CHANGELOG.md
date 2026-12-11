@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 2026-12-10
 
 - **Sharp text.** New *Text font* setting under More settings: dialogue, speech
   bubbles, menus and subtitles are drawn with a TrueType font at the screen
