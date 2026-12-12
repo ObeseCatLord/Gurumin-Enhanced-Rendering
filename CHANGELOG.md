@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.13.0 — 2026-12-12
 
 - **Item captions no longer scroll.** On the status screen the "Lv. Effect:"
   ability list ran past its box at high resolutions (the game sized its window
