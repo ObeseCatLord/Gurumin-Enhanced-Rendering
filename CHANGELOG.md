@@ -16,6 +16,11 @@
   changes a PSP outfit (13-18): name, model, unlock, Popon's tool with its own
   model and name, helmet refusal and 15 voice lines. Custom outfits are looks
   (`CostumeLook=<number>`); a map script can also equip them.
+- **Translated menus.** A language pack's `text\menus.tsv` (UTF-8,
+  `English<TAB>translation`) translates the menus, help lines and messages
+  built into `game.exe`. `tools/menu_strings.py` lists all 189 of them. The
+  Japanese pack now gets the Japanese release's own menu wording
+  (`tools/menus_japanese.tsv`, added by `make_language_pack.py`).
 
 ## 1.11.0 — 2026-12-11
 

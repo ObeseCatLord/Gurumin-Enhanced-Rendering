@@ -327,21 +327,39 @@ translated game scripts; players only unzip it, no tools needed. To make one:
    python itm_tool.py encode map_game.txt "<game>\languages\Spanish\text\bin\map.itm" --name map.itm
    ```
 
-5. Put `characters.tsv` in `languages\Spanish\text\`. The pack is then:
+5. Translate the menus (optional). The menus, help lines and messages built
+   into `game.exe` come from `text\menus.tsv`, one `English<TAB>translation`
+   line each, saved as UTF-8. Make the list of all 189 lines with:
+
+   ```
+   python tools/menu_strings.py "<game>\game.exe" menus.tsv
+   ```
+
+   Fill in the second column (lines left empty stay English; run the tool again
+   on the same file after an update to add new lines and keep yours). Letters
+   that are not Shift-JIS need codes in `characters.tsv`, as in step 3: add
+   them with `unicode_text.py` and the mod finds them there. Labels in a box of
+   fixed width (Name, Difficulty) should stay about as long as the English.
+
+6. Put `characters.tsv` (and `menus.tsv`) in `languages\Spanish\text\`. The
+   pack is then:
 
    ```
    languages\Spanish\text\bin\map.itm
    languages\Spanish\text\3ddata\open1_1.itm   (and the other cutscene scripts)
    languages\Spanish\text\characters.tsv
+   languages\Spanish\text\menus.tsv             (optional: the menus)
    languages\Spanish\voices\                   (optional: a dub, wav\*.itm names)
    ```
 
-6. Pick Spanish in the launcher (More settings, Language, Text language) and
+7. Pick Spanish in the launcher (More settings, Language, Text language) and
    play. Files the pack lacks stay English, so a pack can be translated a bit
    at a time. To share it, zip the `languages\Spanish` folder; players unzip it
    into the game folder and pick it the same way.
 
-Menus and help text are built into `game.exe` and stay English. Pictures with
+Lines that appear in Windows message boxes (Warning, Confirm, the graphics
+level names) show garbled when translated, unless Windows uses Japanese for
+non-Unicode programs; leave those English. Pictures with
 words (title cards, speech balloons) can be translated too if they keep the
 English picture's size. A translation already made as a patch for the Steam
 release becomes a pack with `make_language_pack.py --patch`, as above.

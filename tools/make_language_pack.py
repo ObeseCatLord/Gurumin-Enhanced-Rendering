@@ -267,7 +267,8 @@ can be partial. Packs win over files in mod\\ of the same name.
 
 Scripts must be encoded .itm files (gurumin-decomp tools/itm_tool.py encode <file.txt> <out> --name map.itm):
 the game does not read .txt files, and a script that fails the game's check is skipped. Letters the game font
-lacks go through text\\characters.tsv (see the mod's README).
+lacks go through text\\characters.tsv (see the mod's README). The menus built into game.exe are translated by
+text\\menus.tsv: one "<English><TAB><translation>" line each, UTF-8 (tools/menu_strings.py lists them).
 
 tools/make_language_pack.py builds a pack from another language's install of the game, e.g. Japanese.
 """
@@ -297,6 +298,8 @@ def main():
     parser.add_argument("--english-map", help="the game's original English map.itm or map.txt, when the game folder "
                                               "has a changed one (for example the Script Fix itself)")
     parser.add_argument("--table", help="translations for the lines the fixes add (port_script_fixes.py)")
+    parser.add_argument("--menus", help="translated menus (menus.tsv, see menu_strings.py); Japanese uses "
+                                        "menus_japanese.tsv next to this tool")
     parser.add_argument("--encoding", choices=["shift-jis", "gbk"], default="shift-jis",
                         help="the text's encoding; gbk for Simplified Chinese patches")
     args = parser.parse_args()
@@ -320,6 +323,12 @@ def main():
         else:
             shutil.copyfile(path, target)
         counts[part] += 1
+    menus = args.menus or (os.path.join(os.path.dirname(os.path.abspath(__file__)), "menus_japanese.tsv")
+                            if args.language.lower() == "japanese" else None)
+    if menus:
+        os.makedirs(os.path.join(pack, "text"), exist_ok=True)
+        shutil.copyfile(menus, os.path.join(pack, "text", "menus.tsv"))
+        print("menus.tsv from " + menus)
     if args.encoding == "gbk":
         convert_gbk_text(load_itm_tool(args.itm_tool), pack, args.game)
     write_guide(os.path.dirname(pack))

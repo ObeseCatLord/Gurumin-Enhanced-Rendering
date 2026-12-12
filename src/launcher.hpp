@@ -55,6 +55,8 @@ static void applyReplacementFiles(const gurumin::ModernSettings &s, bool textLan
   mod_files::apply(s.modFiles, s.modFolders,
                    gurumin::languageFolders(runningTextLanguage, s.voiceLanguage),
                    chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches());
+  if (textLanguageToo)
+    menu_text::apply(runningTextLanguage);
 }
 // Language packs in languages\ that have a text (or voices) folder, by name.
 static std::vector<std::string> installedLanguages(const char *part) {

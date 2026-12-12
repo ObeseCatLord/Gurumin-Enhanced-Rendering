@@ -1320,6 +1320,7 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
   return focusCombine(a, b, c);
 }
 #include "unicode_text.hpp"
+#include "menu_text.hpp"
 #include "sharp_text.hpp"
 #include "mod_files.hpp"
 #include "textures.hpp"

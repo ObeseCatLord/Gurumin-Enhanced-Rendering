@@ -6,6 +6,7 @@
 #include "../src/unicode_text_map.hpp"
 #include "../src/settings_overlay_menu.hpp"
 #include "../src/mod_file_rules.hpp"
+#include "../src/menu_text_rules.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -122,6 +123,21 @@ static void testModFiles() {
   itmScramble(round.data(), round.size(), "map.itm", cipher);
   assert(std::string(round.begin(), round.end()) == text);
   assert(!itmChecksumsMatch(file.data(), 11, "map.itm", cipher));
+}
+static void testMenuTranslation() {
+  std::string error;
+  auto table = parseMenuTable("\xef\xbb\xbf# comment\r\nNew Game\tNueva partida\r\n\nQuit Game\t\nno tab here\n", error);
+  assert(table.size() == 1 && table[0].english == "New Game" && table[0].translation == "Nueva partida");
+  assert(error == "line 5: no tab here");
+  auto code = [](wchar_t c) -> unsigned {
+    if (c == 0xe1) return 0x8540;   // á from characters.tsv
+    if (c == 0xff0c) return 0x8143; // full-width comma
+    return 0;
+  };
+  std::wstring missing;
+  assert(menuGameText("Atr\xc3\xa1s, Esc_[01", code, missing) == "Atr\x85\x40s\x81\x43 Esc_[01");
+  assert(missing.empty());
+  assert(menuGameText("a\xc3\xb1", code, missing) == "a" && missing == L"\xf1");
 }
 int main() {
   auto modes = resolutionChoices({3440, 1440}, {3440, 1440});
@@ -642,4 +658,5 @@ int main() {
   ModernSettings textureDefaults;
   assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));
   testModFiles();
+  testMenuTranslation();
 }

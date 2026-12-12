@@ -67,6 +67,15 @@ static wchar_t character(unsigned code) {
   auto found = characters.find(code);
   return found == characters.end() ? 0 : found->second;
 }
+// The code text\characters.tsv gives `c`, 0 when it has none.
+static unsigned codeFor(wchar_t c) {
+  if (!loaded)
+    load();
+  for (auto [code, character] : characters)
+    if (character == c)
+      return code;
+  return 0;
+}
 // The row below the bitmap font's baseline: one past the lowest row of 'A'.
 static int baselineRow(const uint16_t *records) {
   const uint16_t *letter = records + gurumin::textGlyphRecord(0x8260);
