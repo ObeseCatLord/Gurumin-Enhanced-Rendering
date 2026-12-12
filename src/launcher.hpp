@@ -25,6 +25,9 @@ static void readModFileSettings(gurumin::ModernSettings &s, const char *ini) {
   char folders[sizeof(s.modFolders)] = {};
   GetPrivateProfileStringA("GuruminModern", "ModFolders", "mod", folders, sizeof(folders), ini);
   snprintf(s.modFolders, sizeof(s.modFolders), "%s", folders);
+  int voices = int(GetPrivateProfileIntA("GuruminModern", "PspOutfitVoices",
+                                         gurumin::PspOutfitVoicesMod, ini));
+  s.pspOutfitVoices = gurumin::validPspOutfitVoices(voices) ? voices : gurumin::PspOutfitVoicesMod;
   auto readLanguage = [&](const char *key, char (&language)[32]) {
     char name[32] = {};
     GetPrivateProfileStringA("GuruminModern", key, gurumin::GameLanguage, name, sizeof(name), ini);
@@ -38,13 +41,20 @@ static void readModFileSettings(gurumin::ModernSettings &s, const char *ini) {
 // only changes before the game has started (the launcher) or after a restart;
 // voices change at once.
 static char runningTextLanguage[32];
+static gurumin::PspVoiceFolder chosenPspVoiceFolder(int pspOutfitVoices) {
+  if (pspOutfitVoices == gurumin::PspOutfitVoicesEnglishFolder)
+    return gurumin::PspVoiceFolder::English;
+  if (pspOutfitVoices == gurumin::PspOutfitVoicesJapaneseFolder)
+    return gurumin::PspVoiceFolder::Japanese;
+  return gurumin::PspVoiceFolder::None;
+}
 static void applyReplacementFiles(const gurumin::ModernSettings &s, bool textLanguageToo) {
   if (textLanguageToo || !runningTextLanguage[0])
     snprintf(runningTextLanguage, sizeof(runningTextLanguage), "%s", s.textLanguage);
   unicode_text::useTextLanguage(runningTextLanguage);
   mod_files::apply(s.modFiles, s.modFolders,
                    gurumin::languageFolders(runningTextLanguage, s.voiceLanguage),
-                   mod_files::executableMatches());
+                   chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches());
 }
 // Language packs in languages\ that have a text (or voices) folder, by name.
 static std::vector<std::string> installedLanguages(const char *part) {
@@ -158,25 +168,6 @@ static void loadModernSettings() {
   if (packs[0])
     strcpy(modernSettings.texturePacks, packs);
   readModFileSettings(modernSettings, modernIni);
-}
-// Whether the game folder has the model of a costume (base name char02b, the
-// player's in the Steam build). PSP outfits exist only with the PSP mod.
-static bool costumeModelPresent(const char *base, int costume) {
-  char path[MAX_PATH], name[64];
-  DWORD n = GetModuleFileNameA(nullptr, path, MAX_PATH);
-  char *slash = n && n < MAX_PATH ? strrchr(path, '\\') : nullptr;
-  if (!slash || !base)
-    return false;
-  snprintf(name, sizeof(name), gurumin::costumeModelFormat(costume), base, costume);
-  if (size_t(slash - path) + 9 + strlen(name) >= MAX_PATH)
-    return false;
-  if (mod_files::hasReplacement(name))
-    return true;
-  strcpy(slash + 1, "3ddata\\");
-  strcat(slash + 1, name);
-  DWORD attributes = GetFileAttributesA(path);
-  return attributes != INVALID_FILE_ATTRIBUTES &&
-         !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 // Proton (Wine): Linux PCs, Steam Deck and Steam Frame.
 static bool runningUnderWine() {
@@ -431,17 +422,30 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     // Costume look: only the model changes; stats follow the equipped costume.
     choice(6117,"Same as equipped (default)",gurumin::CostumeLookEquipped,
            launcherDraft.costumeLook);
-    for(auto costume : gurumin::CostumeNames)
-      if(costume.id<13 || costumeModelPresent("char02b",costume.id) ||
-         costume.id==launcherDraft.costumeLook) {
-        char label[64];
-        snprintf(label,sizeof(label),"%s%s",costume.name,
-                 gurumin::costumeKnownLocked(costume.id,knownCostumeUnlocks)?" (locked)":"");
-        choice(6117,label,costume.id,launcherDraft.costumeLook);
-      }
+    bool lookListed=launcherDraft.costumeLook==gurumin::CostumeLookEquipped;
+    for(int id=0;id<=gurumin::CostumeMax;++id) {
+      bool named=id<13 ? id!=gurumin::CostumePopon : outfits::find(id)!=nullptr;
+      if(!named || (id>=13 && !outfits::modelPresent("char02b",id) &&
+                    id!=launcherDraft.costumeLook))
+        continue;
+      char label[64];
+      snprintf(label,sizeof(label),"%s%s",outfits::displayName(id),
+               gurumin::costumeKnownLocked(id,knownCostumeUnlocks)?" (locked)":"");
+      choice(6117,label,id,launcherDraft.costumeLook);
+      lookListed=lookListed || id==launcherDraft.costumeLook;
+    }
+    if(!lookListed) {
+      char label[64];
+      snprintf(label,sizeof(label),"Outfit %d (no outfit.ini)",launcherDraft.costumeLook);
+      choice(6117,label,launcherDraft.costumeLook,launcherDraft.costumeLook);
+    }
     choice(6118,"PSP Outfits mod files (default)",gurumin::PspOutfitVoicesMod,
            launcherDraft.pspOutfitVoices);
     choice(6118,"English (game files)",gurumin::PspOutfitVoicesGame,
+           launcherDraft.pspOutfitVoices);
+    choice(6118,"English PSP (PSP Voices English folder)",gurumin::PspOutfitVoicesEnglishFolder,
+           launcherDraft.pspOutfitVoices);
+    choice(6118,"Japanese PSP (PSP Voices Japanese folder)",gurumin::PspOutfitVoicesJapaneseFolder,
            launcherDraft.pspOutfitVoices);
     choice(6119,"On their dates (default)",0,launcherDraft.seasonalOutfitsAllYear);
     choice(6119,"In the closet all year",1,launcherDraft.seasonalOutfitsAllYear);

@@ -103,12 +103,18 @@ struct ModernSettings {
   char textLanguage[32] = "English", voiceLanguage[32] = "English";
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
-// PSP outfits, present only when the separate PSP Outfits mod is installed.
+// PSP outfits, present when their files are installed; 19..63 are custom
+// outfits from outfit.ini files (outfit_rules.hpp).
 constexpr int CostumeLookEquipped = -1, CostumePopon = 6, CostumeSamurai = 14,
-              CostumeLast = 18;
+              CostumeLast = 18, CostumeMax = 63;
 struct CostumeName { int id; const char *name; };
-constexpr int PspOutfitVoicesMod = 0, PspOutfitVoicesGame = 1;
-inline bool validPspOutfitVoices(int v) { return v == PspOutfitVoicesMod || v == PspOutfitVoicesGame; }
+// PSP outfit voices: the PSP files as installed (or, without them, a voice
+// folder), the game's English files, or one language's voice folder.
+constexpr int PspOutfitVoicesMod = 0, PspOutfitVoicesGame = 1, PspOutfitVoicesEnglishFolder = 2,
+              PspOutfitVoicesJapaneseFolder = 3;
+inline bool validPspOutfitVoices(int v) {
+  return v >= PspOutfitVoicesMod && v <= PspOutfitVoicesJapaneseFolder;
+}
 constexpr CostumeName CostumeNames[] = {
     {0, "Normal Clothes"}, {1, "Monkey Suit"}, {2, "Pajamas"},
     {3, "Chinese Dress"}, {4, "Gothic Lolita Maid"}, {5, "School Uniform"},
@@ -133,7 +139,7 @@ inline bool costumeStructural(int costume) {
 }
 inline bool validCostumeLook(int look) {
   return look == CostumeLookEquipped ||
-         (look >= 0 && look <= CostumeLast && look != CostumePopon);
+         (look >= 0 && look <= CostumeMax && look != CostumePopon);
 }
 // The unlock bits of a costume: Costume_LoadPlayerModel's table for 1..12 and
 // the PSP Outfits mod's bits 10..14 for 13..17 (0 = no bit: costume 0 and the
@@ -163,7 +169,7 @@ inline const char *costumeModelFormat(int costume) {
 // whether the look's model exists.
 inline int costumeModel(int equipped, int look, unsigned unlocked, bool fileExists) {
   if (look == CostumeLookEquipped || !validCostumeLook(look) || look == equipped ||
-      equipped < 0 || equipped > CostumeLast || costumeStructural(equipped) ||
+      equipped < 0 || equipped > CostumeMax || costumeStructural(equipped) ||
       !fileExists)
     return equipped;
   unsigned bit = costumeUnlockBit(look);

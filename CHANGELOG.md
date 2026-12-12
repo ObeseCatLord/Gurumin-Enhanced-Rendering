@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **PSP outfits without the PSP Outfits DLL.** When its `dinput8.dll` is not in
+  the game folder, the mod does its work: closet unlocks and flags, the check
+  that takes off a locked, out-of-season or missing outfit, the Samurai's sword
+  and its name, and the Santa outfit's helmet rule. With the DLL, the DLL keeps
+  doing it. `tools/psp_outfits_to_mod.py` copies the PSP Outfits zip's models
+  and voices into `mod\PSP Outfits` (its `map.itm` only with `--with-map`, so a
+  newer script in the game folder stays in use).
+- **PSP outfit voices in both languages.** The PSP voice files can sit in
+  `PSP Voices English` and `PSP Voices Japanese` folders in a mod folder, and the
+  PSP outfit voices setting has *English PSP* and *Japanese PSP* to choose one.
+- **Custom outfits.** An `outfit.ini` in a mod folder adds an outfit (19-63) or
+  changes a PSP outfit (13-18): name, model, unlock, Popon's tool with its own
+  model and name, helmet refusal and 15 voice lines. Custom outfits are looks
+  (`CostumeLook=<number>`); a map script can also equip them.
+
 ## 1.11.0 — 2026-12-11
 
 - **Adding a translation.** The README has a step-by-step guide (example:

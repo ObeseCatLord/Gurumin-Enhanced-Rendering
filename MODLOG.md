@@ -1228,3 +1228,71 @@ feature. HD movies (2x/4x `.mmv`, gurumin-decomp
   fell back to the bitmap ("layout mismatch", 5 texels per line). The DLL
   rewrites the 16-byte test at 0x7a3816 to also want the lead byte 0x82
   (checked against the original bytes first).
+
+## 2026-12-11: PSP outfits without the DLL, custom outfits
+
+Static evidence (the PSP Outfits dinput8.dll, MinGW with DWARF; its function
+names: helper, equip, reload, voice, resourcePath, nameMap, refreshVoiceProfile,
+voiceTableReady, supported, costumePatches):
+- Exe gate: file size 0x5c0000 and SHA-256 4a27c727... after resetting the five
+  resolution immediates and the "1920 x 1080" label (the stock file passes).
+- Hooks: KaguTest 0x5fd1b0 (99022,n awards outfit 13+n: unlock bit n+10 through
+  the game's 99992, ch[440]=1 "new clothes", no call of the original; after
+  99993, ch[432..436] = unlock bits 10..14 and ch[437] = Santa date), equip
+  0x646bb0 and reload 0x603180 (player 0: 13..17 need bit costume-3, 18 needs
+  SeasonalEvent()==1; otherwise costume=0, anti-tamper copies refreshed by
+  0x5f4650, the loaded-variant byte 0x1488067 set to ~variant so the model
+  reloads; an equipped Santa takes the helmet off), voice 0x6e05d0, resource
+  path 0x7a31f0 and name map 0x7a5ca0 (as already documented).
+- Code patches: nine `cmp dword [costume],6` (7 bytes) become "6 or 14" (the
+  seven scope sites of ScopeChecks and the drill energy rules 0x5aa859,
+  0x5aabb3), the two ch[2501] sites 0x61762e (8 bytes) and 0x618ecf (9 bytes),
+  and the helmet refusal set at 0x5b2cfd gains 18. The game has no costume
+  range check or costume-indexed table; the unlock word is 16 bits (bit 15 free).
+
+Change:
+- outfit_rules.hpp (pure, tests/outfits_test.cpp): the PSP outfit table and
+  outfit.ini parsing (Number 13..63, Name, Model, Unlock, Tool=popon,
+  ToolModel, ToolName, Helmets=no, Voices, VoiceHelmet). outfits.hpp: reads
+  outfit.ini files found by mod_files (first folder wins), model presence,
+  dinput8.dll detection (its "Gurumin PSP Outfits" title).
+- psp_outfits.hpp: without that DLL, hooks KaguTest (99022, 99993 as the DLL)
+  and the model loader (an outfit that is locked, out of season, undefined or
+  missing its model is taken off), patches the eleven Popon checks (visual
+  sites follow the costume shown, the energy rules the equipped costume), and
+  hooks the resource path and name map on the stock functions. The helmet
+  rule reads an outfit with Helmets=no as the Swimsuit, which covers 0x5b2cfd.
+- costume.hpp: voice tables sized for 64 outfits, custom voice sets, outfit
+  models and tool names, any Tool=popon outfit takes the Samurai's paths.
+- Launcher look list: costumes 0..63 that have a name and a model; a look
+  number nothing defines gets its own item, so OK always has a selection.
+- tools/psp_outfits_to_mod.py: copies the PSP Outfits zip's game files into
+  mod\PSP Outfits (no DLL, nothing outside that folder).
+
+Runtime evidence (private game copy, UNLCK save, gameplay.txt):
+- Without dinput8.dll: `PSP outfits: Popon tool checks patched=11/11`,
+  `Samurai look resource hook=0`, `name hook=0`, `model check=0 closet=0 Popon
+  tool=1`; look 13 loaded at the title (`model=13 present=1`); custom outfit 20
+  (Model=char02b5.it3) `model=20 (Uniform copy)`; the field loaded each time.
+- With dinput8.dll: `Outfits: PSP Outfits dinput8.dll=1`, no native hooks,
+  `pspOutfitsMod=1`, custom look 20 loaded, field reached.
+- With this UNLCK save (costume 0) the field keeps the title's player model
+  (the loader skips the reload); unchanged main shows the same. The Samurai
+  look waits on the title maps, so with this save it shows from the next model
+  load in play.
+- Not tested here (needs the closet in play): equipping 13..18 natively,
+  KaguTest 99022/99993, the reload check, Helmets=no, custom voices.
+- Test conditions: the old mod_files test folder (Script Fixes map.itm, music
+  replacements) made the game close cleanly (exit code 0) about 5 s after the
+  save loaded, with every build, including unchanged main; with ModFiles=0 or a folder of outfit.ini files only, it did
+  not. Not investigated further. The fork's main still has the pre-review
+  mod_files.hpp (follows junctions), so the test copy's Loop junction was
+  renamed .Loop for these runs.
+
+PSP voices in both languages (2026-12-12): the pspv files of each PSP Outfits
+download go in "PSP Voices English" / "PSP Voices Japanese" folders (any mod
+folder); PspOutfitVoices=2/3 indexes the chosen one first, 0 uses loose pspv
+files (mod or wav\) and only without them the English, then the Japanese
+folder. The start-up index (before the launcher) now reads PspOutfitVoices too.
+Steam copy, title runs: PspOutfitVoices=3 "90 PSP voice file(s) from the PSP
+Voices Japanese folders", =2 and =0 the English folder; voices ready 13-18=111111.

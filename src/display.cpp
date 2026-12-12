@@ -2194,8 +2194,10 @@ static bool verifyExecutable() {
   return valid && count == sizeof(expected) &&
          !memcmp(digest, expected, sizeof(expected));
 }
+#include "outfits.hpp"
 #include "launcher.hpp"
 #include "costume.hpp"
+#include "psp_outfits.hpp"
 #include "vr.hpp"
 #include "settings_overlay.hpp"
 #include "avi_decoder.hpp"

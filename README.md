@@ -94,14 +94,62 @@ costume that is not unlocked in your game shows the equipped costume instead;
 the Kimono and Santa looks are offered all year. The PSP Samurai look holds its
 sword (the drill keeps working as the drill). Popon is not offered, and an
 equipped Popon or Samurai is never replaced, because the game finds extra parts
-of their models by costume number. The PSP outfits are listed when the separate
-PSP Outfits mod has put their models in `3ddata`.
+of their models by costume number. The PSP outfits are listed when their models
+are installed (in `3ddata` by the PSP Outfits mod, or in `mod`).
 
 **Seasonal outfits** (also under **More settings**) controls the Kimono and the
 PSP Santa outfit. The game offers them in the closet only on their dates: the
 Kimono on January 1–3, the Santa outfit on December 24 from 19:00 and on
 December 25. *In the closet all year* offers both on every day (the Santa
-outfit needs the PSP Outfits mod).
+outfit needs the PSP outfit files).
+
+**PSP outfits without the PSP Outfits DLL.** When the PSP Outfits mod's
+`dinput8.dll` is not in the game folder, this mod does its work: the closet
+unlocks and closet flags of the PSP map script (the Script Fixes `map.itm`), the
+check that takes off an outfit that is locked, out of season or missing its
+files, the Samurai's sword (`spscop2.it3`) and its name, and the Santa outfit's
+helmet rule. Only the outfit files are needed, for example in `mod\PSP Outfits`:
+
+```
+python tools/psp_outfits_to_mod.py Gurumin_PSP_Outfits_ENG.zip "<game folder>"
+```
+
+copies the zip's models there and its voices into `PSP Voices English` or
+`PSP Voices Japanese` (by the zip's name; see PSP outfit voices below), and
+leaves its `dinput8.dll` out. Run it for both zips to have both languages. It
+also leaves out the zip's `bin\map.itm`, because a copy in `mod` would replace
+the game folder's script, which may be newer (Script Fixes). Add `--with-map`
+when the game folder still has the original `map.itm`. With
+the DLL in the game folder, the DLL keeps doing this work as before.
+
+**Custom outfits.** An `outfit.ini` anywhere in a mod folder adds an outfit
+(numbers 19 to 63) or changes a PSP outfit (13 to 18). One file per outfit;
+put it in a folder with the outfit's files:
+
+```ini
+[Outfit]
+Number=21                ; required: 19..63, or 13..18 to change a PSP outfit
+Name=Pirate Coat
+Model=pirate.it3         ; default char02b<Number>.it3, from mod or 3ddata
+Unlock=always            ; always (default), christmas, newyear, or a bit 0..15
+                         ;   of the game's unlock word
+Tool=popon               ; holds Popon's scope tool, like the Samurai's sword
+ToolModel=cutlass.it3    ; used instead of spscop.it3 (needs Tool=popon)
+ToolName=Old Cutlass     ; shown instead of "Drill" (needs Tool=popon)
+Helmets=no               ; refuses helmets, like the Santa outfit
+Voices=p00,p01,p02,p03,p04,p05,p06,p07,p08,p09,p10,p11,p12,p13,p14
+                         ; 15 wav\*.itm files for the voice ids 151..165
+VoiceHelmet=any          ; any (default) or the helmet item they need
+```
+
+A custom outfit is a look: pick it with `CostumeLook=<Number>` in
+`GuruminModern.ini` (the launcher list shows the game's and PSP outfits). The
+model loads when it exists, and stats and effects follow the equipped costume as
+with every look. A map script can also equip one with `KaguTest(20070, <Number>)`;
+without the PSP Outfits DLL, an outfit number whose `outfit.ini` or model is
+missing is taken off again at the next model load, so a save never loads a model
+that is not there.
+`GuruminModern.log` lists each outfit file read and why one is not used.
 
 **Text font** (also under **More settings**) draws the dialogue boxes, speech
 bubbles, menus and subtitles with a TrueType font at your screen resolution
@@ -191,10 +239,11 @@ folders as you like; delete a file to get the game's own back.
   PNG and JPEG images in `mod` are a texture pack of the lowest priority.
 - `.txt`, `.ini`, `.md`, `.dll`, `.exe` and `.log` files and names starting with a
   dot are ignored, so a mod's readme can sit next to its files.
-- The PSP Outfits mod's `dinput8.dll` stays next to the game; its models
-  (`3ddata\char02b13.it3` to `char02b18.it3`, `spscop*.it3`), voices
-  (`wav\pspv*.itm`) and `bin\map.itm` can go in `mod`. Other programs that read
-  game files (such as that DLL) get the replacements too.
+- The PSP Outfits mod's models (`3ddata\char02b13.it3` to `char02b18.it3`,
+  `spscop*.it3`), voices (`wav\pspv*.itm`) and `bin\map.itm` can go in `mod`;
+  its `dinput8.dll` is optional (see *PSP outfits without the PSP Outfits DLL*).
+  Other programs that read game files (such as that DLL) get the replacements too.
+- `outfit.ini` files describe custom outfits (see *Custom outfits*).
 - *mod folder + log opened files* writes `GuruminModern-files.log`: every file
   the game opens and the replacement it got, to find the name to replace.
 
@@ -373,12 +422,23 @@ rows for costumes 7–12 in the same way, into the empty rows from 1054 on, and
 never changes `map.itm` on disk.
 
 **PSP outfit voices** (More settings) chooses the voices of costumes 13–18:
-the PSP Outfits mod's `pspv` files (English or Japanese, whichever zip you
-installed) or the English PSP lines that ship unused with the Steam game
-(`vse28` Vampire, `vse24` Samurai, `vse25` Princess, `vse23` Armor, `vse29`
-Witch). The Santa outfit's lines are on neither PSP disc, so it always uses
-the `pspv` files. The costume look list marks costumes as "(locked)" once the
-game has run with the mod and saved your unlocks. Without the PSP Outfits mod, costumes 13–18
+
+- *PSP Outfits mod files* (default): the `pspv` files as installed (English or
+  Japanese, whichever zip you installed). Without them, the English voice
+  folder, then the Japanese one.
+- *English (game files)*: the English PSP lines that ship unused with the Steam
+  game (`vse28` Vampire, `vse24` Samurai, `vse25` Princess, `vse23` Armor,
+  `vse29` Witch).
+- *English PSP* or *Japanese PSP*: the `pspv` files in a `PSP Voices English`
+  or `PSP Voices Japanese` folder anywhere in a mod folder, for example
+  `mod\PSP Outfits\PSP Voices Japanese\wav\pspv1331.itm`. Keep both to switch
+  between them; only the chosen folder is used. `tools/psp_outfits_to_mod.py`
+  puts the ENG zip's voices in the English folder and the JP zip's in the
+  Japanese one.
+
+The Santa outfit's lines are on neither PSP disc, so it always uses the `pspv`
+files. The costume look list marks costumes as "(locked)" once the
+game has run with the mod and saved your unlocks. Without the PSP outfit files, costumes 13–18
 are not offered as looks; costumes 0–12 work with the PC game's files alone.
 
 
@@ -556,7 +616,8 @@ GURUMIN_STOCK_DIR='/path/to/Gurumin A Monstrous Adventure' python3 tests/install
 
 The fixture accepts stock executables or verified `.guruminfix-original` sidecars.
 It creates temporary copies and never changes the live installation. The C++
-portable tests are under `tests/`; `native_render_test.cpp` exercises the actual
+portable tests are under `tests/` (`outfits_test.cpp` covers the `outfit.ini`
+rules); `native_render_test.cpp` exercises the actual
 proxy with a fake game image under Windows or Wine. See `MODLOG.md` for
 reverse-engineering and validation notes.
 

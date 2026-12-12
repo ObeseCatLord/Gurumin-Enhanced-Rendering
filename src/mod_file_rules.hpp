@@ -117,6 +117,19 @@ inline bool modFileIgnored(const std::string &name) {
   return false;
 }
 
+// The PSP outfit voices of one language, in a folder of that name anywhere in a
+// mod folder. Only the chosen language's folder is used.
+enum class PspVoiceFolder { None, English, Japanese };
+constexpr const char *PspVoiceFolderEnglish = "PSP Voices English",
+                     *PspVoiceFolderJapanese = "PSP Voices Japanese";
+inline PspVoiceFolder pspVoiceFolder(const std::string &folderName) {
+  if (sameNoCase(folderName.c_str(), PspVoiceFolderEnglish))
+    return PspVoiceFolder::English;
+  if (sameNoCase(folderName.c_str(), PspVoiceFolderJapanese))
+    return PspVoiceFolder::Japanese;
+  return PspVoiceFolder::None;
+}
+
 // CRT open modes that only read ("rb", "rt", "r").
 inline bool crtModeReadsOnly(const char *mode) {
   return mode && strchr(mode, 'r') && !strchr(mode, 'w') && !strchr(mode, 'a') &&

@@ -347,7 +347,8 @@ int main() {
   // Costume look: only an unlocked, present, non-structural look replaces the model.
   assert(validCostumeLook(-1) && validCostumeLook(0) && validCostumeLook(18));
   assert(validCostumeLook(14) && costumeModel(0, 14, 0x800, true) == 14);
-  assert(!validCostumeLook(6) && !validCostumeLook(19) &&
+  assert(validCostumeLook(19) && validCostumeLook(63) && costumeModel(0, 19, 0, true) == 19);
+  assert(!validCostumeLook(6) && !validCostumeLook(64) &&
          !validCostumeLook(-2));
   assert(costumeModel(0, -1, ~0u, true) == 0);
   assert(costumeModel(0, 12, 0x200, true) == 12);
@@ -383,7 +384,12 @@ int main() {
          !costumeKnownLocked(17, 0x51ff) && !costumeKnownLocked(7, 0) && !costumeKnownLocked(18, 0) &&
          costumeKnownLocked(1, 0) && !costumeKnownLocked(1, 1));
   assert(titleMap(0) && titleMap(1) && !titleMap(12));
-  assert(validPspOutfitVoices(0) && validPspOutfitVoices(1) && !validPspOutfitVoices(2));
+  assert(validPspOutfitVoices(0) && validPspOutfitVoices(1) && validPspOutfitVoices(3) &&
+         !validPspOutfitVoices(4) && !validPspOutfitVoices(-1));
+  assert(pspVoiceFolder("psp voices english") == PspVoiceFolder::English &&
+         pspVoiceFolder("PSP Voices Japanese") == PspVoiceFolder::Japanese &&
+         pspVoiceFolder("PSP Voices") == PspVoiceFolder::None &&
+         pspVoiceFolder("wav") == PspVoiceFolder::None);
   // Sharp text replays the rasterizer's layout (0x7a2790 / 0x7a3720).
   auto stored = [](unsigned code) { return code == 0x8261 ? 7 : 10; };
   auto ab = layoutGameText("\x82\x60\x82\x61", 0x0fff, 9, stored);
