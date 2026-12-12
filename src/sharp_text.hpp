@@ -7,23 +7,35 @@
 // (0x78ae20, clipped 0x71d180). The hook lets the game do all of that and
 // renders the same layout into a texture `scale` times larger; the quad is
 // drawn with that texture and the UVs rescaled, so layout never changes.
+// Menus draw more lines than the game's 32 slots hold, so the game redraws the
+// same lines every frame; finished lines are kept by text and colour (and
+// style) and reused, and each is only as wide as its text.
 #include "sharp_text_layout.hpp"
 
 namespace sharp_text {
 constexpr uintptr_t RasterizeRva = 0x3a2790, ResourceTable = 0x198f6a0,
                     DeviceTextures = 0x1dff508; // 0x7a11e0's cache, 0x200 entries
-constexpr int Slots = 32, CellRows = 17, TextureRows = 18;
+constexpr int Slots = 32, CellRows = 17, TextureRows = 18, RenderedLines = 128,
+              ColumnStep = 32, ColumnMargin = 8;
 constexpr unsigned ResourceCount = 1600, ResourceStride = 0x38;
 // Font object fields (relative to the object).
 constexpr unsigned SlotBuffers = 0xc, SlotTextures = 0x208c, FontRecords = 0x238c,
                    FontRecordsYen = 0x2390, DigitWidth = 0x2398;
-struct Slot {
-  IDirect3DTexture9 *texture = nullptr; // ours, 640*scale x 18*scale
-  void **resource = nullptr;           // the game's slot texture resource
+// A line drawn with the TrueType font.
+struct RenderedLine {
+  std::string key;                      // text, colour and style; empty when unused
+  IDirect3DTexture9 *texture = nullptr; // columns*scale x 18*scale texels
+  int columns = 0;                      // game columns (of 640) the texture covers
   int scale = 0;
-  bool valid = false;
+  unsigned lastUse = 0;
+};
+struct Slot {
+  void **resource = nullptr; // the game's slot texture resource
+  int line = -1;             // index into renderedLines
 };
 static Slot slots[Slots];
+static RenderedLine renderedLines[RenderedLines];
+static unsigned useCounter;
 static IDirect3DDevice9 *device;
 static HDC dc;
 static HBITMAP bitmap;
@@ -36,7 +48,7 @@ using RasterizeFn = unsigned(__thiscall *)(void *, void *, int, int, const char 
                                            unsigned, void *);
 static RasterizeFn rasterize;
 static bool installed;
-static unsigned lines, substitutions, layoutMismatches;
+static unsigned lines, reusedLines, substitutions, layoutMismatches;
 
 // The texture 0x7a58b0 binds for a resource: entry[0], or for resources with
 // entry[7] set (the text slots) the device copy 0x7a11e0 keeps for entry[5].
@@ -135,22 +147,66 @@ static int advance(wchar_t c) {
   advances[c] = width;
   return width;
 }
-static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
-  int width = 640 * scale, height = TextureRows * scale;
-  if (slot.texture && slot.scale != scale) {
-    slot.texture->Release();
-    slot.texture = nullptr;
+static void releaseRenderedLines() {
+  for (auto &rendered : renderedLines) {
+    if (rendered.texture)
+      rendered.texture->Release();
+    rendered = {};
   }
-  if (!slot.texture &&
-      FAILED(device->CreateTexture(width, height, 1, 0, D3DFMT_A8R8G8B8,
-                                   D3DPOOL_MANAGED, &slot.texture, nullptr))) {
-    slot.texture = nullptr;
-    return false;
+  for (auto &slot : slots)
+    slot.line = -1;
+}
+// The game columns a line's texture needs: the text plus room for letters
+// reaching past their box and the edge, in steps so textures get reused.
+static int textureColumns(const gurumin::TextLine &line) {
+  int columns = (line.width + ColumnMargin + ColumnStep - 1) / ColumnStep * ColumnStep;
+  return std::min(640, std::max(ColumnStep, columns));
+}
+// Draws the characters (0 = none) at their left edges in one GDI call, each
+// character's advance being the distance to the next one drawn.
+static bool drawCharacters(const std::vector<wchar_t> &characters, const std::vector<int> &left) {
+  std::vector<wchar_t> text;
+  std::vector<INT> distances;
+  int firstLeft = 0, previousLeft = 0;
+  for (size_t i = 0; i < characters.size(); ++i) {
+    if (!characters[i])
+      continue;
+    if (text.empty())
+      firstLeft = left[i];
+    else
+      distances.back() = left[i] - previousLeft;
+    previousLeft = left[i];
+    text.push_back(characters[i]);
+    distances.push_back(0);
   }
-  slot.scale = scale;
+  if (text.empty())
+    return true;
+  return ExtTextOutW(dc, firstLeft, top, 0, nullptr, text.data(), UINT(text.size()),
+                     distances.data());
+}
+static bool render(RenderedLine &rendered, const gurumin::TextLine &line, int scale) {
+  int columns = textureColumns(line);
+  int width = columns * scale, height = TextureRows * scale, bitmapWidth = 640 * scale;
+  if (rendered.texture && (rendered.scale != scale || rendered.columns < columns)) {
+    rendered.texture->Release();
+    rendered.texture = nullptr;
+  }
+  if (!rendered.texture) {
+    if (FAILED(device->CreateTexture(width, height, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED,
+                                     &rendered.texture, nullptr))) {
+      rendered.texture = nullptr;
+      return false;
+    }
+    rendered.columns = columns;
+    rendered.scale = scale;
+  }
+  // A reused texture may be wider than this line; it is cleared to its width.
+  columns = rendered.columns;
+  width = columns * scale;
   if (!prepareGdi(scale))
     return false;
-  memset(bits, 0, size_t(width) * height * 4);
+  for (int y = 0; y < height; ++y)
+    memset(bits + size_t(y) * bitmapWidth, 0, size_t(width) * 4);
   std::vector<wchar_t> characters(line.glyphs.size(), 0);
   std::vector<int> advances(line.glyphs.size(), 0);
   for (size_t i = 0; i < line.glyphs.size(); ++i) {
@@ -171,12 +227,7 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
     advances[i] = characters[i] ? advance(c) : (glyph.width + 1) * scale;
   }
   auto left = gurumin::placeSharpGlyphs(line.glyphs, advances, scale, advance(L' '));
-  bool drewLine = true;
-  for (size_t i = 0; i < line.glyphs.size(); ++i)
-    if (characters[i] && !TextOutW(dc, left[i], top, &characters[i], 1)) {
-      drewLine = false;
-      break;
-    }
+  bool drewLine = drawCharacters(characters, left);
   GdiFlush();
   if (!drewLine)
     return false;
@@ -197,8 +248,9 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
     for (int x = std::max(0, glyph.x); x < std::min(640, glyph.x + glyph.width + 1); ++x)
       color[x] = (color[x] & 0xff000000) | (gurumin::argb4444To8888(glyph.color) & 0xffffff);
   std::vector<uint8_t> coverage(size_t(width) * height);
-  for (size_t i = 0; i < coverage.size(); ++i)
-    coverage[i] = uint8_t((bits[i] >> 8) & 0xff);
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x)
+      coverage[size_t(y) * width + x] = uint8_t((bits[size_t(y) * bitmapWidth + x] >> 8) & 0xff);
   // The edge reaches about one screen pixel at any scale; the shadow falls
   // one game texel away.
   int reach = modernSettings.sharpTextEdge == gurumin::SharpTextShadow ? scale
@@ -207,7 +259,7 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
                                                        : gurumin::SharpTextPlain;
   auto edge = gurumin::sharpTextEdgeAlpha(coverage, width, height, edgeStyle, reach);
   D3DLOCKED_RECT locked{};
-  if (FAILED(slot.texture->LockRect(0, &locked, nullptr, 0)))
+  if (FAILED(rendered.texture->LockRect(0, &locked, nullptr, 0)))
     return false;
   for (int y = 0; y < height; ++y) {
     auto row = reinterpret_cast<uint32_t *>(static_cast<unsigned char *>(locked.pBits) +
@@ -223,8 +275,39 @@ static bool render(Slot &slot, const gurumin::TextLine &line, int scale) {
       row[x] = (alpha << 24) | (texel & 0xffffff);
     }
   }
-  slot.texture->UnlockRect(0);
+  rendered.texture->UnlockRect(0);
   return true;
+}
+// Everything besides the text and colour that changes how a line looks.
+static std::string lineKey(const char *text, unsigned color, int scale) {
+  char style[96];
+  snprintf(style, sizeof(style), "\x01%04x %d %d %d %d %s", color & 0xffff, scale,
+           modernSettings.sharpTextSize, modernSettings.sharpTextEdge,
+           modernSettings.sharpTextBold, modernSettings.sharpTextFont);
+  return std::string(text) + style;
+}
+static bool usedBySlot(int line) {
+  for (const auto &slot : slots)
+    if (slot.line == line)
+      return true;
+  return false;
+}
+// The rendered line for `key`: the one already drawn, or a free or least
+// recently used one (never one a slot still shows) that the caller draws.
+static int findRenderedLine(const std::string &key, bool &found) {
+  int unused = -1;
+  for (int i = 0; i < RenderedLines; ++i) {
+    if (renderedLines[i].key == key) {
+      found = true;
+      return i;
+    }
+    if (usedBySlot(i))
+      continue;
+    if (unused < 0 || renderedLines[i].lastUse < renderedLines[unused].lastUse)
+      unused = i;
+  }
+  found = false;
+  return unused;
 }
 static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int x,
                                          int y, const char *text, unsigned color,
@@ -241,7 +324,7 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
   if (index < 0 || !records)
     return width;
   Slot &slot = slots[index];
-  slot.valid = false;
+  slot.line = -1;
   auto yen = *reinterpret_cast<const uint16_t *const *>(base + FontRecordsYen);
   int digitWidth = *reinterpret_cast<int *>(base + DigitWidth);
   auto stored = [&](unsigned code) {
@@ -259,11 +342,7 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
   if (!d)
     return width;
   if (d != device) { // a new device: our textures belonged to the old one
-    for (auto &s : slots) {
-      if (s.texture)
-        s.texture->Release();
-      s = {};
-    }
+    releaseRenderedLines();
     device = d;
     D3DCAPS9 caps{};
     maxTextureWidth = SUCCEEDED(d->GetDeviceCaps(&caps)) ? int(caps.MaxTextureWidth) : 2048;
@@ -274,13 +353,28 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
   auto entry = reinterpret_cast<void **>(gameBase + ResourceTable + resource * ResourceStride);
   int scale = gurumin::sharpTextScale(int(outputHeight), maxTextureWidth);
   slot.resource = entry;
-  slot.valid = render(slot, line, scale);
-  if (diagnostics && lines < 40)
-    log("Sharp text line slot=%d width=%u scale=%d color=%04x managed=%d ok=%d "
-        "text=%.80s",
-        index, width, scale, color & 0xffff, reinterpret_cast<int *>(entry)[7] != 0,
-        slot.valid, text);
-  ++lines;
+  std::string key = lineKey(text, color, scale);
+  bool found = false;
+  int chosen = findRenderedLine(key, found);
+  if (chosen < 0)
+    return width;
+  RenderedLine &rendered = renderedLines[chosen];
+  if (!found) {
+    rendered.key.clear();
+    if (!render(rendered, line, scale))
+      return width;
+    rendered.key = key;
+    ++lines;
+  } else {
+    ++reusedLines;
+  }
+  rendered.lastUse = ++useCounter;
+  slot.line = chosen;
+  if (diagnostics && lines + reusedLines < 40)
+    log("Sharp text line slot=%d width=%u scale=%d color=%04x managed=%d reused=%d "
+        "columns=%d text=%.80s",
+        index, width, scale, color & 0xffff, reinterpret_cast<int *>(entry)[7] != 0, found,
+        rendered.columns, text);
   return width;
 }
 // Called for every native DrawPrimitiveUP; draws a text quad with the sharp
@@ -295,24 +389,28 @@ static bool draw(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, UINT count,
     return false;
   Slot *slot = nullptr;
   for (auto &s : slots)
-    if (s.valid && s.texture && boundTexture(s.resource) == bound)
+    if (s.line >= 0 && renderedLines[s.line].texture && boundTexture(s.resource) == bound)
       slot = &s;
   if (!slot) {
     bound->Release();
     return false;
   }
+  RenderedLine &rendered = renderedLines[slot->line];
   alignas(float) unsigned char copy[4 * 32];
   memcpy(copy, data, sizeof(copy));
-  float vScale = 32.f / TextureRows; // UVs address the game's 640x32 texture
-  for (int i = 0; i < 4; ++i)
+  // UVs address the game's 640x32 texture.
+  float uScale = 640.f / float(rendered.columns), vScale = 32.f / TextureRows;
+  for (int i = 0; i < 4; ++i) {
+    reinterpret_cast<float *>(copy + i * 32)[6] *= uScale;
     reinterpret_cast<float *>(copy + i * 32)[7] *= vScale;
+  }
   DWORD minFilter = 0, magFilter = 0, mipFilter = 0, addressU = 0, addressV = 0;
   if (FAILED(d->GetSamplerState(0, D3DSAMP_MINFILTER, &minFilter)) ||
       FAILED(d->GetSamplerState(0, D3DSAMP_MAGFILTER, &magFilter)) ||
       FAILED(d->GetSamplerState(0, D3DSAMP_MIPFILTER, &mipFilter)) ||
       FAILED(d->GetSamplerState(0, D3DSAMP_ADDRESSU, &addressU)) ||
       FAILED(d->GetSamplerState(0, D3DSAMP_ADDRESSV, &addressV)) ||
-      FAILED(d->SetTexture(0, slot->texture))) {
+      FAILED(d->SetTexture(0, rendered.texture))) {
     bound->Release();
     return false;
   }
@@ -333,7 +431,7 @@ static bool draw(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, UINT count,
     auto f = reinterpret_cast<const float *>(copy);
     auto g = reinterpret_cast<const float *>(copy + 3 * 32);
     log("Sharp text draw slot=%d scale=%d xy=%.1f,%.1f..%.1f,%.1f uv=%.4f,%.4f..%.4f,%.4f",
-        int(slot - slots), slot->scale, f[0], f[1], g[0], g[1], f[6], f[7], g[6], g[7]);
+        int(slot - slots), rendered.scale, f[0], f[1], g[0], g[1], f[6], f[7], g[6], g[7]);
   }
   ++substitutions;
   return true;

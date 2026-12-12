@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Sharp text no longer slows menus down.** Menus show more lines than the
+  game's 32-line text cache holds, so the game redrew the same lines every
+  frame (up to 600 a second, about 1 ms each at 1080p). Sharp text now keeps
+  the lines it has drawn and reuses them, makes each only as wide as its text
+  and draws a line in one call; a new line costs about a quarter of the time.
+
 ## 1.12.0 — 2026-12-12
 
 - **PSP outfits without the PSP Outfits DLL.** When its `dinput8.dll` is not in

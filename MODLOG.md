@@ -1362,3 +1362,18 @@ only read access; no delete-on-close, CRT mode `D` refused). Merged into the
 fork's mod files (language folders, outfit.ini, PSP voice folders):
 `updateSettings(mode, modFolders, languageFolders, pspVoices)`;
 tests/mod_files_test.cpp gained a PSP voice folder test and passes.
+
+2026-12-12: sharp text speed in menus
+- Measured at 1080p (scale 3): each line took about 1 ms to draw (TextOutW per
+  letter about 0.4 ms, the 640-column clear/convert/upload the rest), and the
+  save and main menus rasterized 270-610 lines a second (the font object's 32
+  slots are fewer than the lines a menu shows, so slots are rewritten every
+  frame): up to 0.7 s of every second.
+- src/sharp_text.hpp keeps 128 drawn lines keyed by text, colour, scale and
+  style, least recently used replaced (never one a slot shows). Menus then
+  drew 0-25 new lines a second and reused the rest (958 in the busiest second).
+- Line textures are as wide as the line (32-column steps, 8 columns margin);
+  U is scaled by 640/columns. Letters are drawn in one ExtTextOutW with the
+  advances as distances; against TextOutW per letter, 4 of 40 test strings
+  differed by 1-2 pixels where letters overlap.
+
