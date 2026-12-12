@@ -1322,6 +1322,7 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
 #include "unicode_text.hpp"
 #include "menu_text.hpp"
 #include "sharp_text.hpp"
+#include "item_caption.hpp"
 #include "mod_files.hpp"
 #include "textures.hpp"
 #include "movies.hpp"
@@ -1427,6 +1428,7 @@ static void installNativeHooks() {
     nativeHooksInstalled = true;
     unicode_text::fixDigitWidthTest();
     sharp_text::install();
+    item_caption::install();
     movies::install();
   }
 }

@@ -7,6 +7,7 @@
 #include "../src/settings_overlay_menu.hpp"
 #include "../src/mod_file_rules.hpp"
 #include "../src/menu_text_rules.hpp"
+#include "../src/item_caption_layout.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -138,6 +139,25 @@ static void testMenuTranslation() {
   assert(menuGameText("Atr\xc3\xa1s, Esc_[01", code, missing) == "Atr\x85\x40s\x81\x43 Esc_[01");
   assert(missing.empty());
   assert(menuGameText("a\xc3\xb1", code, missing) == "a" && missing == L"\xf1");
+}
+static void testItemCaption() {
+  auto abilities = splitAbilities("Immune\x81\x45Money x3\x81\x45\x82\x60" "B");
+  assert(abilities.size() == 3 && abilities[1] == "Money x3" && abilities[2] == "\x82\x60" "B");
+  assert(splitAbilities("One").size() == 1);
+  assert(prefixUpToTab("\x82k\x82\x96\x81" "D2s042Effect:") == "\x82k\x82\x96\x81" "D2s042");
+  assert(prefixUpToTab("Effect:").empty());
+  // Every byte is 10 px at scale 1; the box leaves 200 px after the line's start.
+  auto width = [](const std::string &text, float scale) { return int(text.size() * 10 * scale); };
+  CaptionBox box{389, 444, 200, 17, 0.8f, 0.6f, 0.05f};
+  auto one = layoutCaption("Lv:", {"AAAA", "BBBB"}, box, 396, 418, width);
+  assert(one.fits && one.scale == 0.8f && one.effectLines.size() == 1 &&
+         one.effectLines[0] == "Lv:AAAA\x81\x45" "BBBB" && one.descriptionY == 396 && one.firstEffectY == 418);
+  auto two = layoutCaption("Lv:", {"AAAAAAAAAAAA", "BBBBBBBBBBBB"}, box, 396, 418, width);
+  assert(two.fits && two.scale == 0.8f && two.effectLines.size() == 2 &&
+         two.effectLines[1] == "BBBBBBBBBBBB" && two.descriptionY < 396 &&
+         two.firstEffectY > two.descriptionY);
+  auto many = layoutCaption("Lv:", {std::string(40, 'A'), "B"}, box, 396, 418, width);
+  assert(!many.fits && many.scale < 0.61f);
 }
 int main() {
   auto modes = resolutionChoices({3440, 1440}, {3440, 1440});
@@ -501,21 +521,21 @@ int main() {
   }
   assert(sharpTextCharacter(0xff21, true) == 0xff21);
   // Two touching boxes of 10+1 texels at scale 2 (span 44 px): natural
-  // advances 20+20 are spread by 1.1 and centred; a separate word starts anew.
+  // advances 20+20 stay as they are; a separate word starts at its own box.
   std::vector<TextGlyph> runGlyphs = {{0, 10, 0x8260, 0}, {11, 10, 0x8261, 0}, {40, 10, 0x8262, 0}};
   auto placed = placeSharpGlyphs(runGlyphs, {20, 20, 22}, 2);
-  assert(placed[0] == 1 && placed[1] == 23 && placed[2] == 80);
-  auto tight = placeSharpGlyphs({{4, 10, 0x8260, 0}}, {60}, 2); // too wide: k 0.8, centred
-  assert(tight[0] == -11);
-  auto narrowStart = placeSharpGlyphs({{0, 10, 0x8260, 0}}, {10}, 2); // k 1.3, left edge kept
-  assert(narrowStart[0] == 2);
+  assert(placed[0] == 0 && placed[1] == 20 && placed[2] == 80);
+  auto tight = placeSharpGlyphs({{4, 10, 0x8260, 0}}, {60}, 2); // too wide: k 0.8 from the box
+  assert(tight[0] == 2);
+  auto narrowStart = placeSharpGlyphs({{0, 10, 0x8260, 0}}, {10}, 2); // narrow: not spread
+  assert(narrowStart[0] == 0);
   // Across a 6-texel space (12 px natural): boxes 0..10, 11..21, 28..38 span
-  // 78 px; natural 20+20+12+20 = 72, spread by 78/72.
+  // 78 px; natural 20+20+12+20 = 72 keeps its spacing.
   std::vector<TextGlyph> spaced = {{0, 10, 0x8260, 0}, {11, 10, 0x8261, 0}, {28, 10, 0x8262, 0}};
   auto merged = placeSharpGlyphs(spaced, {20, 20, 20}, 2, 12);
-  assert(merged[0] == 1 && merged[1] == 22 && merged[2] == 57);
+  assert(merged[0] == 0 && merged[1] == 20 && merged[2] == 52);
   auto separate = placeSharpGlyphs(spaced, {20, 20, 20}, 2);
-  assert(separate[2] == 57 && separate[1] == 23);
+  assert(separate[2] == 56 && separate[1] == 20);
   ModernSettings textDefaults;
   assert(!textDefaults.sharpText && !strcmp(textDefaults.sharpTextFont, "MS PGothic"));
   {
@@ -659,4 +679,5 @@ int main() {
   assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));
   testModFiles();
   testMenuTranslation();
+  testItemCaption();
 }

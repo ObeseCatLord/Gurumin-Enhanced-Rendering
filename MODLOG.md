@@ -1377,3 +1377,23 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
   advances as distances; against TextOutW per letter, 4 of 40 test strings
   differed by 1-2 pixels where letters overlap.
 
+2026-12-12: item captions without scrolling, sharp text spacing
+- Item_DrawCaption (EN 0x5cdf70, gurumin-decomp decomp_en/src/item_caption.cpp)
+  shows `backBufferWidth / 2.6 / 9.2` characters of the ability list and
+  scrolls the rest. At 1080p with RenderScale 150 that let 744-780 texel lines
+  through: past the description box (game x 131-477, y 389-444 on the status
+  screen, measured at 1920x1080) and past the 640-texel text texture.
+- src/item_caption.hpp sets the back buffer width (0x908b0c) for the call: huge
+  on the status screen (x 0, width 0), 640 elsewhere (the shop then behaves as
+  at 640x480). DrawText does not read it. On the status screen the description
+  (DrawOutlined 0x790d10 at y 0x18c) is held, the ability list is taken from the
+  game's measuring DrawString (0x7a2c60, colour/x/y 0), and the effect line (y
+  0x1a2) is redrawn wrapped (src/item_caption_layout.hpp): lines start at the
+  prefix's tab code (s042, x 47.7), scale 0.8 down to 0.6 in steps of 0.05.
+- The flicker to the bitmap font: "%" is not one of the rasterizer's single
+  bytes, so "% " was a two-byte code that MultiByteToWideChar rejects and the
+  whole line was left to the bitmap font. Codes with a lead byte < 0x80 are now
+  drawn as that ASCII character.
+- placeSharpGlyphs no longer spreads narrow fonts (k capped at 1, was 1.3) and
+  starts every run at the game's x (later runs were centred in their span).
+

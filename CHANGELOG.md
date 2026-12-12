@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Item captions no longer scroll.** On the status screen the "Lv. Effect:"
+  ability list ran past its box at high resolutions (the game sized its window
+  from the back buffer width) and scrolled. The abilities now wrap onto more
+  lines at the "・" separators, starting under "Effect:", and get smaller only
+  when three lines would not fit; the shop's caption scrolls as at 640x480.
+- **Sharp text keeps the font's letter spacing.** Fonts narrower than the
+  bitmap font (Noto Sans, for example) were spread to its width, which left
+  gaps between letters; now a line starts where the game puts it and keeps the
+  font's spacing (wider fonts are still tightened). Fix: a line with "%" (such
+  as "10% Shop Discount") fell back to the bitmap font.
 - **Sharp text no longer slows menus down.** Menus show more lines than the
   game's 32-line text cache holds, so the game redrew the same lines every
   frame (up to 600 a second, about 1 ms each at 1080p). Sharp text now keeps

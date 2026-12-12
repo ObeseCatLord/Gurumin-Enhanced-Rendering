@@ -213,7 +213,11 @@ static bool render(RenderedLine &rendered, const gurumin::TextLine &line, int sc
     const auto &glyph = line.glyphs[i];
     char bytes[2] = {char(glyph.code >> 8), char(glyph.code & 0xff)};
     wchar_t c = unicode_text::character(glyph.code);
-    if (!c) {
+    if (!c && (glyph.code >> 8) < 0x80) {
+      // ASCII the game reads as the first byte of a character ('%' in "10%
+      // Shop Discount" with the space after it): its first byte as typed.
+      c = wchar_t(glyph.code >> 8);
+    } else if (!c) {
       if (MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, bytes, 2, &c, 1) != 1)
         return false;
       // Full-width forms only where the font draws them about as wide as the

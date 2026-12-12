@@ -139,12 +139,12 @@ TextLine layoutGameText(const char *text, unsigned color, int digitWidth,
   line.width = x;
   return line;
 }
-// Left pixel of each glyph at `scale`. A run of glyphs keeps the font's own
-// advances (`advances`, pixels), spread or tightened to fill the run's span in
-// the game layout (centred in it, or from the line's left edge), so lines keep their place while letters
-// keep the font's spacing. With `spaceAdvance` (the font's width of the game's
-// 6-texel space, pixels) runs continue across spaces, so a narrower font
-// spreads its spare room over the whole line instead of between words.
+// Left pixel of each glyph at `scale`. A run of glyphs starts where the game
+// puts it and keeps the font's own advances (`advances`, pixels); a font wider
+// than the bitmap font is tightened to the run's span in the game layout (to
+// 80 % at most), a narrower one keeps its spacing (spreading its letters to
+// the bitmap font's width looked gappy). With `spaceAdvance` (the font's width
+// of the game's 6-texel space, pixels) runs continue across spaces.
 inline std::vector<int> placeSharpGlyphs(const std::vector<TextGlyph> &glyphs,
                                          const std::vector<int> &advances, int scale,
                                          int spaceAdvance = -1) {
@@ -166,10 +166,8 @@ inline std::vector<int> placeSharpGlyphs(const std::vector<TextGlyph> &glyphs,
     for (std::size_t i = first; i < end; ++i)
       natural += advances[i] + (i > first ? gapAdvance(i) : 0.);
     double k = natural > 0 ? span / natural : 1;
-    k = k < .8 ? .8 : k > 1.3 ? 1.3 : k;
-    // Runs that start the line keep its left edge (menus and dialogue are
-    // left-aligned); later runs are centred in their span.
-    double x = glyphs[first].x * scale + (glyphs[first].x <= 1 ? 0. : (span - natural * k) / 2);
+    k = k < .8 ? .8 : k > 1 ? 1 : k;
+    double x = glyphs[first].x * scale;
     for (std::size_t i = first; i < end; ++i) {
       if (i > first)
         x += gapAdvance(i) * k;
