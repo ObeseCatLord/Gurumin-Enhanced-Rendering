@@ -130,10 +130,9 @@ inline PspVoiceFolder pspVoiceFolder(const std::string &folderName) {
   return PspVoiceFolder::None;
 }
 
-// CRT open modes that only read ("rb", "rt", "r").
+// CRT open modes that only read ("rb", "rt", "r"). MSVC's D deletes on close.
 inline bool crtModeReadsOnly(const char *mode) {
-  return mode && strchr(mode, 'r') && !strchr(mode, 'w') && !strchr(mode, 'a') &&
-         !strchr(mode, '+');
+  return mode && mode[0] == 'r' && !strpbrk(mode, "wa+D");
 }
 // mmioOpen flags of a plain read open: not MMIO_WRITE (1), MMIO_READWRITE (2),
 // MMIO_CREATE (0x1000), MMIO_PARSE (0x100), MMIO_DELETE (0x200),

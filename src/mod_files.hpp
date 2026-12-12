@@ -13,11 +13,13 @@
 // file is read, so a pack's PNG wins over an .iti in a mod folder; images in
 // mod folders are a texture pack of the lowest priority (textures.hpp).
 #include "mod_file_rules.hpp"
+#include <atomic>
 #include <map>
 #include <mmsystem.h>
 
 namespace mod_files {
 constexpr uintptr_t FsopenRva = 0x3e2d39, ItmTableRva = 0x44f5e8, ItmKeyRva = 0x44f62c;
+constexpr int MaxFolderDepth = 16; // sub-folder levels below a mod folder
 using FsopenFn = FILE *(__cdecl *)(const char *, const char *, int);
 using MmioOpenFn = HMMIO(WINAPI *)(LPSTR, LPMMIOINFO, DWORD);
 using CreateFileAFn = HANDLE(WINAPI *)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
@@ -55,11 +57,29 @@ struct Replacement {
 static std::map<std::string, Replacement> replacements; // modFileKey -> file
 static std::vector<std::string> folderPaths;            // absolute, by priority
 static std::vector<std::string> outfitFiles;            // outfit.ini files, by priority
-static int activeMode = gurumin::ModFilesOff;
+// Written under the state lock; the hooks read it without the lock only to skip
+// work while mod files are off, and again under the lock before a lookup.
+static std::atomic<int> activeMode{gurumin::ModFilesOff};
+static bool modFilesOn() { return activeMode != gurumin::ModFilesOff; }
 static std::string activeFolders;
 static gurumin::PspVoiceFolder activeVoices = gurumin::PspVoiceFolder::None;
 static bool hooked;
-static CRITICAL_SECTION lock;
+// Guards the replacement index, the folder list and the open-file log. It is
+// re-entrant: a lookup may log, and logging may open a file through the hooks.
+struct StateLock {
+  CRITICAL_SECTION section;
+  StateLock() { InitializeCriticalSection(&section); }
+};
+static CRITICAL_SECTION *stateLock() {
+  static StateLock lock;
+  return &lock.section;
+}
+struct LockedState {
+  LockedState() { EnterCriticalSection(stateLock()); }
+  ~LockedState() { LeaveCriticalSection(stateLock()); }
+  LockedState(const LockedState &) = delete;
+  LockedState &operator=(const LockedState &) = delete;
+};
 static FILE *openLog;
 static gurumin::ItmCipher itmCipher;
 static bool itmCipherKnown;
@@ -73,10 +93,12 @@ static std::string gameFolderA() {
   slash[1] = 0;
   return path;
 }
-// Indexes a mod folder. With voices set, only the files inside the PSP voice
-// folders of that language; otherwise everything but the PSP voice folders.
-static void indexFolder(const std::string &folder, const std::string &root, unsigned &count,
-                        gurumin::PspVoiceFolder voices, bool insideVoices) {
+// Linked folders (junctions, symbolic links) are not followed, so a link back to
+// a parent folder cannot make the scan loop; nor are folders deeper than
+// MaxFolderDepth. With voices set, only the files inside the PSP voice folders
+// of that language are indexed; otherwise everything but the PSP voice folders.
+static void indexFolder(const std::string &folder, const std::string &root, int depth,
+                        unsigned &count, gurumin::PspVoiceFolder voices, bool insideVoices) {
   WIN32_FIND_DATAA found;
   HANDLE search = FindFirstFileA((folder + "\\*").c_str(), &found);
   if (search == INVALID_HANDLE_VALUE)
@@ -89,10 +111,16 @@ static void indexFolder(const std::string &folder, const std::string &root, unsi
     std::string path = folder + "\\" + name;
     if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
       gurumin::PspVoiceFolder kind = gurumin::pspVoiceFolder(name);
-      if (name[0] != '.' && kind == gurumin::PspVoiceFolder::None)
-        indexFolder(path, root, count, voices, insideVoices);
-      else if (voicesOnly && kind == voices)
-        indexFolder(path, root, count, voices, true);
+      if (name[0] == '.' || (kind != gurumin::PspVoiceFolder::None && kind != voices))
+        continue;
+      if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        log("Mod files: %s is a linked folder, not searched", path.c_str());
+      else if (depth >= MaxFolderDepth)
+        log("Mod files: %s is more than %d folders deep, not searched", path.c_str(),
+            MaxFolderDepth);
+      else
+        indexFolder(path, root, depth + 1, count, voices,
+                    insideVoices || kind != gurumin::PspVoiceFolder::None);
       continue;
     }
     if (voicesOnly && !insideVoices)
@@ -120,7 +148,7 @@ static void indexFolder(const std::string &folder, const std::string &root, unsi
 static unsigned indexPspVoices(const std::vector<std::string> &roots, gurumin::PspVoiceFolder voices) {
   unsigned count = 0;
   for (const std::string &root : roots)
-    indexFolder(root, root, count, voices, false);
+    indexFolder(root, root, 0, count, voices, false);
   return count;
 }
 // The PSP voices as installed: in a mod folder outside the voice folders, or in wav\.
@@ -147,7 +175,7 @@ static void indexFolders(const char *list, gurumin::PspVoiceFolder voices) {
   unsigned voiceFiles = voices != gurumin::PspVoiceFolder::None ? indexPspVoices(folderPaths, voices) : 0;
   for (const std::string &root : folderPaths) {
     unsigned count = 0;
-    indexFolder(root, root, count, gurumin::PspVoiceFolder::None, false);
+    indexFolder(root, root, 0, count, gurumin::PspVoiceFolder::None, false);
     log("Mod files: %u replacement file(s) in %s", count, root.c_str());
   }
   if (voices == gurumin::PspVoiceFolder::None && !loosePspVoices(game))
@@ -207,9 +235,10 @@ static bool passesGameCheck(const std::string &key, Replacement &entry) {
     log("Mod files: %s is not used, %s; the game's file is used", entry.path.c_str(), problem);
   return good;
 }
-// The replacement for a game file, or nullptr for the game's own.
+// The replacement for a game file, or nullptr for the game's own. Called with
+// the state lock held, so the mode it reads is the one the index was built for.
 static const char *replacementFor(const char *path, bool readOnly) {
-  if (!path || !readOnly || replacements.empty())
+  if (!modFilesOn() || !path || !readOnly || replacements.empty())
     return nullptr;
   std::string key = gurumin::modFileKey(path);
   auto found = replacements.find(key);
@@ -240,25 +269,31 @@ struct GameOpenScope {
 };
 static FILE *__cdecl fsopenHook(const char *path, const char *mode, int share) {
   GameOpenScope scope;
-  EnterCriticalSection(&lock);
-  const char *use = activeMode ? replacementFor(path, gurumin::crtModeReadsOnly(mode)) : nullptr;
-  std::string replacement = use ? use : "";
-  LeaveCriticalSection(&lock);
+  std::string replacement;
+  {
+    LockedState locked;
+    const char *use = replacementFor(path, gurumin::crtModeReadsOnly(mode));
+    replacement = use ? use : "";
+  }
+  bool use = !replacement.empty();
   FILE *file = fsopen(use ? replacement.c_str() : path, mode, share);
   if (!file && use)
     file = fsopen(path, mode, share); // replacement unreadable: the game's file
-  EnterCriticalSection(&lock);
-  if (path)
+  if (path) {
+    LockedState locked;
     logOpen("fopen", path, use ? replacement.c_str() : nullptr, file != nullptr);
-  LeaveCriticalSection(&lock);
+  }
   return file;
 }
 static HMMIO WINAPI mmioOpenHook(LPSTR path, LPMMIOINFO info, DWORD flags) {
   GameOpenScope scope;
-  EnterCriticalSection(&lock);
-  const char *use = activeMode ? replacementFor(path, gurumin::mmioFlagsReadOnly(flags)) : nullptr;
-  std::string replacement = use ? use : "";
-  LeaveCriticalSection(&lock);
+  std::string replacement;
+  {
+    LockedState locked;
+    const char *use = replacementFor(path, gurumin::mmioFlagsReadOnly(flags));
+    replacement = use ? use : "";
+  }
+  bool use = !replacement.empty();
   HMMIO handle = nullptr;
   if (use) {
     char copy[MAX_PATH] = {};
@@ -267,10 +302,10 @@ static HMMIO WINAPI mmioOpenHook(LPSTR path, LPMMIOINFO info, DWORD flags) {
   }
   if (!handle)
     handle = mmioOpen(path, info, flags);
-  EnterCriticalSection(&lock);
-  if (path && gurumin::mmioFlagsReadOnly(flags))
+  if (path && gurumin::mmioFlagsReadOnly(flags)) {
+    LockedState locked;
     logOpen("mmio", path, use ? replacement.c_str() : nullptr, handle != nullptr);
-  LeaveCriticalSection(&lock);
+  }
   return handle;
 }
 
@@ -296,25 +331,25 @@ static std::wstring widePath(const std::string &path) {
     return {};
   return text;
 }
-static bool createReadsOnly(DWORD access, DWORD disposition) {
-  return !(access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE)) &&
-         disposition == OPEN_EXISTING;
+static bool createReadsOnly(DWORD access, DWORD disposition, DWORD flags) {
+  constexpr DWORD readAccess = GENERIC_READ | FILE_GENERIC_READ;
+  return disposition == OPEN_EXISTING && !(flags & FILE_FLAG_DELETE_ON_CLOSE) &&
+         !(access & ~readAccess);
 }
 // The replacement for a path another module opens, "" for none.
 static std::string otherReaderReplacement(const char *path, bool readOnly, const char *how) {
-  if (insideGameOpen || !activeMode || !inGameFolder(path))
+  if (insideGameOpen || !modFilesOn() || !inGameFolder(path))
     return {};
-  EnterCriticalSection(&lock);
+  LockedState locked;
   const char *use = replacementFor(path, readOnly);
-  std::string replacement = use ? use : "";
   logOpen(how, path, use, true);
-  LeaveCriticalSection(&lock);
-  return replacement;
+  return use ? use : "";
 }
 static HANDLE WINAPI createFileAHook(LPCSTR path, DWORD access, DWORD share,
                                      LPSECURITY_ATTRIBUTES security, DWORD disposition,
                                      DWORD flags, HANDLE templateFile) {
-  std::string use = otherReaderReplacement(path, createReadsOnly(access, disposition), "CreateFileA");
+  std::string use =
+      otherReaderReplacement(path, createReadsOnly(access, disposition, flags), "CreateFileA");
   if (!use.empty()) {
     HANDLE file = createFileA(use.c_str(), access, share, security, disposition, flags, templateFile);
     if (file != INVALID_HANDLE_VALUE)
@@ -326,8 +361,8 @@ static HANDLE WINAPI createFileWHook(LPCWSTR path, DWORD access, DWORD share,
                                      LPSECURITY_ATTRIBUTES security, DWORD disposition,
                                      DWORD flags, HANDLE templateFile) {
   std::string use;
-  if (!insideGameOpen && activeMode && path)
-    use = otherReaderReplacement(ansiPath(path).c_str(), createReadsOnly(access, disposition),
+  if (!insideGameOpen && modFilesOn() && path)
+    use = otherReaderReplacement(ansiPath(path).c_str(), createReadsOnly(access, disposition, flags),
                                  "CreateFileW");
   if (!use.empty()) {
     HANDLE file = createFileW(widePath(use).c_str(), access, share, security, disposition, flags,
@@ -348,7 +383,7 @@ static DWORD WINAPI attributesAHook(LPCSTR path) {
 }
 static DWORD WINAPI attributesWHook(LPCWSTR path) {
   DWORD result = attributesW(path);
-  if (result == INVALID_FILE_ATTRIBUTES && !insideGameOpen && activeMode && path) {
+  if (result == INVALID_FILE_ATTRIBUTES && !insideGameOpen && modFilesOn() && path) {
     std::string use = otherReaderReplacement(ansiPath(path).c_str(), true, "GetFileAttributesW");
     if (!use.empty())
       result = attributesW(widePath(use).c_str());
@@ -366,7 +401,7 @@ static BOOL WINAPI attributesExAHook(LPCSTR path, GET_FILEEX_INFO_LEVELS level, 
 }
 static BOOL WINAPI attributesExWHook(LPCWSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID info) {
   BOOL result = attributesExW(path, level, info);
-  if (!result && !insideGameOpen && activeMode && path) {
+  if (!result && !insideGameOpen && modFilesOn() && path) {
     std::string use = otherReaderReplacement(ansiPath(path).c_str(), true, "GetFileAttributesExW");
     if (!use.empty())
       result = attributesExW(widePath(use).c_str(), level, info);
@@ -387,7 +422,7 @@ static HANDLE WINAPI findFirstAHook(LPCSTR pattern, LPWIN32_FIND_DATAA found) {
 static HANDLE WINAPI findFirstExWHook(LPCWSTR pattern, FINDEX_INFO_LEVELS level, LPVOID found,
                                       FINDEX_SEARCH_OPS search, LPVOID filter, DWORD flags) {
   HANDLE result = findFirstExW(pattern, level, found, search, filter, flags);
-  if (result == INVALID_HANDLE_VALUE && pattern && !insideGameOpen && activeMode) {
+  if (result == INVALID_HANDLE_VALUE && pattern && !insideGameOpen && modFilesOn()) {
     std::string narrow = ansiPath(pattern);
     std::string use = wildcard(narrow.c_str()) ? std::string()
                                                : otherReaderReplacement(narrow.c_str(), true,
@@ -471,6 +506,8 @@ static void writeGuide(const std::string &folder) {
       "- PNG and JPEG images here are an HD texture pack of the lowest priority: packs in\r\n"
       "  textures\\ win over them, and over .iti textures here.\r\n"
       "- .txt, .ini and .md files and names starting with a dot are ignored.\r\n"
+      "- Sub-folders are searched up to 16 levels deep. Linked folders (junctions,\r\n"
+      "  symbolic links) are not followed: list another folder in ModFolders instead.\r\n"
       "- When two folders have the same file, the one listed first in ModFolders wins\r\n"
       "  (GuruminModern.ini; folders next to the game or full paths, separated by commas).\r\n"
       "- To find the name of a file, choose \"mod folder + log opened files\" under Mod files\r\n"
@@ -484,23 +521,16 @@ static void writeGuide(const std::string &folder) {
     CloseHandle(file);
   }
 }
-// Called from DllMain with the saved settings and again when settings change;
-// indexes the folders again when they changed. Language pack folders come
+// Sets the mode, folders and PSP voice folder, indexing the folders again when
+// they changed; true when the file hooks are needed. Language pack folders come
 // first and are used even when mod files are off.
-static void apply(int mode, const char *modFolders, const std::string &languageFolders,
-                  gurumin::PspVoiceFolder pspVoices, bool executableSupported) {
-  static bool lockReady;
-  if (!lockReady) {
-    InitializeCriticalSection(&lock);
-    lockReady = true;
-  }
-  if (!executableSupported)
-    return;
+static bool updateSettings(int mode, const char *modFolders, const std::string &languageFolders,
+                           gurumin::PspVoiceFolder pspVoices) {
   std::string folders = languageFolders;
   if (mode != gurumin::ModFilesOff && modFolders && *modFolders)
     folders += (folders.empty() ? "" : ",") + std::string(modFolders);
   int effectiveMode = mode == gurumin::ModFilesOff && !languageFolders.empty() ? gurumin::ModFilesOn : mode;
-  EnterCriticalSection(&lock);
+  LockedState locked;
   bool changed = effectiveMode != activeMode || activeFolders != folders || activeVoices != pspVoices;
   if (changed) {
     activeFolders = folders;
@@ -522,30 +552,28 @@ static void apply(int mode, const char *modFolders, const std::string &languageF
       readItmCipher();
   }
   activeMode = effectiveMode;
-  LeaveCriticalSection(&lock);
-  if (changed && effectiveMode != gurumin::ModFilesOff && (!replacements.empty() || openLog))
+  return changed && effectiveMode != gurumin::ModFilesOff && (!replacements.empty() || openLog);
+}
+// Called at start-up with the saved settings and again when the launcher's
+// settings are accepted.
+static void apply(int mode, const char *modFolders, const std::string &languageFolders,
+                  gurumin::PspVoiceFolder pspVoices, bool executableSupported) {
+  if (executableSupported && updateSettings(mode, modFolders, languageFolders, pspVoices))
     installHooks();
 }
 // Mod folders in priority order (for the texture pack of mod folder images).
 static std::vector<std::string> folders() {
-  EnterCriticalSection(&lock);
-  std::vector<std::string> copy = activeMode ? folderPaths : std::vector<std::string>{};
-  LeaveCriticalSection(&lock);
-  return copy;
+  LockedState locked;
+  return modFilesOn() ? folderPaths : std::vector<std::string>{};
 }
 // Whether a game file name has a usable replacement (costume models in mod\).
 // The outfit.ini files in the mod folders (outfits.hpp), first folder first.
 static std::vector<std::string> outfitDefinitions() {
-  EnterCriticalSection(&lock);
-  std::vector<std::string> files = activeMode ? outfitFiles : std::vector<std::string>();
-  LeaveCriticalSection(&lock);
-  return files;
+  LockedState locked;
+  return modFilesOn() ? outfitFiles : std::vector<std::string>{};
 }
 static bool hasReplacement(const char *name) {
-  EnterCriticalSection(&lock);
-  std::string key = gurumin::modFileKey(name);
-  bool found = activeMode && replacements.count(key);
-  LeaveCriticalSection(&lock);
-  return found;
+  LockedState locked;
+  return modFilesOn() && replacements.count(gurumin::modFileKey(name));
 }
 } // namespace mod_files

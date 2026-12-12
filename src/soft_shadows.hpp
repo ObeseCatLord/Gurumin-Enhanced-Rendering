@@ -12,7 +12,6 @@ struct Blur {
 };
 static Blur blur;
 static IDirect3DStateBlock9 *savedState;
-static IDirect3DSurface9 *currentTarget;
 static bool failed;
 static unsigned blurred;
 
@@ -26,7 +25,7 @@ static void release() {
   if (savedState)
     savedState->Release();
   savedState = nullptr;
-  currentTarget = nullptr;
+  failed = false;
 }
 // The blur size: 512 or 256 texels, never above the target's own edge.
 static UINT blurEdge(UINT targetEdge) {
@@ -61,34 +60,37 @@ static bool prepare(IDirect3DDevice9 *device, const D3DSURFACE_DESC &target) {
   blur.edge = edge;
   return true;
 }
-// Five copies of `source`, `step` texels apart along x or y, each at 1/5
-// strength, added into the bound target.
-static void boxPass(IDirect3DDevice9 *device, IDirect3DTexture9 *source, UINT edge, bool vertical) {
-  struct Vertex {
-    float x, y, z, rhw, u, v;
-  };
-  float size = float(edge) - .5f, texel = 1.f / float(edge);
-  device->SetTexture(0, source);
-  for (int tap = -2; tap <= 2; ++tap) {
-    float du = vertical ? 0 : tap * texel, dv = vertical ? tap * texel : 0;
-    Vertex quad[4] = {{-.5f, -.5f, 0, 1, du, dv},
-                      {size, -.5f, 0, 1, 1 + du, dv},
-                      {-.5f, size, 0, 1, du, 1 + dv},
-                      {size, size, 0, 1, 1 + du, 1 + dv}};
-    drawUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex));
+static bool drawPass(IDirect3DDevice9 *device, IDirect3DTexture9 *source,
+                     UINT width, UINT height, int radius, float du, float dv) {
+  struct Vertex { float x, y, z, rhw, u, v; };
+  float right = float(width) - .5f, bottom = float(height) - .5f;
+  if (FAILED(device->SetTexture(0, source)))
+    return false;
+  for (int tap = -radius; tap <= radius; ++tap) {
+    float u = tap * du, v = tap * dv;
+    Vertex quad[4] = {{-.5f, -.5f, 0, 1, u, v},
+                      {right, -.5f, 0, 1, 1 + u, v},
+                      {-.5f, bottom, 0, 1, u, 1 + v},
+                      {right, bottom, 0, 1, 1 + u, 1 + v}};
+    if (FAILED(drawUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex))))
+      return false;
   }
+  return true;
 }
 static bool soften(IDirect3DDevice9 *device, IDirect3DSurface9 *target) {
   D3DSURFACE_DESC desc{};
   if (FAILED(target->GetDesc(&desc)) || !prepare(device, desc))
     return false;
   IDirect3DSurface9 *small[2] = {};
-  for (int i = 0; i < 2; ++i)
-    blur.small[i]->GetSurfaceLevel(0, &small[i]);
-  bool ok = small[0] && small[1] &&
-            SUCCEEDED(device->StretchRect(target, nullptr, small[0], nullptr, D3DTEXF_LINEAR));
+  IDirect3DTexture9 *source = nullptr;
+  D3DVIEWPORT9 previousViewport{};
+  bool ok = SUCCEEDED(target->GetContainer(__uuidof(IDirect3DTexture9),
+                                          reinterpret_cast<void **>(&source))) &&
+            SUCCEEDED(blur.small[0]->GetSurfaceLevel(0, &small[0])) &&
+            SUCCEEDED(blur.small[1]->GetSurfaceLevel(0, &small[1])) &&
+            SUCCEEDED(device->GetViewport(&previousViewport)) &&
+            SUCCEEDED(savedState->Capture());
   if (ok) {
-    savedState->Capture();
     device->SetVertexShader(nullptr);
     device->SetPixelShader(nullptr);
     device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
@@ -122,36 +124,62 @@ static bool soften(IDirect3DDevice9 *device, IDirect3DSurface9 *target) {
     setSampler(device, 0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     setSampler(device, 0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
     setSampler(device, 0, D3DSAMP_SRGBTEXTURE, FALSE);
-    for (int pass = 0; pass < 2; ++pass) {
-      setTarget(device, 0, small[1 - pass]);
-      D3DVIEWPORT9 viewport{0, 0, blur.edge, blur.edge, 0, 1};
-      setViewport(device, &viewport);
-      clear(device, 0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
-      boxPass(device, blur.small[pass], blur.edge, pass == 1);
+    // The game switches shadow targets inside its scene. Use ordinary draws
+    // for down/upscaling, since native D3D9 forbids StretchRect there.
+    auto redirect = [&](IDirect3DSurface9 *surface, UINT width, UINT height) {
+      D3DVIEWPORT9 viewport{0, 0, width, height, 0, 1};
+      return SUCCEEDED(device->SetTexture(0, nullptr)) &&
+             SUCCEEDED(setTarget(device, 0, surface)) &&
+             SUCCEEDED(setViewport(device, &viewport));
+    };
+    device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+    device->SetRenderState(D3DRS_TEXTUREFACTOR, 0xffffffff);
+    ok = redirect(small[0], blur.edge, blur.edge) &&
+         drawPass(device, source, blur.edge, blur.edge, 0, 0, 0);
+    device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    device->SetRenderState(D3DRS_TEXTUREFACTOR, 0x33333333);
+    float texel = 1.f / float(blur.edge);
+    for (int pass = 0; ok && pass < 2; ++pass) {
+      ok = redirect(small[1 - pass], blur.edge, blur.edge) &&
+           SUCCEEDED(clear(device, 0, nullptr, D3DCLEAR_TARGET, 0, 1, 0)) &&
+           drawPass(device, blur.small[pass], blur.edge, blur.edge, 2,
+                    pass == 0 ? texel : 0, pass == 1 ? texel : 0);
     }
+    if (ok) {
+      device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+      device->SetRenderState(D3DRS_TEXTUREFACTOR, 0xffffffff);
+      ok = redirect(target, desc.Width, desc.Height) &&
+           drawPass(device, blur.small[0], desc.Width, desc.Height, 0, 0, 0);
+    }
+    device->SetTexture(0, nullptr);
+    setTarget(device, 0, target);
     savedState->Apply();
-    ok = SUCCEEDED(device->StretchRect(small[0], nullptr, target, nullptr, D3DTEXF_LINEAR));
+    setViewport(device, &previousViewport);
+    textures::refreshBinding(device);
   }
+  if (source)
+    source->Release();
   for (auto *surface : small)
     if (surface)
       surface->Release();
   return ok;
 }
-// From the SetRenderTarget hook: the game is leaving `currentTarget` for
-// `next`, so a shadow it has just drawn is complete.
+// The target currently bound to stage zero is complete when the game leaves it.
 static void beforeTargetChange(IDirect3DDevice9 *device, DWORD index, IDirect3DSurface9 *next) {
-  if (index != 0)
+  if (index != 0 || !modernSettings.shadowSoftness || failed)
     return;
-  IDirect3DSurface9 *leaving = currentTarget;
-  currentTarget = next;
-  if (!modernSettings.shadowSoftness || failed || leaving == next || !isShadowTarget(leaving))
+  IDirect3DSurface9 *leaving = nullptr;
+  if (FAILED(device->GetRenderTarget(0, &leaving)) || !leaving)
     return;
-  if (!soften(device, leaving)) {
-    failed = true;
-    log("Soft shadows: blur unavailable; shadows stay as drawn");
-    return;
+  if (leaving != next && isShadowTarget(leaving)) {
+    if (soften(device, leaving)) {
+      if (blurred++ == 0)
+        log("Soft shadows: level %d, blurred at %u texels", modernSettings.shadowSoftness, blur.edge);
+    } else {
+      failed = true;
+      log("Soft shadows: blur unavailable; shadows stay as drawn");
+    }
   }
-  if (blurred++ == 0)
-    log("Soft shadows: level %d, blurred at %u texels", modernSettings.shadowSoftness, blur.edge);
+  leaving->Release();
 }
 } // namespace soft_shadows

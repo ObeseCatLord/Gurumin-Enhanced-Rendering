@@ -150,15 +150,27 @@ static void beforePresent(IDirect3DDevice9 *device) {
       log("Autotest: %s", step.text.c_str());
       done = true;
       break;
-    case gurumin::AutotestCommand::Poke: {
-      auto target = reinterpret_cast<void *>(gameBase + step.address);
-      DWORD previous = 0;
-      bool ok = VirtualProtect(target, step.text.size(), PAGE_EXECUTE_READWRITE, &previous);
-      if (ok) {
-        memcpy(target, step.text.data(), step.text.size());
-        VirtualProtect(target, step.text.size(), previous, &previous);
+    case gurumin::AutotestCommand::UnicodeMenu: {
+      // Verified, bounded string fixtures on the supported EN Steam build.
+      struct Label { uintptr_t offset; const char *original; const char *example; };
+      const Label labels[] = {{0x44a70c, "Continue", "Ma\x85\x40" "ana"},
+                              {0x4496f8, "Item List", "\x85\x41" "ber \x85\x42"}};
+      bool ok = true;
+      for (const auto &label : labels) {
+        auto *target = reinterpret_cast<char *>(gameBase + label.offset);
+        size_t length = strlen(label.example) + 1;
+        DWORD previous = 0;
+        if (memcmp(target, label.original, strlen(label.original) + 1) != 0 ||
+            length > strlen(label.original) + 1 ||
+            !VirtualProtect(target, length, PAGE_READWRITE, &previous)) {
+          ok = false;
+          continue;
+        }
+        memcpy(target, label.example, length);
+        DWORD unused;
+        VirtualProtect(target, length, previous, &unused);
       }
-      log("Autotest: poke %u bytes at RVA %x ok=%d", unsigned(step.text.size()), step.address, ok);
+      log("Autotest: Unicode menu labels applied=%d", ok);
       done = true;
       break;
     }
@@ -199,10 +211,16 @@ static void beforePresent(IDirect3DDevice9 *device) {
 
 // After the camera hooks: the pad poll is shared with the free camera and VR.
 static void install() {
+  if (active || !supported)
+    return;
   begin();
-  if (!active || !supported)
+  if (!active)
     return;
   inputHooked = hookPadPoll();
   log("Autotest: input %s", inputHooked ? "hooked" : "unavailable");
+  if (!inputHooked) {
+    active = false;
+    TerminateProcess(GetCurrentProcess(), 2);
+  }
 }
 } // namespace autotest

@@ -1432,7 +1432,9 @@ static void installNativeHooks() {
 }
 // Defined after the modules that filter the pad poll (autotest, settings overlay).
 static void padPollFilters(int *state);
-static void settingsOverlayBeforePresent(IDirect3DDevice9 *device);
+static bool settingsOverlayBlocksGame();
+static bool settingsOverlayUsesVrChord();
+static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurface9 *hud = nullptr);
 static void settingsOverlayInstall();
 static void aviDecoderInstall();
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device);
@@ -1529,10 +1531,12 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
         supported ? game<unsigned>(0x1de47f8) : 0);
   }
   aviMoviesBeforePresent(d);
-  settingsOverlayBeforePresent(d);
+  if (vrSession)
+    vrBeforePresent(d);
+  else
+    settingsOverlayBeforePresent(d);
   autotest::beforePresent(d);
   unicode_text::patchFontRecords();
-  vrBeforePresent(d);
   HRESULT result = vrSkipPresent(d) ? D3D_OK
                                      : supersampling::present(d, [&] { return present(d, a, b, w, r); });
   paceAfterPresent(result);
@@ -2206,8 +2210,10 @@ static void padPollFilters(int *state) {
   autotest::applyInput(state);
   settings_overlay::filterPad(state);
 }
-static void settingsOverlayBeforePresent(IDirect3DDevice9 *device) {
-  settings_overlay::beforePresent(device);
+static bool settingsOverlayBlocksGame() { return settings_overlay::blockingGame(); }
+static bool settingsOverlayUsesVrChord() { return vrSession && settings_overlay::padHooked; }
+static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurface9 *hud) {
+  return settings_overlay::beforePresent(device, hud);
 }
 static void settingsOverlayInstall() { settings_overlay::install(); }
 static void aviDecoderInstall() { avi_decoder::install(); }
@@ -2266,7 +2272,7 @@ static void applyModernResolution(IDirect3D9 *d) {
   // supersampling a larger back buffer into a borderless one.
   if (vrSession)
     game<int>(0x1de4c40) = 0;
-  if (modernSettings.renderScale > 100 && game<int>(0x1de4c40)) {
+  if (!vrSession && modernSettings.renderScale > 100 && game<int>(0x1de4c40)) {
     game<int>(0x1de4c40) = 0;
     log("Supersampling: borderless window instead of exclusive fullscreen");
   }
@@ -2300,6 +2306,8 @@ static void applyModernResolution(IDirect3D9 *d) {
     log("Borderless mode exceeds desktop; using visible desktop bounds");
   }
   supersampling::windowWidth = supersampling::windowHeight = 0;
+  if (vrSession && modernSettings.renderScale > 100)
+    log("Supersampling: desktop RenderScale ignored in VR");
   if (modernSettings.renderScale > 100 && !fullscreen && !vrSession) {
     auto scaled = supersampling::renderSize(effective);
     if (std::max(scaled.width, scaled.height) <= std::min(maxEdge, 8192)) {
