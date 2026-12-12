@@ -182,9 +182,11 @@ next to `gurumin.exe` (UTF-8, one `<code in hex><TAB><character>` line each)
 tells the mod which character each code stands for. The mod draws those
 characters into the game's own font when it loads, so they work with the
 original bitmap font and with sharp text, and the game's layout uses their real
-widths. `tools/unicode_text.py encode translated.txt game.txt --map
-characters.tsv` turns UTF-8 text into game text and keeps the map up to date
-(`decode` goes back). Up to 628 extra characters fit, enough for alphabetic
+widths. Scripts left as UTF-8 text in a language pack and `menus.tsv` get
+their codes from the mod itself (see "Adding a new translation");
+`tools/unicode_text.py encode translated.txt game.txt --map characters.tsv`
+does the same for encoded files and keeps the map up to date (`decode` goes
+back). Up to 628 extra characters fit, enough for alphabetic
 scripts; Hangul does not fit.
 
 **Text size** and **Text edge** (also under **More settings**) adjust sharp
@@ -303,62 +305,58 @@ spare codes listed in the pack's `text\characters.tsv`, which the mod draws with
 a Windows Chinese font (Microsoft YaHei, SimHei or SimSun).
 
 **Adding a new translation (example: Spanish).** A translation is a folder of
-translated game scripts; players only unzip it, no tools needed. To make one:
+translated game scripts; players only unzip it, no tools needed. Scripts can
+stay as plain text: the mod encodes them when the game starts and gives letters
+Shift-JIS lacks (á é í ó ú ñ ü ¿ ¡ and up to 628 others) codes of their own,
+drawn into the game's font. To make one:
 
-1. Decode the English scripts to text. The dialogue, menus inside the game
-   world and item text are in `bin\map.itm`; cutscene subtitles are in the
-   `3ddata` scripts (`open*.itm`, `dkt_*.itm`, `bs*.itm` and others). Use
-   gurumin-decomp's `tools/itm_tool.py` (or a script editor that reads `.itm`):
-
-   ```
-   python itm_tool.py decode "<game>\bin\map.itm" map.txt
-   ```
-
-2. Translate only the text: the strings in `Message(...)` and `SelText(...)`
-   in `map.txt`, and the subtitle field of `##0123,ZIM,<text>,...` lines in the
-   cutscene scripts. Leave commands, numbers and the `##0123,---,` editor labels
-   as they are, and keep lines about as long as the English ones (the game
-   breaks lines where the script does). Save the translation as UTF-8.
-3. Turn letters Shift-JIS lacks (á é í ó ú ñ ü ¿ ¡) into codes the mod draws,
-   using one `characters.tsv` for the whole translation:
+1. Open the script editor: the Dialogue tab of gurumin-decomp's mod tools
+   (`GuruminModTools.exe` or `python tools/gurumin_tools_gui.py`). Set the game
+   folder, tick **Save as a language pack**, type `Spanish` under Language and
+   press **Load**. It lists every dialogue line, choice, name and cutscene
+   subtitle with a preview in the game's font.
+2. Translate and press **Save**. The tool writes the changed scripts as UTF-8
+   text into the game folder:
 
    ```
-   python tools/unicode_text.py encode map_es.txt map_game.txt --map characters.tsv
+   languages\Spanish\text\bin\map.itm.txt        (dialogue, choices, names)
+   languages\Spanish\text\3ddata\open1_1.itm.txt (cutscene subtitles, one file per scene)
    ```
 
-4. Encode each script back to `.itm` under its game name (the game checks the
-   file's checksum and skips a broken one):
-
-   ```
-   python itm_tool.py encode map_game.txt "<game>\languages\Spanish\text\bin\map.itm" --name map.itm
-   ```
-
-5. Translate the menus (optional). The menus, help lines and messages built
-   into `game.exe` come from `text\menus.tsv`, one `English<TAB>translation`
-   line each, saved as UTF-8. Make the list of all 189 lines with:
+   Keep lines about as long as the English ones (the preview's red line marks
+   the longest line in the game); the game breaks lines where the script does.
+   Without the tool, any text editor works on a script decoded with
+   gurumin-decomp's `tools/itm_tool.py decode` (`map.txt` or `map.itm.txt`):
+   translate only the strings in `Message(...)` and `SelText(...)` and the
+   subtitle field of `##0123,ZIM,<text>,...` lines, and save as UTF-8. Text
+   that is not UTF-8 is read as Shift-JIS, and an encoded `.itm` in the same
+   place also works (a `.itm.txt` beside it wins).
+3. Translate the menus (optional). The menus, help lines and messages built
+   into `game.exe` come from `languages\Spanish\text\menus.tsv`, one
+   `English<TAB>translation` line each, saved as UTF-8. Make the list of all
+   189 lines with:
 
    ```
    python tools/menu_strings.py "<game>\game.exe" menus.tsv
    ```
 
    Fill in the second column (lines left empty stay English; run the tool again
-   on the same file after an update to add new lines and keep yours). Letters
-   that are not Shift-JIS need codes in `characters.tsv`, as in step 3: add
-   them with `unicode_text.py` and the mod finds them there. Labels in a box of
-   fixed width (Name, Difficulty) should stay about as long as the English.
-
-6. Put `characters.tsv` (and `menus.tsv`) in `languages\Spanish\text\`. The
-   pack is then:
+   on the same file after an update to add new lines and keep yours). Labels in
+   a box of fixed width (Name, Difficulty) should stay about as long as the
+   English.
+4. The pack is then:
 
    ```
-   languages\Spanish\text\bin\map.itm
-   languages\Spanish\text\3ddata\open1_1.itm   (and the other cutscene scripts)
-   languages\Spanish\text\characters.tsv
-   languages\Spanish\text\menus.tsv             (optional: the menus)
-   languages\Spanish\voices\                   (optional: a dub, wav\*.itm names)
+   languages\Spanish\text\bin\map.itm.txt
+   languages\Spanish\text\3ddata\open1_1.itm.txt   (and the other cutscene scripts)
+   languages\Spanish\text\menus.tsv                 (optional: the menus)
+   languages\Spanish\voices\                       (optional: a dub, wav\*.itm names)
    ```
 
-7. Pick Spanish in the launcher (More settings, Language, Text language) and
+   `GuruminModern.log` lists each script the mod encoded, and any letter it had
+   no code left for.
+
+5. Pick Spanish in the launcher (More settings, Language, Text language) and
    play. Files the pack lacks stay English, so a pack can be translated a bit
    at a time. To share it, zip the `languages\Spanish` folder; players unzip it
    into the game folder and pick it the same way.

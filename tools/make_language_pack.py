@@ -265,10 +265,11 @@ Text and voices are picked separately, so Japanese voices work with English text
 text language changes the next time the game starts. A file a pack does not have comes from the game, so a pack
 can be partial. Packs win over files in mod\\ of the same name.
 
-Scripts must be encoded .itm files (gurumin-decomp tools/itm_tool.py encode <file.txt> <out> --name map.itm):
-the game does not read .txt files, and a script that fails the game's check is skipped. Letters the game font
-lacks go through text\\characters.tsv (see the mod's README). The menus built into game.exe are translated by
-text\\menus.tsv: one "<English><TAB><translation>" line each, UTF-8 (tools/menu_strings.py lists them).
+Scripts can stay as text: text\\bin\\map.itm.txt (or map.txt) and text\\3ddata\\<scene>.itm.txt, UTF-8 as
+gurumin-decomp's script editor saves them ("Save as a language pack") or Shift-JIS. The mod encodes them when
+the game starts and draws the letters Shift-JIS lacks. Encoded .itm files work too; a script that fails the
+game's check is skipped. The menus built into game.exe are translated by text\\menus.tsv: one
+"<English><TAB><translation>" line each, UTF-8 (tools/menu_strings.py lists them).
 
 tools/make_language_pack.py builds a pack from another language's install of the game, e.g. Japanese.
 """

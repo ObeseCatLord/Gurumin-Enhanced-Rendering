@@ -84,13 +84,8 @@ static std::vector<uint32_t> englishAddresses(const std::string &english) {
   return found;
 }
 static unsigned shiftJisCode(wchar_t c) {
-  char bytes[4] = {};
-  BOOL usedDefault = FALSE;
-  int n = WideCharToMultiByte(932, WC_NO_BEST_FIT_CHARS, &c, 1, bytes, sizeof(bytes), nullptr,
-                              &usedDefault);
-  if (n == 2 && !usedDefault)
-    return (unsigned(uint8_t(bytes[0])) << 8) | uint8_t(bytes[1]);
-  return unicode_text::codeFor(c);
+  std::string bytes = unicode_text::gameBytesFor(c);
+  return bytes.size() == 2 ? (unsigned(uint8_t(bytes[0])) << 8) | uint8_t(bytes[1]) : 0;
 }
 static std::string readTable(const std::string &path) {
   std::string contents;

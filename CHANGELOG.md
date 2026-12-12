@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Translations as plain text.** A language pack can hold its scripts as
+  text: `text\bin\map.itm.txt` and `text\3ddata\<scene>.itm.txt`, as
+  gurumin-decomp's script editor saves them in its new "Save as a language
+  pack" mode (or `map.txt` from `itm_tool.py decode`). The mod encodes them
+  when the game starts. UTF-8 text may use any letter: those Shift-JIS lacks
+  get spare codes and are drawn into the game's font, so a translation needs no
+  `itm_tool.py`, `unicode_text.py` or `characters.tsv`. `menus.tsv` gets codes
+  the same way.
+
 ## 1.13.0 — 2026-12-12
 
 - **Item captions no longer scroll.** On the status screen the "Lv. Effect:"

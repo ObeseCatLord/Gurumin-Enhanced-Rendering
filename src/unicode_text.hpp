@@ -12,12 +12,16 @@
 #include "sharp_text_layout.hpp"
 #include "mod_file_rules.hpp"
 #include "unicode_text_map.hpp"
+#include "text_script_rules.hpp"
 
 namespace unicode_text {
 constexpr uintptr_t FontObjectRva = 0x524d68;
 constexpr unsigned FontRecordsOffset = 0x238c;
 constexpr int RecordRows = 17, RecordColumns = 16, RecordHeaderWords = 4;
 static std::unordered_map<unsigned, wchar_t> characters;
+// Spare codes given to letters of the language's text scripts that neither
+// Shift-JIS nor characters.tsv has (see gameBytesFor).
+static std::unordered_map<unsigned, wchar_t> scriptCharacters;
 static const uint16_t *patchedRecords;
 
 static std::string textLanguage; // the running text language's pack, "" for English
@@ -53,12 +57,16 @@ static void load() {
   loadCharacterFile(gameFolder, "text\\characters.tsv");
   if (!textLanguage.empty())
     loadCharacterFile(gameFolder, "languages\\" + textLanguage + "\\text\\characters.tsv");
+  for (auto [code, c] : scriptCharacters)
+    characters.emplace(code, c);
 }
 static void useTextLanguage(const char *language) {
   std::string pack = gurumin::isGameLanguage(language) ? "" : language;
   if (pack != textLanguage) {
     textLanguage = pack;
     loaded = false;
+    scriptCharacters.clear();
+    patchedRecords = nullptr;
   }
 }
 static wchar_t character(unsigned code) {
@@ -75,6 +83,32 @@ static unsigned codeFor(wchar_t c) {
     if (character == c)
       return code;
   return 0;
+}
+// The game's two bytes for `c`: its Shift-JIS code, the code characters.tsv
+// gives it, else the next spare code nothing uses yet (drawn into the font like
+// the characters.tsv ones). "" when every spare code is taken.
+static std::string gameBytesFor(wchar_t c) {
+  char bytes[4] = {};
+  BOOL usedDefault = FALSE;
+  int n = WideCharToMultiByte(932, WC_NO_BEST_FIT_CHARS, &c, 1, bytes, sizeof(bytes), nullptr,
+                              &usedDefault);
+  if (n > 0 && !usedDefault)
+    return std::string(bytes, n);
+  unsigned code = codeFor(c);
+  if (!code) {
+    static const std::vector<unsigned> spareCodes = gurumin::placeholderCodesInOrder();
+    for (unsigned spare : spareCodes)
+      if (!characters.count(spare)) {
+        code = spare;
+        break;
+      }
+    if (!code)
+      return {};
+    characters[code] = c;
+    scriptCharacters[code] = c;
+    patchedRecords = nullptr;
+  }
+  return {char(code >> 8), char(code & 0xff)};
 }
 // The row below the bitmap font's baseline: one past the lowest row of 'A'.
 static int baselineRow(const uint16_t *records) {

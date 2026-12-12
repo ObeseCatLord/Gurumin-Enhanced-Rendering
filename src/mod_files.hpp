@@ -12,7 +12,12 @@
 // Texture packs (textures\<pack>\*.png) replace texture pixels after the .iti
 // file is read, so a pack's PNG wins over an .iti in a mod folder; images in
 // mod folders are a texture pack of the lowest priority (textures.hpp).
+//
+// A language pack's text folder may hold scripts as text (text_script_rules.hpp):
+// they are encoded into .itm files in the temporary folder when the folders
+// are indexed, and those files replace the game's.
 #include "mod_file_rules.hpp"
+#include "text_script_rules.hpp"
 #include <atomic>
 #include <map>
 #include <mmsystem.h>
@@ -53,6 +58,7 @@ struct Replacement {
   Verdict verdict = Verdict::Unchecked;
   bool announced = false;
   bool pspVoice = false; // from a PSP voice folder
+  std::string script;    // a text script, encoded into `path` (the temporary folder)
 };
 static std::map<std::string, Replacement> replacements; // modFileKey -> file
 static std::vector<std::string> folderPaths;            // absolute, by priority
@@ -127,16 +133,28 @@ static void indexFolder(const std::string &folder, const std::string &root, int 
       continue;
     if (!voicesOnly && !_stricmp(name.c_str(), "outfit.ini"))
       outfitFiles.push_back(path);
-    if (gurumin::modFileIgnored(name))
+    std::string scriptKey = gurumin::languageTextFolder(root) ? gurumin::textScriptGameName(name) : "";
+    if (scriptKey.empty() && gurumin::modFileIgnored(name))
       continue;
-    std::string key = gurumin::modFileKey(name.c_str());
+    std::string key = scriptKey.empty() ? gurumin::modFileKey(name.c_str()) : scriptKey;
     auto existing = replacements.find(key);
     if (existing != replacements.end()) {
-      if (!existing->second.pspVoice)
-        log("Mod files: %s found twice, using %s", key.c_str(), existing->second.path.c_str());
+      Replacement &other = existing->second;
+      bool sameRoot = other.folder == root;
+      if (sameRoot && !scriptKey.empty() && other.script.empty()) {
+        other.path = path; // a text script wins over an .itm beside it
+        other.script = path;
+        continue;
+      }
+      if (sameRoot && scriptKey.empty() && !other.script.empty())
+        continue;
+      if (!other.pspVoice)
+        log("Mod files: %s found twice, using %s", key.c_str(),
+            (other.script.empty() ? other.path : other.script).c_str());
       continue;
     }
     Replacement &entry = replacements[key];
+    entry.script = scriptKey.empty() ? "" : path;
     entry.path = path;
     entry.folder = root;
     entry.check = gurumin::modFileCheckFor(key);
@@ -216,6 +234,70 @@ static std::vector<uint8_t> readWholeFile(const std::string &path) {
   CloseHandle(file);
   return bytes;
 }
+static std::string utf8Of(const std::wstring &text) {
+  if (text.empty())
+    return {};
+  int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+  std::string out(size_t(n > 0 ? n : 0), '\0');
+  if (n > 0)
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), &out[0], n, nullptr, nullptr);
+  return out;
+}
+static bool writeWholeFile(const std::string &path, const std::vector<uint8_t> &bytes) {
+  HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE)
+    return false;
+  DWORD written = 0;
+  bool good = WriteFile(file, bytes.data(), DWORD(bytes.size()), &written, nullptr) &&
+              written == bytes.size();
+  CloseHandle(file);
+  return good;
+}
+// Encodes the text scripts found by indexFolders into .itm files in
+// %TEMP%\Gurumin Enhanced Rendering, which then replace the game's files.
+static void encodeTextScripts() {
+  char temp[MAX_PATH];
+  DWORD n = GetTempPathA(MAX_PATH, temp);
+  std::string cache = n && n < MAX_PATH ? std::string(temp) + "Gurumin Enhanced Rendering" : "";
+  bool cacheReady = !cache.empty();
+  if (cacheReady)
+    CreateDirectoryA(cache.c_str(), nullptr);
+  for (auto it = replacements.begin(); it != replacements.end();) {
+    const std::string &key = it->first;
+    Replacement &entry = it->second;
+    if (entry.script.empty()) {
+      ++it;
+      continue;
+    }
+    std::vector<uint8_t> file = readWholeFile(entry.script);
+    const char *problem = !itmCipherKnown ? "the .itm cipher was not found in the game"
+                          : !cacheReady   ? "there is no temporary folder"
+                          : file.empty()  ? "it cannot be read (or is empty)"
+                                          : nullptr;
+    std::string encodedPath = cache + "\\" + key;
+    if (!problem) {
+      gurumin::ScriptText text = gurumin::scriptTextToGame(
+          std::string(file.begin(), file.end()), unicode_text::gameBytesFor);
+      if (!writeWholeFile(encodedPath, gurumin::itmEncode(text.bytes, key, itmCipher)))
+        problem = "its encoded copy cannot be written to the temporary folder";
+      else {
+        log("Mod files: text script %s encoded as %s (%s)", entry.script.c_str(), key.c_str(),
+            text.fromUtf8 ? "UTF-8" : "Shift-JIS");
+        if (!text.missing.empty())
+          log("Mod files: %s: %u character(s) left out, no code left for them: %.200s",
+              entry.script.c_str(), unsigned(text.missing.size()), utf8Of(text.missing).c_str());
+      }
+    }
+    if (problem) {
+      log("Mod files: text script %s is not used, %s", entry.script.c_str(), problem);
+      it = replacements.erase(it);
+      continue;
+    }
+    entry.path = encodedPath;
+    ++it;
+  }
+}
 static bool passesGameCheck(const std::string &key, Replacement &entry) {
   if (entry.verdict != Verdict::Unchecked)
     return entry.verdict == Verdict::Good;
@@ -249,7 +331,7 @@ static const char *replacementFor(const char *path, bool readOnly) {
     return nullptr;
   if (!entry.announced) {
     entry.announced = true;
-    log("Mod files: %s <- %s", key.c_str(), entry.path.c_str());
+    log("Mod files: %s <- %s", key.c_str(), (entry.script.empty() ? entry.path : entry.script).c_str());
   }
   return entry.path.c_str();
 }
@@ -542,7 +624,10 @@ static bool updateSettings(int mode, const char *modFolders, const std::string &
         CreateDirectoryA(first.c_str(), nullptr);
         writeGuide(first);
       }
+      if (!itmCipherKnown)
+        readItmCipher();
       indexFolders(folders.c_str(), pspVoices);
+      encodeTextScripts();
     }
     else
       replacements.clear();

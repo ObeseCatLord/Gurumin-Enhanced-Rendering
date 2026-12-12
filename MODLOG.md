@@ -1397,3 +1397,22 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
 - placeSharpGlyphs no longer spreads narrow fonts (k capped at 1, was 1.3) and
   starts every run at the game's x (later runs were centred in their span).
 
+2026-12-12 Drop-in text scripts (src/text_script_rules.hpp):
+- In a languages\<L>\text root, "<name>.itm.txt" and "<name>.txt" stand for
+  <name>.itm (only names modFileCheckFor treats as Itm; sound.itm is left out).
+  A text script beats an .itm from the same root.
+- updateSettings reads the .itm cipher before indexing; encodeTextScripts then
+  converts each script (BOM, or valid UTF-8 with non-ASCII, means UTF-8; else
+  the bytes are taken as Shift-JIS), encodes it with the trailer {1, sum,
+  0xDE2F ^ xor} and writes it to %TEMP%\Gurumin Enhanced Rendering\<name>.itm,
+  which becomes the replacement. ASCII stays one byte (script syntax).
+- unicode_text::gameBytesFor: cp932 (WC_NO_BEST_FIT_CHARS), then the
+  characters.tsv code, else the next free placeholder in unicode_text.py order
+  (0x85 row, 0x86 row, 0x84bf.., 0x879d.., 0x8840..). Given-out codes are kept in
+  scriptCharacters (re-added after a reload, cleared when the text language
+  changes) and reset patchedRecords so the font is drawn again. menu_text uses it.
+- Checked: test copy, UTF-8 map.itm.txt and 3ddata\open1_1.itm.txt; both
+  encoded, map.itm opened from the cache, 20 new letters drawn into the font;
+  itm_tool decodes the cached files with good checksums and only the edited
+  lines differ. Not seen on screen: autotest pad presses no longer get past the
+  NEW GAME name screen (keyboard screen), and the test copy's saves are gone.

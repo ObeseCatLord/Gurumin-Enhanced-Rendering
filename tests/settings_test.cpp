@@ -8,6 +8,7 @@
 #include "../src/mod_file_rules.hpp"
 #include "../src/menu_text_rules.hpp"
 #include "../src/item_caption_layout.hpp"
+#include "../src/text_script_rules.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -159,6 +160,56 @@ static void testItemCaption() {
   auto many = layoutCaption("Lv:", {std::string(40, 'A'), "B"}, box, 396, 418, width);
   assert(!many.fits && many.scale < 0.61f);
 }
+static void testTextScripts() {
+  assert(textScriptGameName("map.itm.txt") == "map.itm");
+  assert(textScriptGameName("MAP.txt") == "map.itm");
+  assert(textScriptGameName("ev_01.ITM.TXT") == "ev_01.itm");
+  assert(textScriptGameName("sound.itm.txt").empty()); // another format
+  assert(textScriptGameName("readme.md").empty() && textScriptGameName(".txt").empty());
+  assert(languageTextFolder("C:\\Game\\languages\\Spanish\\text"));
+  assert(languageTextFolder("C:/Game/Languages/Spanish/Text"));
+  assert(!languageTextFolder("C:\\Game\\languages\\Spanish\\voices"));
+  assert(!languageTextFolder("C:\\Game\\mod\\text"));
+  assert(!languageTextFolder("C:\\Game\\otherlanguages\\Spanish\\text"));
+
+  assert(validUtf8("plain") && validUtf8("\xc3\xb1") && validUtf8("\xf0\x9f\x98\x80"));
+  assert(!validUtf8("\x82\xa0") && !validUtf8("\xc3") && !validUtf8("\xc0\x80"));
+
+  // Characters Shift-JIS has keep their codes; others get spare ones.
+  auto gameBytes = [](wchar_t c) -> std::string {
+    if (c == 0x3042) return "\x82\xa0";     // hiragana a
+    if (c == 0x00f1) return "\x85\x40";     // n with tilde: a spare code
+    return {};
+  };
+  ScriptText utf8 = scriptTextToGame("\xef\xbb\xbf" "a\xc3\xb1\xe3\x81\x82\r\nb", gameBytes);
+  assert(utf8.fromUtf8 && utf8.bytes == "a\x85\x40\x82\xa0\r\nb" && utf8.missing.empty());
+  ScriptText noBom = scriptTextToGame("\xc3\xb1", gameBytes);
+  assert(noBom.fromUtf8 && noBom.bytes == "\x85\x40");
+  ScriptText shiftJis = scriptTextToGame("\x82\xa0\x82\xa2", gameBytes); // not UTF-8
+  assert(!shiftJis.fromUtf8 && shiftJis.bytes == "\x82\xa0\x82\xa2");
+  ScriptText ascii = scriptTextToGame("hello", gameBytes);
+  assert(!ascii.fromUtf8 && ascii.bytes == "hello");
+  ScriptText missing = scriptTextToGame("\xef\xbb\xbf" "x\xc3\xa9\xf0\x9f\x98\x80y", gameBytes);
+  assert(missing.bytes == "xy" && missing.missing == L"\x00e9?");
+
+  ItmCipher cipher;
+  for (int i = 0; i < 15; ++i)
+    cipher.key[i] = uint8_t(i * 11 + 1);
+  for (int i = 0; i < 64; ++i)
+    cipher.table[i] = uint8_t(i * 5 + 9);
+  std::string plain = "#VERSION 1\r\n" "\x82\xa0 hola\r\n";
+  std::vector<uint8_t> file = itmEncode(plain, "map.itm", cipher);
+  assert(file.size() == plain.size() + 12 && readU32(&file[plain.size()]) == 1);
+  assert(itmChecksumsMatch(file.data(), file.size(), "map.itm", cipher));
+  file.resize(plain.size());
+  itmScramble(file.data(), file.size(), "map.itm", cipher);
+  assert(std::string(file.begin(), file.end()) == plain);
+
+  std::vector<unsigned> spare = placeholderCodesInOrder();
+  assert(spare.size() == 628 && spare[0] == 0x8540 && spare.back() == 0x889e);
+  assert(spare[188] == 0x8640 && spare[376] == 0x84bf);
+}
+
 int main() {
   auto modes = resolutionChoices({3440, 1440}, {3440, 1440});
   assert(modes.size() == 15);
@@ -680,4 +731,5 @@ int main() {
   testModFiles();
   testMenuTranslation();
   testItemCaption();
+  testTextScripts();
 }
