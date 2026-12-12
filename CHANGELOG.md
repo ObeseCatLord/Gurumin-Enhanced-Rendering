@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12.0 — 2026-12-12
 
 - **PSP outfits without the PSP Outfits DLL.** When its `dinput8.dll` is not in
   the game folder, the mod does its work: closet unlocks and flags, the check
@@ -22,7 +22,19 @@
   Japanese pack now gets the Japanese release's own menu wording
   (`tools/menus_japanese.tsv`, added by `make_language_pack.py`).
 
-## 1.11.0 — 2026-12-11
+From upstream (ObeseCatLord's 1.8.0 and 1.9.0):
+
+- **In-game settings in VR.** Hold both stick clicks to open the settings panel
+  in the headset; a quick tap still recenters.
+- **VR resolution from the OpenXR runtime.** VR uses the runtime's recommended
+  eye resolution (set it in SteamVR or your OpenXR runtime), capped by
+  `VRMaxEyeSize`; `VRRenderScale` is gone and desktop Supersampling does not
+  apply in VR.
+- **Soft shadows** follow the native D3D9 scene rules.
+- **Mod files:** sub-folders are searched up to 16 levels deep and linked
+  folders are not followed. Opens that can write, change metadata or delete on
+  close use the original path.
+ — 2026-12-11
 
 - **Adding a translation.** The README has a step-by-step guide (example:
   Spanish) for making a language pack that players only unzip into the game
