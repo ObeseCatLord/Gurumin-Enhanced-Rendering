@@ -328,7 +328,9 @@ drawn into the game's font. To make one:
    Without the tool, any text editor works on a script decoded with
    gurumin-decomp's `tools/itm_tool.py decode` (`map.txt` or `map.itm.txt`):
    translate only the strings in `Message(...)` and `SelText(...)` and the
-   subtitle field of `##0123,ZIM,<text>,...` lines, and save as UTF-8. Text
+   subtitle field of `##0123,ZIM,<text>,...` lines, and save as UTF-8. Write a
+   comma in a subtitle as `^` (the fields are separated by commas; the editor
+   does this for you). Text
    that is not UTF-8 is read as Shift-JIS, and an encoded `.itm` in the same
    place also works (a `.itm.txt` beside it wins).
 3. Translate the menus (optional). The menus, help lines and messages built

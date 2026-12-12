@@ -10,6 +10,10 @@
   get spare codes and are drawn into the game's font, so a translation needs no
   `itm_tool.py`, `unicode_text.py` or `characters.tsv`. `menus.tsv` gets codes
   the same way.
+- **Speaker names in speech balloons look clean with sharp text.** The game
+  draws the name in brown over four white copies; with sharp text each copy got
+  its own black edge, a thin stroke inside the white halo. The copies now have
+  no edge and join into one white outline.
 
 ## 1.13.0 — 2026-12-12
 

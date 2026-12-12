@@ -1416,3 +1416,15 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
   itm_tool decodes the cached files with good checksums and only the edited
   lines differ. Not seen on screen: autotest pad presses no longer get past the
   NEW GAME name screen (keyboard screen), and the test copy's saves are gone.
+
+2026-12-12 Balloon names and subtitle commas:
+- Subtitle fields are comma separated, and the English scripts write a comma as
+  '^' (dialogue: full-width space U+3000 and '，' U+FF0C; subtitles: ASCII space).
+  A test line with real commas lost its text; gurumin-decomp's editor now writes
+  language packs with these English rules (english_game_text).
+- Speech balloon 0x5cd4f0 draws the speaker name as four white DrawText calls
+  at +-1 (return RVAs 0x1cd8d5/0x1cd938/0x1cd99e/0x1cda01), then the name twice
+  in 0x603913. Sharp text gave each light copy a black edge. A DrawText hook
+  (0x38fd50) marks those four calls; their lines get no edge and letters grown
+  by scale/2 texels, keyed apart from other white lines. Built, not yet seen on
+  screen (needs a balloon; the test copy has no save).

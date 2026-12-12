@@ -10,10 +10,15 @@
 // Menus draw more lines than the game's 32 slots hold, so the game redraws the
 // same lines every frame; finished lines are kept by text and colour (and
 // style) and reused, and each is only as wide as its text.
+//
+// Speech balloons draw the speaker's name in dark brown over four white
+// copies one game pixel away (0x5cd4f0). Those copies are halo lines: no edge
+// (a black edge on each made a thin stroke inside the halo) and letters grown
+// by about a screen pixel so the four copies join as one outline.
 #include "sharp_text_layout.hpp"
 
 namespace sharp_text {
-constexpr uintptr_t RasterizeRva = 0x3a2790, ResourceTable = 0x198f6a0,
+constexpr uintptr_t RasterizeRva = 0x3a2790, DrawTextRva = 0x38fd50, ResourceTable = 0x198f6a0,
                     DeviceTextures = 0x1dff508; // 0x7a11e0's cache, 0x200 entries
 constexpr int Slots = 32, CellRows = 17, TextureRows = 18, RenderedLines = 128,
               ColumnStep = 32, ColumnMargin = 8;
@@ -47,6 +52,12 @@ static std::unordered_map<wchar_t, int> advances;
 using RasterizeFn = unsigned(__thiscall *)(void *, void *, int, int, const char *,
                                            unsigned, void *);
 static RasterizeFn rasterize;
+using DrawTextFn = int(__fastcall *)(void *, void *, int x, int y, const char *text, int colour,
+                                     float depth, float alpha, float scale);
+static DrawTextFn drawText;
+// Return addresses of the balloon's four white copies of the speaker name.
+constexpr uintptr_t BalloonHaloCalls[] = {0x1cd8d5, 0x1cd938, 0x1cd99e, 0x1cda01};
+static bool drawingHalo; // a halo copy's DrawText is running (it rasterizes on a cache miss)
 static bool installed;
 static unsigned lines, reusedLines, substitutions, layoutMismatches;
 
@@ -184,7 +195,7 @@ static bool drawCharacters(const std::vector<wchar_t> &characters, const std::ve
   return ExtTextOutW(dc, firstLeft, top, 0, nullptr, text.data(), UINT(text.size()),
                      distances.data());
 }
-static bool render(RenderedLine &rendered, const gurumin::TextLine &line, int scale) {
+static bool render(RenderedLine &rendered, const gurumin::TextLine &line, int scale, bool halo) {
   int columns = textureColumns(line);
   int width = columns * scale, height = TextureRows * scale, bitmapWidth = 640 * scale;
   if (rendered.texture && (rendered.scale != scale || rendered.columns < columns)) {
@@ -259,9 +270,12 @@ static bool render(RenderedLine &rendered, const gurumin::TextLine &line, int sc
   // one game texel away.
   int reach = modernSettings.sharpTextEdge == gurumin::SharpTextShadow ? scale
                                                                         : std::max(1, (scale + 1) / 2);
-  int edgeStyle = gurumin::sharpTextLineHasEdge(first) ? modernSettings.sharpTextEdge
-                                                       : gurumin::SharpTextPlain;
+  int edgeStyle = gurumin::sharpTextLineHasEdge(first) && !halo ? modernSettings.sharpTextEdge
+                                                                 : gurumin::SharpTextPlain;
   auto edge = gurumin::sharpTextEdgeAlpha(coverage, width, height, edgeStyle, reach);
+  if (halo)
+    coverage = gurumin::sharpTextEdgeAlpha(coverage, width, height, gurumin::SharpTextOutline,
+                                           std::max(1, scale / 2));
   D3DLOCKED_RECT locked{};
   if (FAILED(rendered.texture->LockRect(0, &locked, nullptr, 0)))
     return false;
@@ -283,11 +297,11 @@ static bool render(RenderedLine &rendered, const gurumin::TextLine &line, int sc
   return true;
 }
 // Everything besides the text and colour that changes how a line looks.
-static std::string lineKey(const char *text, unsigned color, int scale) {
+static std::string lineKey(const char *text, unsigned color, int scale, bool halo) {
   char style[96];
-  snprintf(style, sizeof(style), "\x01%04x %d %d %d %d %s", color & 0xffff, scale,
+  snprintf(style, sizeof(style), "\x01%04x %d %d %d %d %d %s", color & 0xffff, scale,
            modernSettings.sharpTextSize, modernSettings.sharpTextEdge,
-           modernSettings.sharpTextBold, modernSettings.sharpTextFont);
+           modernSettings.sharpTextBold, int(halo), modernSettings.sharpTextFont);
   return std::string(text) + style;
 }
 static bool usedBySlot(int line) {
@@ -357,7 +371,7 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
   auto entry = reinterpret_cast<void **>(gameBase + ResourceTable + resource * ResourceStride);
   int scale = gurumin::sharpTextScale(int(outputHeight), maxTextureWidth);
   slot.resource = entry;
-  std::string key = lineKey(text, color, scale);
+  std::string key = lineKey(text, color, scale, drawingHalo);
   bool found = false;
   int chosen = findRenderedLine(key, found);
   if (chosen < 0)
@@ -365,7 +379,7 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
   RenderedLine &rendered = renderedLines[chosen];
   if (!found) {
     rendered.key.clear();
-    if (!render(rendered, line, scale))
+    if (!render(rendered, line, scale, drawingHalo))
       return width;
     rendered.key = key;
     ++lines;
@@ -380,6 +394,18 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
         index, width, scale, color & 0xffff, reinterpret_cast<int *>(entry)[7] != 0, found,
         rendered.columns, text);
   return width;
+}
+static int __fastcall drawTextHook(void *renderer, void *edx, int x, int y, const char *text,
+                                   int colour, float depth, float alpha, float scale) {
+  uintptr_t caller = uintptr_t(__builtin_return_address(0)) - gameBase;
+  bool halo = false;
+  for (uintptr_t call : BalloonHaloCalls)
+    halo |= caller == call;
+  bool saved = drawingHalo;
+  drawingHalo = halo;
+  int result = drawText(renderer, edx, x, y, text, colour, depth, alpha, scale);
+  drawingHalo = saved;
+  return result;
 }
 // Called for every native DrawPrimitiveUP; draws a text quad with the sharp
 // texture when one of the cached lines' textures is bound.
@@ -492,6 +518,15 @@ static void install() {
       MH_RemoveHook(target);
   }
   installed = status == MH_OK;
+  auto drawTextTarget = reinterpret_cast<void *>(gameBase + DrawTextRva);
+  bool haloHook = installed &&
+                  MH_CreateHook(drawTextTarget, reinterpret_cast<void *>(drawTextHook),
+                                reinterpret_cast<void **>(&drawText)) == MH_OK;
+  if (haloHook && MH_EnableHook(drawTextTarget) != MH_OK) {
+    MH_RemoveHook(drawTextTarget);
+    haloHook = false;
+  }
+  log("Sharp text balloon halo hook=%d", haloHook);
   log("Sharp text hook=%d font=%s bold=%d size=%d%% edge=%d", status,
       modernSettings.sharpTextFont, modernSettings.sharpTextBold, modernSettings.sharpTextSize,
       modernSettings.sharpTextEdge);
