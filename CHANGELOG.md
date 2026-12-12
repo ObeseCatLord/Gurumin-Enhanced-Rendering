@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 — 2026-12-11
 
 - **Mod files.** Files in a `mod` folder next to the game (any sub-folder) are
   loaded instead of the game's files of the same name, so script fixes, outfit
@@ -12,6 +12,8 @@
   files* lists every file the game opens in `GuruminModern-files.log`.
   Sub-folders are searched up to 16 levels deep; linked folders are not
   followed.
+  Opens that can write, change metadata, or delete on close use the original
+  path.
 
 ## 1.8.0 — 2026-12-10
 

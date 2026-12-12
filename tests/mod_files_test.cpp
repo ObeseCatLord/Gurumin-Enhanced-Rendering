@@ -107,6 +107,50 @@ static void testUnreadableReplacement(const std::string &root) {
   mod_files::updateSettings(gurumin::ModFilesOff, mod.c_str());
 }
 
+static void testReadOnlyRedirect(const std::string &root) {
+  std::string game = root + "\\read-only-game", mod = root + "\\read-only-mod";
+  CreateDirectoryA(game.c_str(), nullptr);
+  CreateDirectoryA(mod.c_str(), nullptr);
+  std::string original = game + "\\test.bin", replacement = mod + "\\test.bin";
+  auto originalWide = mod_files::widePath(original);
+  mod_files::gameFolder = game + "\\";
+  writeText(replacement, "mod");
+  mod_files::updateSettings(gurumin::ModFilesOn, mod.c_str());
+
+  assert(mod_files::createReadsOnly(0, OPEN_EXISTING, 0));
+  assert(mod_files::createReadsOnly(FILE_GENERIC_READ, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN));
+  assert(!mod_files::createReadsOnly(GENERIC_READ, OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE));
+  assert(!mod_files::createReadsOnly(GENERIC_READ, OPEN_ALWAYS, 0));
+  assert(!mod_files::createReadsOnly(MAXIMUM_ALLOWED, OPEN_EXISTING, 0));
+  assert(!mod_files::createReadsOnly(WRITE_DAC, OPEN_EXISTING, 0));
+  assert(!mod_files::createReadsOnly(WRITE_OWNER, OPEN_EXISTING, 0));
+
+  for (bool wide : {false, true}) {
+    auto open = [&](DWORD access, DWORD flags) {
+      constexpr DWORD share = FILE_SHARE_READ | FILE_SHARE_DELETE;
+      return wide ? mod_files::createFileWHook(originalWide.c_str(), access, share, nullptr,
+                                               OPEN_EXISTING, flags, nullptr)
+                  : mod_files::createFileAHook(original.c_str(), access, share, nullptr,
+                                               OPEN_EXISTING, flags, nullptr);
+    };
+    writeText(original, "game");
+    HANDLE file = open(GENERIC_READ, FILE_ATTRIBUTE_NORMAL);
+    assert(file != INVALID_HANDLE_VALUE && readText(file) == "mod");
+    CloseHandle(file);
+    for (DWORD access : {DWORD(FILE_WRITE_ATTRIBUTES), DWORD(FILE_WRITE_EA)}) {
+      file = open(GENERIC_READ | access, FILE_ATTRIBUTE_NORMAL);
+      assert(file != INVALID_HANDLE_VALUE && readText(file) == "game");
+      CloseHandle(file);
+    }
+    file = open(GENERIC_READ, FILE_FLAG_DELETE_ON_CLOSE);
+    assert(file != INVALID_HANDLE_VALUE && readText(file) == "game");
+    CloseHandle(file);
+    assert(GetFileAttributesA(original.c_str()) == INVALID_FILE_ATTRIBUTES);
+    assert(GetFileAttributesA(replacement.c_str()) != INVALID_FILE_ATTRIBUTES);
+  }
+  mod_files::updateSettings(gurumin::ModFilesOff, mod.c_str());
+}
+
 // Readers on several threads open a game file while the setting is switched
 // between off, on and logging and between two mod folders: every open gets
 // the game's file or a replacement, never nothing.
@@ -116,6 +160,7 @@ static void testSettingChangesDuringReads(const std::string &root) {
   CreateDirectoryA(first.c_str(), nullptr);
   CreateDirectoryA(second.c_str(), nullptr);
   std::string gameFile = game + "\\data.bin";
+  mod_files::gameFolder = game + "\\";
   writeText(gameFile, "game");
   writeText(first + "\\data.bin", "first");
   writeText(second + "\\data.bin", "second");
@@ -179,9 +224,11 @@ static void testSettingChangesDuringReads(const std::string &root) {
 int main() {
   mod_files::fsopen = _fsopen;
   mod_files::createFileA = CreateFileA;
+  mod_files::createFileW = CreateFileW;
   std::string root = testFolder();
   testFolderScan(root);
   testUnreadableReplacement(root);
+  testReadOnlyRedirect(root);
   testSettingChangesDuringReads(root);
   if (mod_files::openLog) {
     fclose(mod_files::openLog);

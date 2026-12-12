@@ -289,9 +289,10 @@ static std::wstring widePath(const std::string &path) {
     return {};
   return text;
 }
-static bool createReadsOnly(DWORD access, DWORD disposition) {
-  return !(access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE)) &&
-         disposition == OPEN_EXISTING;
+static bool createReadsOnly(DWORD access, DWORD disposition, DWORD flags) {
+  constexpr DWORD readAccess = GENERIC_READ | FILE_GENERIC_READ;
+  return disposition == OPEN_EXISTING && !(flags & FILE_FLAG_DELETE_ON_CLOSE) &&
+         !(access & ~readAccess);
 }
 // The replacement for a path another module opens, "" for none.
 static std::string otherReaderReplacement(const char *path, bool readOnly, const char *how) {
@@ -305,7 +306,8 @@ static std::string otherReaderReplacement(const char *path, bool readOnly, const
 static HANDLE WINAPI createFileAHook(LPCSTR path, DWORD access, DWORD share,
                                      LPSECURITY_ATTRIBUTES security, DWORD disposition,
                                      DWORD flags, HANDLE templateFile) {
-  std::string use = otherReaderReplacement(path, createReadsOnly(access, disposition), "CreateFileA");
+  std::string use =
+      otherReaderReplacement(path, createReadsOnly(access, disposition, flags), "CreateFileA");
   if (!use.empty()) {
     HANDLE file = createFileA(use.c_str(), access, share, security, disposition, flags, templateFile);
     if (file != INVALID_HANDLE_VALUE)
@@ -318,7 +320,7 @@ static HANDLE WINAPI createFileWHook(LPCWSTR path, DWORD access, DWORD share,
                                      DWORD flags, HANDLE templateFile) {
   std::string use;
   if (!insideGameOpen && modFilesOn() && path)
-    use = otherReaderReplacement(ansiPath(path).c_str(), createReadsOnly(access, disposition),
+    use = otherReaderReplacement(ansiPath(path).c_str(), createReadsOnly(access, disposition, flags),
                                  "CreateFileW");
   if (!use.empty()) {
     HANDLE file = createFileW(widePath(use).c_str(), access, share, security, disposition, flags,

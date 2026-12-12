@@ -57,7 +57,7 @@ static void testModFiles() {
     assert(!modFileIgnored(used));
   assert(crtModeReadsOnly("rb") && crtModeReadsOnly("rt") && crtModeReadsOnly("r"));
   assert(!crtModeReadsOnly("wb") && !crtModeReadsOnly("r+b") && !crtModeReadsOnly("ab") &&
-         !crtModeReadsOnly(nullptr));
+         !crtModeReadsOnly("rbD") && !crtModeReadsOnly(nullptr));
   assert(mmioFlagsReadOnly(0) && mmioFlagsReadOnly(0x10000)); // MMIO_ALLOCBUF
   assert(!mmioFlagsReadOnly(1) && !mmioFlagsReadOnly(2) && !mmioFlagsReadOnly(0x100) &&
          !mmioFlagsReadOnly(0x1001) && !mmioFlagsReadOnly(0x4000));
