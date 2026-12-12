@@ -5,6 +5,7 @@
 #include "../src/autotest_script.hpp"
 #include "../src/unicode_text_map.hpp"
 #include "../src/settings_overlay_menu.hpp"
+#include "../src/mod_file_rules.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -34,6 +35,82 @@ static std::vector<uint8_t> gpackLiterals(const std::vector<uint8_t> &data) {
   out.push_back(0); // offset low byte: 0 = end of block
   out.push_back(0); // no more blocks
   return out;
+}
+// Replacement files (mod\ folder): names, folder lists, open modes and the
+// .itm / .de2 checks that decide whether a replacement is handed to the game.
+static void testModFiles() {
+  ModernSettings defaults;
+  assert(defaults.modFiles == ModFilesOn && !strcmp(defaults.modFolders, "mod"));
+  assert(validModFiles(0) && validModFiles(2) && !validModFiles(3) && !validModFiles(-1));
+  assert(modFileKey("C:\\Game\\bin\\Map.ITM") == "map.itm");
+  assert(modFileKey("3ddata/char02b0.it3") == "char02b0.it3" && modFileKey("x") == "x");
+  auto folders = modFolderList(" mod , extra;D:\\Mods\\ ,, ");
+  assert(folders.size() == 3 && folders[0] == "mod" && folders[1] == "extra" &&
+         folders[2] == "D:\\Mods");
+  assert(modFolderList("").empty() && modFolderList(nullptr).empty());
+  assert(modFolderAbsolute("D:\\Mods") && modFolderAbsolute("\\\\server\\x") &&
+         !modFolderAbsolute("mod"));
+  for (const char *ignored : {"readme.txt", "NOTES.MD", "x.ini", ".cache", "char02b2.png", "a.JPG",
+                              "d3d9.dll", "game.exe", "x.log"})
+    assert(modFileIgnored(ignored));
+  for (const char *used : {"map.itm", "bgm01.de2", "char02b0.it3", "char02b2.iti", "op.mmv"})
+    assert(!modFileIgnored(used));
+  assert(crtModeReadsOnly("rb") && crtModeReadsOnly("rt") && crtModeReadsOnly("r"));
+  assert(!crtModeReadsOnly("wb") && !crtModeReadsOnly("r+b") && !crtModeReadsOnly("ab") &&
+         !crtModeReadsOnly(nullptr));
+  assert(mmioFlagsReadOnly(0) && mmioFlagsReadOnly(0x10000)); // MMIO_ALLOCBUF
+  assert(!mmioFlagsReadOnly(1) && !mmioFlagsReadOnly(2) && !mmioFlagsReadOnly(0x100) &&
+         !mmioFlagsReadOnly(0x1001) && !mmioFlagsReadOnly(0x4000));
+  assert(modFileCheckFor("map.itm") == ModFileCheck::Itm);
+  assert(modFileCheckFor("sound.itm") == ModFileCheck::None);
+  assert(modFileCheckFor("bgm01.de2") == ModFileCheck::De2);
+  assert(modFileCheckFor("char02b0.it3") == ModFileCheck::None);
+  uint8_t name[8];
+  nameKey8("char02b0.it3", name);
+  assert(!memcmp(name, "CHAR02B0", 8));
+  nameKey8("map.itm", name);
+  assert(!memcmp(name, "MAP\0\0\0\0\0", 8));
+
+  // .de2: values from de2_header.py expect (all 41 Steam tracks pass it).
+  uint32_t sum, xorWord;
+  de2ExpectedHeader("bgm01.de2", sum, xorWord);
+  assert(sum == 0x5c0 && xorWord == 0xb);
+  de2ExpectedHeader("BGM23.de2", sum, xorWord);
+  assert(sum == 0x5c4 && xorWord == 0xb);
+  uint8_t header[16] = {0xc0, 0x05, 0, 0, 0x0b, 0, 0, 0};
+  assert(de2HeaderMatches(header, 16, "bgm01.de2") && !de2HeaderMatches(header, 16, "bgm23.de2"));
+  assert(!de2HeaderMatches(header, 8, "bgm01.de2"));
+
+  // .itm: a made-up key and table (the game's are read from its memory).
+  ItmCipher cipher;
+  for (int i = 0; i < 15; ++i)
+    cipher.key[i] = uint8_t('A' + i);
+  for (int i = 0; i < 64; ++i)
+    cipher.table[i] = uint8_t(i * 7 + 3);
+  std::string text = "#VERSION 1\nint main() { return 0; }\n";
+  for (int i = 0; i < 40; ++i)
+    text += "line of script text that runs past the 960 byte keystream period\n";
+  std::vector<uint8_t> file(text.begin(), text.end());
+  uint32_t plainSum = 0, plainXor = 0xDE2F;
+  for (uint8_t b : file) {
+    plainSum += b;
+    plainXor ^= b;
+  }
+  itmScramble(file.data(), file.size(), "map.itm", cipher);
+  assert(memcmp(file.data(), text.data(), text.size()) != 0);
+  for (uint32_t word : {1u, plainSum, plainXor})
+    for (int i = 0; i < 4; ++i)
+      file.push_back(uint8_t(word >> (8 * i)));
+  assert(itmChecksumsMatch(file.data(), file.size(), "map.itm", cipher));
+  assert(itmChecksumsMatch(file.data(), file.size(), "MAP.ITM", cipher));
+  assert(!itmChecksumsMatch(file.data(), file.size(), "map2.itm", cipher)); // keyed by name
+  std::vector<uint8_t> edited = file;
+  edited[100] ^= 0x20;
+  assert(!itmChecksumsMatch(edited.data(), edited.size(), "map.itm", cipher));
+  std::vector<uint8_t> round(file.begin(), file.end() - 12);
+  itmScramble(round.data(), round.size(), "map.itm", cipher);
+  assert(std::string(round.begin(), round.end()) == text);
+  assert(!itmChecksumsMatch(file.data(), 11, "map.itm", cipher));
 }
 int main() {
   auto modes = resolutionChoices({3440, 1440}, {3440, 1440});
@@ -544,4 +621,5 @@ int main() {
   }
   ModernSettings textureDefaults;
   assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));
+  testModFiles();
 }

@@ -93,6 +93,11 @@ struct ModernSettings {
   // game's textures to textures\_export\.
   int textures = 1;
   char texturePacks[128] = "*"; // pack folders by priority; * = all, alphabetical
+  // Replacement files: files in these folders (next to the game, or full
+  // paths; the first listed wins) are opened instead of the game's files of
+  // the same name. 0 off, 1 on, 2 on and log every file the game opens.
+  int modFiles = 1;
+  char modFolders[128] = "mod";
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
 // PSP outfits, present only when the separate PSP Outfits mod is installed.

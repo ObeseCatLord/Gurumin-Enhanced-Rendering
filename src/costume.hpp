@@ -140,6 +140,8 @@ static char *seEntry(int slot) {
                                   slot * costume_look::SeEntry);
 }
 static bool waveFilePresent(const char *name) {
+  if (mod_files::hasReplacement((std::string(name) + ".itm").c_str()))
+    return true;
   char path[MAX_PATH];
   DWORD n = GetModuleFileNameA(nullptr, path, MAX_PATH);
   char *slash = n && n < MAX_PATH ? strrchr(path, '\\') : nullptr;

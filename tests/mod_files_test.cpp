@@ -1,0 +1,194 @@
+// Runs the mod files code (src/mod_files.hpp) on real folders in %TEMP%: the
+// folder scan (nesting, linked folders) and file opens while the setting
+// changes. Build after ./build.sh, from the repository folder:
+//   i686-w64-mingw32-g++ -std=c++17 -O1 -static -Ivendor/minhook/include
+//     tests/mod_files_test.cpp dist/buffer.o dist/hook.o dist/trampoline.o
+//     dist/hde32.o -o build/mod_files_test.exe -ladvapi32 -lgdi32 -lole32
+//     -lwindowscodecs
+#include "../src/display.cpp"
+#include <cassert>
+#include <share.h>
+#include <thread>
+
+static void writeText(const std::string &path, const char *text) {
+  HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  assert(file != INVALID_HANDLE_VALUE);
+  DWORD written = 0;
+  WriteFile(file, text, DWORD(strlen(text)), &written, nullptr);
+  CloseHandle(file);
+}
+static std::string readText(FILE *file) {
+  char text[32] = {};
+  size_t n = fread(text, 1, sizeof(text) - 1, file);
+  return std::string(text, n);
+}
+static std::string readText(HANDLE file) {
+  char text[32] = {};
+  DWORD n = 0;
+  ReadFile(file, text, sizeof(text) - 1, &n, nullptr);
+  return std::string(text, n);
+}
+// Deletes a test folder; linked folders are removed as links, never followed.
+static void removeTree(const std::string &folder) {
+  WIN32_FIND_DATAA found;
+  HANDLE search = FindFirstFileA((folder + "\\*").c_str(), &found);
+  if (search != INVALID_HANDLE_VALUE) {
+    do {
+      std::string name = found.cFileName;
+      if (name == "." || name == "..")
+        continue;
+      std::string path = folder + "\\" + name;
+      if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        RemoveDirectoryA(path.c_str());
+      else if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        removeTree(path);
+      else
+        DeleteFileA(path.c_str());
+    } while (FindNextFileA(search, &found));
+    FindClose(search);
+  }
+  RemoveDirectoryA(folder.c_str());
+}
+static bool makeJunction(const std::string &link, const std::string &target) {
+  std::string command = "cmd /c mklink /J \"" + link + "\" \"" + target + "\" >nul";
+  return system(command.c_str()) == 0 &&
+         (GetFileAttributesA(link.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+static std::string testFolder() {
+  char temp[MAX_PATH];
+  GetTempPathA(MAX_PATH, temp);
+  std::string folder = std::string(temp) + "gurumin_mod_files_test_" +
+                       std::to_string(GetCurrentProcessId());
+  removeTree(folder);
+  CreateDirectoryA(folder.c_str(), nullptr);
+  return folder;
+}
+
+static void testFolderScan(const std::string &root) {
+  std::string mod = root + "\\scan";
+  CreateDirectoryA(mod.c_str(), nullptr);
+  writeText(mod + "\\top.dat", "top");
+  std::string folder = mod;
+  for (int level = 1; level <= mod_files::MaxFolderDepth + 1; ++level) {
+    folder += "\\" + std::to_string(level);
+    CreateDirectoryA(folder.c_str(), nullptr);
+    writeText(folder + "\\level" + std::to_string(level) + ".dat", "deep");
+  }
+  std::string outside = root + "\\outside";
+  CreateDirectoryA(outside.c_str(), nullptr);
+  writeText(outside + "\\linked.dat", "linked");
+  assert(makeJunction(mod + "\\loop", mod));
+  assert(makeJunction(mod + "\\elsewhere", outside));
+
+  mod_files::updateSettings(gurumin::ModFilesOn, mod.c_str());
+  assert(mod_files::hasReplacement("top.dat"));
+  assert(mod_files::hasReplacement("level1.dat"));
+  assert(mod_files::hasReplacement("level16.dat"));
+  assert(!mod_files::hasReplacement("level17.dat"));
+  assert(!mod_files::hasReplacement("linked.dat"));
+  mod_files::updateSettings(gurumin::ModFilesOff, mod.c_str());
+  assert(!mod_files::hasReplacement("top.dat"));
+}
+
+// A replacement that cannot be opened falls back to the game's file.
+static void testUnreadableReplacement(const std::string &root) {
+  std::string game = root + "\\game", mod = root + "\\gone";
+  CreateDirectoryA(game.c_str(), nullptr);
+  CreateDirectoryA(mod.c_str(), nullptr);
+  writeText(game + "\\gone.bin", "game");
+  writeText(mod + "\\gone.bin", "mod");
+  mod_files::updateSettings(gurumin::ModFilesOn, mod.c_str());
+  DeleteFileA((mod + "\\gone.bin").c_str());
+  FILE *file = mod_files::fsopenHook((game + "\\gone.bin").c_str(), "rb", _SH_DENYNO);
+  assert(file);
+  assert(readText(file) == "game");
+  fclose(file);
+  mod_files::updateSettings(gurumin::ModFilesOff, mod.c_str());
+}
+
+// Readers on several threads open a game file while the setting is switched
+// between off, on and logging and between two mod folders: every open gets
+// the game's file or a replacement, never nothing.
+static void testSettingChangesDuringReads(const std::string &root) {
+  std::string game = root + "\\game", first = root + "\\first", second = root + "\\second";
+  CreateDirectoryA(game.c_str(), nullptr);
+  CreateDirectoryA(first.c_str(), nullptr);
+  CreateDirectoryA(second.c_str(), nullptr);
+  std::string gameFile = game + "\\data.bin";
+  writeText(gameFile, "game");
+  writeText(first + "\\data.bin", "first");
+  writeText(second + "\\data.bin", "second");
+
+  std::atomic<bool> stop{false};
+  std::atomic<int> failures{0}, gameReads{0}, modReads{0};
+  auto countRead = [&](const std::string &text) {
+    if (text == "game")
+      ++gameReads;
+    else if (text == "first" || text == "second")
+      ++modReads;
+    else
+      ++failures;
+  };
+  auto readThroughFopen = [&] {
+    while (!stop) {
+      FILE *file = mod_files::fsopenHook(gameFile.c_str(), "rb", _SH_DENYNO);
+      if (!file) {
+        ++failures;
+        continue;
+      }
+      countRead(readText(file));
+      fclose(file);
+    }
+  };
+  auto readThroughCreateFile = [&] {
+    while (!stop) {
+      HANDLE file = mod_files::createFileAHook(gameFile.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                                               nullptr);
+      if (file == INVALID_HANDLE_VALUE) {
+        ++failures;
+        continue;
+      }
+      countRead(readText(file));
+      CloseHandle(file);
+    }
+  };
+  std::vector<std::thread> readers;
+  for (int i = 0; i < 3; ++i) {
+    readers.emplace_back(readThroughFopen);
+    readers.emplace_back(readThroughCreateFile);
+  }
+  const int modes[] = {gurumin::ModFilesOn, gurumin::ModFilesOff, gurumin::ModFilesLog,
+                       gurumin::ModFilesOn};
+  for (int round = 0; round < 400; ++round) {
+    const std::string &folder = round % 2 ? first : second;
+    mod_files::updateSettings(modes[round % 4], folder.c_str());
+    Sleep(round % 3);
+  }
+  stop = true;
+  for (std::thread &reader : readers)
+    reader.join();
+  mod_files::updateSettings(gurumin::ModFilesOff, first.c_str());
+  printf("mod files: %d game reads, %d replacement reads, %d failures\n", gameReads.load(),
+         modReads.load(), failures.load());
+  assert(failures == 0);
+  assert(gameReads > 0 && modReads > 0);
+}
+
+int main() {
+  mod_files::fsopen = _fsopen;
+  mod_files::createFileA = CreateFileA;
+  std::string root = testFolder();
+  testFolderScan(root);
+  testUnreadableReplacement(root);
+  testSettingChangesDuringReads(root);
+  if (mod_files::openLog) {
+    fclose(mod_files::openLog);
+    mod_files::openLog = nullptr;
+    DeleteFileA((mod_files::gameFolderA() + "GuruminModern-files.log").c_str());
+  }
+  removeTree(root);
+  puts("mod files tests passed");
+  return 0;
+}

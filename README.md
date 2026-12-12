@@ -42,6 +42,8 @@ TLDR:
 - Steam Frame support for VR play
 - HD texture packs: replace any texture with a larger image, plus an export of
   every game texture sorted by character, enemy, map and type with an HTML index
+- Mod files: scripts, models, music and other game files in a `mod` folder are
+  loaded instead of the game's own, so mods install without overwriting anything
 - Costume look (transmog): Parin can wear any unlocked costume's look while
   keeping the stats and abilities of the costume she has equipped
 - Costume voices from the PSP version for the Kimono, Nurse, Work Uniform,
@@ -176,6 +178,37 @@ Copy the ones you want into your pack folder and edit them there. INI keys:
 `Textures` (0 off, 1 packs, 2 packs + export) and `TexturePacks` (pack folders
 in order of priority, comma-separated; `*` = all, alphabetical).
 `textures\README.txt` is written on the first start with the same notes.
+
+**Mod files** (also under **More settings**) load files from a `mod` folder next
+to `gurumin.exe` instead of the game's own files, so a mod installs without
+overwriting anything: `mod\Script Fix\bin\map.itm` replaces `bin\map.itm`,
+`mod\Outfits\char02b13.it3` replaces `3ddata\char02b13.it3`. A file is matched
+by its name alone (no two game files share a name), so sort the files into
+folders as you like; delete a file to get the game's own back.
+- Scripts and tables (`.itm`) and music (`.de2`) are checked the way the game
+  checks them (`.itm` checksums, the name-keyed `.de2` header). A file that would
+  fail, and make the game refuse it or close itself, is skipped and the game's
+  own file is used; `GuruminModern.log` says which and why.
+- Texture packs keep priority: a PNG in `textures\<pack>` replaces a texture's
+  pixels after its `.iti` file is read, so it wins over an `.iti` in `mod`.
+  PNG and JPEG images in `mod` are a texture pack of the lowest priority.
+- `.txt`, `.ini`, `.md`, `.dll`, `.exe` and `.log` files and names starting with a
+  dot are ignored, so a mod's readme can sit next to its files.
+- Sub-folders are searched up to 16 levels deep. Linked folders (junctions and
+  symbolic links) inside `mod` are not followed; list another folder in
+  `ModFolders` instead.
+- The PSP Outfits mod's `dinput8.dll` stays next to the game; its models
+  (`3ddata\char02b13.it3` to `char02b18.it3`, `spscop*.it3`), voices
+  (`wav\pspv*.itm`) and `bin\map.itm` can go in `mod`. Other programs that read
+  game files (such as that DLL) get the replacements too.
+- *mod folder + log opened files* writes `GuruminModern-files.log`: every file
+  the game opens and the replacement it got, to find the name to replace.
+
+INI keys: `ModFiles` (0 off, 1 on, 2 on and log) and `ModFolders` (folders next
+to the game or full paths, comma-separated; the first wins when two have the
+same file). `mod\README.txt` is written on the first start with the same notes.
+The files the game opens before the launcher shows use the saved settings; a
+change in the launcher applies to everything read after it.
 
 **Costume voices** come from the PSP version and play as they did there, for
 the costume Parin is drawn in: the Nurse, Swimsuit and Santa lines always, the
@@ -424,7 +457,8 @@ GURUMIN_STOCK_DIR='/path/to/Gurumin A Monstrous Adventure' python3 tests/install
 The fixture accepts stock executables or verified `.guruminfix-original` sidecars.
 It creates temporary copies and never changes the live installation. The C++
 portable tests are under `tests/`; `native_render_test.cpp` exercises the actual
-proxy with a fake game image under Windows or Wine. See `MODLOG.md` for
+proxy with a fake game image under Windows or Wine, and `mod_files_test.cpp` runs
+the mod files code on real folders (build lines at the top of each file). See `MODLOG.md` for
 reverse-engineering and validation notes.
 
 ### Unattended in-game tests

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Mod files.** Files in a `mod` folder next to the game (any sub-folder) are
+  loaded instead of the game's files of the same name, so script fixes, outfit
+  models and music install without overwriting game files. Scripts (`.itm`) and
+  music (`.de2`) that would fail the game's own checks are skipped in favour of
+  the game's file instead of closing the game. Texture packs keep priority;
+  images in `mod` are a texture pack of the lowest priority. New *Mod files*
+  row under More settings (`ModFiles`, `ModFolders`); *mod folder + log opened
+  files* lists every file the game opens in `GuruminModern-files.log`.
+  Sub-folders are searched up to 16 levels deep; linked folders are not
+  followed.
+
 ## 1.8.0 — 2026-12-10
 
 - **In-game settings.** F9 or both stick clicks open a settings panel during

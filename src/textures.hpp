@@ -417,6 +417,20 @@ static void indexPacks() {
     });
     log("Textures: pack \"%s\" images=%u", pack.c_str(), files);
   }
+  // Images in the mod folders: a pack below every pack in textures\.
+  for (const std::string &folder : mod_files::folders()) {
+    unsigned files = 0;
+    eachFile(widen(folder), [&](const std::wstring &where, const std::wstring &name) {
+      std::string file = narrow(name);
+      if (!gurumin::replacementImageFile(file))
+        return;
+      if (replacements.emplace(gurumin::textureKey(file), std::make_pair(where + L"\\" + name,
+                                                                        std::string("mod"))).second)
+        ++files;
+    });
+    if (files)
+      log("Textures: %u images in %s", files, folder.c_str());
+  }
   log("Textures: %u replacement textures in %u packs", unsigned(replacements.size()),
       unsigned(packs.size()));
 }

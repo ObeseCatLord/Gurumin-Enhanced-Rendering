@@ -1,7 +1,7 @@
 // Original MFC launcher adapter. Included after executable verification
 // helpers. The loader-lock bootstrap only swaps one identified import pointer.
 // All file access, verification, configuration and UI work happens outside
-// DllMain.
+// DllMain (mod files start at the C runtime's first GetCommandLineA call).
 static char modernIni[MAX_PATH];
 static bool modernIniPath() {
   if (modernIni[0])
@@ -19,6 +19,13 @@ static bool steamFrame();
 // The costume unlock word the game last reported (written by costume.hpp
 // when it changes); -1 until the game has run once with this mod.
 static long long knownCostumeUnlocks = -1;
+static void readModFileSettings(gurumin::ModernSettings &s, const char *ini) {
+  int mode = int(GetPrivateProfileIntA("GuruminModern", "ModFiles", gurumin::ModFilesOn, ini));
+  s.modFiles = gurumin::validModFiles(mode) ? mode : gurumin::ModFilesOn;
+  char folders[sizeof(s.modFolders)] = {};
+  GetPrivateProfileStringA("GuruminModern", "ModFolders", "mod", folders, sizeof(folders), ini);
+  snprintf(s.modFolders, sizeof(s.modFolders), "%s", folders);
+}
 static void loadModernSettings() {
   modernSettings = {};
   if (!modernIniPath())
@@ -108,6 +115,7 @@ static void loadModernSettings() {
   GetPrivateProfileStringA("GuruminModern", "TexturePacks", "*", packs, sizeof(packs), modernIni);
   if (packs[0])
     strcpy(modernSettings.texturePacks, packs);
+  readModFileSettings(modernSettings, modernIni);
 }
 // Whether the game folder has the model of a costume (base name char02b, the
 // player's in the Steam build). PSP outfits exist only with the PSP mod.
@@ -120,6 +128,8 @@ static bool costumeModelPresent(const char *base, int costume) {
   snprintf(name, sizeof(name), gurumin::costumeModelFormat(costume), base, costume);
   if (size_t(slash - path) + 9 + strlen(name) >= MAX_PATH)
     return false;
+  if (mod_files::hasReplacement(name))
+    return true;
   strcpy(slash + 1, "3ddata\\");
   strcat(slash + 1, name);
   DWORD attributes = GetFileAttributesA(path);
@@ -236,6 +246,7 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("SharpTextSize", s.sharpTextSize);
     write("SharpTextEdge", s.sharpTextEdge);
     write("Textures", s.textures);
+    write("ModFiles", s.modFiles);
     if (ok && gurumin::validSharpTextFont(s.sharpTextFont)) {
       ok = WritePrivateProfileStringA("GuruminModern", "SharpTextFont", s.sharpTextFont, temp) != FALSE;
       if (!ok)
@@ -316,13 +327,14 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "World textures", "Turning", "Smooth turn speed",
                             "Wrist HUD", "Costume look", "PSP outfit voices",
                             "Seasonal outfits", "Font", "HD textures", "Supersampling",
-                            "Shadow edges", "Size", "Edge"};
+                            "Shadow edges", "Size", "Edge", "Mod files"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
         {"Text", 0, {10, 14, 15}},
         {"Parin's costumes", 1, {7, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
+        {"Mods", 1, {16}},
     };
     constexpr int ColumnWidth = 274, RowHeight = 18;
     int columnBottom[2] = {6, 6};
@@ -421,11 +433,15 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6125,"None (default)",gurumin::SharpTextPlain,launcherDraft.sharpTextEdge);
     choice(6125,"Outline",gurumin::SharpTextOutline,launcherDraft.sharpTextEdge);
     choice(6125,"Drop shadow",gurumin::SharpTextShadow,launcherDraft.sharpTextEdge);
+    // Mod files: files in mod\\ replace the game's files of the same name.
+    choice(6126,"mod folder (default)",gurumin::ModFilesOn,launcherDraft.modFiles);
+    choice(6126,"mod folder + log opened files",gurumin::ModFilesLog,launcherDraft.modFiles);
+    choice(6126,"Off (game files only)",gurumin::ModFilesOff,launcherDraft.modFiles);
     control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
             "stats and abilities stay those of the equipped costume. Locked costumes show "
             "the equipped one. HD textures: see textures\\README.txt next to the game. "
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
-            "Text size and edge apply to sharp fonts only. "
+            "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Changes apply when you accept the main settings window.",
             0,6130,290,columnBottom[1]+2,ColumnWidth,58);
     int buttons = std::max(columnBottom[0], columnBottom[1] + 62);
@@ -438,8 +454,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     EndDialog(window,IDCANCEL); return TRUE;
   }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[16];
-    for(int row=0;row<16;++row) {
+    int values[17];
+    for(int row=0;row<17;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -455,7 +471,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        values[9]<0 || values[9]>1 || values[10]<0 ||
        values[10]>int(sharpTextFonts.size()) || values[11]<0 || values[11]>2 ||
        !gurumin::validRenderScale(values[12]) || values[13]<0 || values[13]>2 ||
-       !gurumin::validSharpTextSize(values[14]) || !gurumin::validSharpTextEdge(values[15]))
+       !gurumin::validSharpTextSize(values[14]) || !gurumin::validSharpTextEdge(values[15]) ||
+       !gurumin::validModFiles(values[16]))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -473,6 +490,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.shadowSoftness=values[13];
     launcherDraft.sharpTextSize=values[14];
     launcherDraft.sharpTextEdge=values[15];
+    launcherDraft.modFiles=values[16];
     if(values[10]>0)
       snprintf(launcherDraft.sharpTextFont,sizeof(launcherDraft.sharpTextFont),"%s",
                sharpTextFonts[values[10]-1].c_str());
@@ -487,7 +505,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=572; t->cy=250;
+  t->cx=572; t->cy=280;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);
@@ -509,7 +527,8 @@ static LRESULT CALLBACK modernGraphicsProc(HWND window, UINT message,
 
 // Bound all directory walks to the loaded PE image. Verify the actual imported
 // name, not merely a presumed slot or executable timestamp.
-static void **importSlot(uintptr_t base, const char *name) {
+static void **importSlot(uintptr_t base, const char *name,
+                         const char *dll = "USER32.dll") {
   auto dos = reinterpret_cast<IMAGE_DOS_HEADER *>(base);
   if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0 ||
       dos->e_lfanew > 0x100000)
@@ -530,8 +549,8 @@ static void **importSlot(uintptr_t base, const char *name) {
       reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR *>(base + dir.VirtualAddress);
   for (size_t i = 0; i < dir.Size / sizeof(*entries) && entries[i].Name; ++i) {
     auto &e = entries[i];
-    if (!valid(e.Name, 12) ||
-        memcmp(reinterpret_cast<void *>(base + e.Name), "USER32.dll", 11))
+    if (!valid(e.Name, strlen(dll) + 1) ||
+        _stricmp(reinterpret_cast<const char *>(base + e.Name), dll))
       continue;
     if (!e.OriginalFirstThunk)
       return nullptr;
@@ -579,6 +598,8 @@ static BOOL WINAPI launcherEndDialog(HWND window, INT_PTR result) {
     pendingAcceptance = false;
     modernSettings = launcherDraft;
     bool saved = saveModernSettings(modernSettings);
+    mod_files::apply(modernSettings.modFiles, modernSettings.modFolders,
+                     mod_files::executableMatches());
     log("Launcher accepted resolution=%dx%d cap=%d freeCamera=%d vr=%d vrScale=%d costumeLook=%d saved=%d",
         modernSettings.resolution.width, modernSettings.resolution.height,
         modernSettings.frameCap, modernSettings.freeCamera,
