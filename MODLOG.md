@@ -1119,3 +1119,40 @@ with no mod folder, while another application was running; not tied to this
 feature. HD movies (2x/4x `.mmv`, gurumin-decomp
 `docs/MOVIES_HD.md`) are a follow-up: `.mmv` files already open through fopen
 (`3ddata\logo.mmv`), but larger frames need the movie decoder's size limits.
+
+## 2026-12-11: Mod files review fixes (PR #10)
+
+Review of PR #10 asked for two changes in `src/mod_files.hpp`.
+
+- Folder scan: `indexFolder` followed every sub-folder, so a junction or
+  symbolic link back to a parent folder recursed until the stack ran out, before
+  the game read its first file. Linked folders (`FILE_ATTRIBUTE_REPARSE_POINT`)
+  are now skipped and logged, and the scan stops at `MaxFolderDepth` (16 levels
+  below a mod folder). A mod folder listed in `ModFolders` may itself be a link.
+- Mode reads: `activeMode` was written under the lock in `apply` and read
+  without it by the CreateFile, GetFileAttributes and FindFirstFile hooks. It is
+  now a `std::atomic<int>`; the unlocked read only skips work while mod files
+  are off, and `replacementFor` checks it again under the lock before using the
+  index. The lock (`stateLock()`, a re-entrant critical section) initialises
+  itself on first use instead of in `apply`, and `apply` is split into
+  `updateSettings` (state, under the lock) and the hook installation.
+
+Evidence:
+
+- `tests/mod_files_test.cpp` (includes `src/display.cpp`, like
+  `native_render_test.cpp`) runs the real code on folders in `%TEMP%`. The scan
+  finds `level1` to `level16` files but not `level17`, and finds nothing through
+  a junction back to the mod folder or a junction to an outside folder. A
+  replacement deleted after indexing falls back to the game's file. Six threads
+  opened a game file through `fsopenHook` and `createFileAHook` while the main
+  thread switched the mode (on, off, log) and the folder 400 times. Every open
+  returned either the game's file or a replacement, with no failed opens
+  (29,971 game reads and 80,929 replacement reads in one run).
+- In game (`build/modfiles-test/run16-review`, on a private copy of the test
+  install): the run2 mod folder plus `mod\Loop` (a junction to `mod`) and an
+  18-level `mod\Deep\...` folder holding a second `BGM40.de2`. The log shows
+  `mod\Loop is a linked folder, not searched` and `mod\Deep\1\...\16 is more
+  than 16 folders deep, not searched`, and 5 replacement files with no "found
+  twice" line. `map.itm`, `char02b0.it3`, `bgm40.de2` and the `char02b1` pack
+  texture loaded. `MENU1A.itm` and `bgm08.de2` fell back to the game's files,
+  and the game reached the field in 43 s.

@@ -10,6 +10,8 @@
   images in `mod` are a texture pack of the lowest priority. New *Mod files*
   row under More settings (`ModFiles`, `ModFolders`); *mod folder + log opened
   files* lists every file the game opens in `GuruminModern-files.log`.
+  Sub-folders are searched up to 16 levels deep; linked folders are not
+  followed.
 
 ## 1.8.0 — 2026-12-10
 

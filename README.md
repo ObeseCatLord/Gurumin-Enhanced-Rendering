@@ -194,6 +194,9 @@ folders as you like; delete a file to get the game's own back.
   PNG and JPEG images in `mod` are a texture pack of the lowest priority.
 - `.txt`, `.ini`, `.md`, `.dll`, `.exe` and `.log` files and names starting with a
   dot are ignored, so a mod's readme can sit next to its files.
+- Sub-folders are searched up to 16 levels deep. Linked folders (junctions and
+  symbolic links) inside `mod` are not followed; list another folder in
+  `ModFolders` instead.
 - The PSP Outfits mod's `dinput8.dll` stays next to the game; its models
   (`3ddata\char02b13.it3` to `char02b18.it3`, `spscop*.it3`), voices
   (`wav\pspv*.itm`) and `bin\map.itm` can go in `mod`. Other programs that read
@@ -454,7 +457,8 @@ GURUMIN_STOCK_DIR='/path/to/Gurumin A Monstrous Adventure' python3 tests/install
 The fixture accepts stock executables or verified `.guruminfix-original` sidecars.
 It creates temporary copies and never changes the live installation. The C++
 portable tests are under `tests/`; `native_render_test.cpp` exercises the actual
-proxy with a fake game image under Windows or Wine. See `MODLOG.md` for
+proxy with a fake game image under Windows or Wine, and `mod_files_test.cpp` runs
+the mod files code on real folders (build lines at the top of each file). See `MODLOG.md` for
 reverse-engineering and validation notes.
 
 ### Unattended in-game tests
