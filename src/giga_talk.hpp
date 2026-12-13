@@ -30,7 +30,7 @@ using HudFn = int(__cdecl *)();
 static HudFn drawHud;
 
 static char *actor(int slot) {
-  return reinterpret_cast<char *>(gameBase + Actors + slot * ActorStride);
+  return reinterpret_cast<char *>(gameAddress(Actors) + slot * ActorStride);
 }
 static const float *actorPosition(int slot) {
   return reinterpret_cast<const float *>(actor(slot) + ActorPosition);
@@ -53,7 +53,7 @@ static bool isGigaTalkPoint(int target) {
   int slot = target - TalkPointTarget;
   if (slot < 0 || slot >= TalkPointCount)
     return false;
-  int event = game<int>(TalkPoints + slot * TalkPointStride);
+  int event = game<int>(TalkPoints, slot * TalkPointStride);
   return event == GigaTalkEvent;
 }
 static bool parinNear(int giga) {
@@ -81,7 +81,7 @@ static void install() {
   static bool installed;
   if (installed || !supported)
     return;
-  auto target = reinterpret_cast<void *>(gameBase + HudRva);
+  auto target = reinterpret_cast<void *>(gameAddress(HudRva));
   installed = MH_CreateHook(target, reinterpret_cast<void *>(drawHudHook),
                             reinterpret_cast<void **>(&drawHud)) == MH_OK &&
               MH_EnableHook(target) == MH_OK;

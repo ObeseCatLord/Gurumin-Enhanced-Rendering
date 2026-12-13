@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **GOG support.** The mod runs on the DRM-free GOG release (1.4,
+  `gurumin.exe`) as well as on Steam. It recognises the build at start-up and
+  translates its game addresses through a generated table
+  (`src/gog_addresses.hpp`, `tools/gog/`). Tested on GOG: the launcher, the
+  title and main menu, the sound test, and a new game through the opening
+  into Tees Town at 1920×1080, with every hook installed. The optional installer finds the GOG install on Windows, accepts a GOG
+  folder and leaves `gurumin.exe` unchanged. Steam-only parts (Steam Input and
+  the Steam keyboard in VR name entry) are skipped on GOG.
+
 ## 1.17.0 — 2026-12-12
 
 - **Mod manager.** *Manage mods...* under More settings lists the folders in

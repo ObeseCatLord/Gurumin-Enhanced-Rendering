@@ -259,18 +259,18 @@ static int __cdecl playPositionHook(unsigned channel) {
 // push ebp; mov ebp, esp; cmp dword [sound engine ready], 0 (the address is
 // relocated with the executable).
 static bool codeMatches() {
-  auto code = reinterpret_cast<const unsigned char *>(gameBase + PlayStreamRva);
+  auto code = reinterpret_cast<const unsigned char *>(gameAddress(PlayStreamRva));
   uint32_t readyFlag;
   memcpy(&readyFlag, code + 5, 4);
-  auto position = reinterpret_cast<const unsigned char *>(gameBase + PlayPositionRva);
+  auto position = reinterpret_cast<const unsigned char *>(gameAddress(PlayPositionRva));
   uint32_t positionReadyFlag;
   memcpy(&positionReadyFlag, position + 5, 4);
-  return !memcmp(code, "\x55\x8b\xec\x83\x3d", 5) && readyFlag == gameBase + EngineReadyRva &&
+  return !memcmp(code, "\x55\x8b\xec\x83\x3d", 5) && readyFlag == gameAddress(EngineReadyRva) &&
          code[9] == 0 && !memcmp(position, "\x55\x8b\xec\x83\x3d", 5) &&
-         positionReadyFlag == gameBase + EngineReadyRva && position[9] == 0;
+         positionReadyFlag == gameAddress(EngineReadyRva) && position[9] == 0;
 }
 template <class F> static MH_STATUS hookGame(uintptr_t rva, void *detour, F &original) {
-  auto target = reinterpret_cast<void *>(gameBase + rva);
+  auto target = reinterpret_cast<void *>(gameAddress(rva));
   auto created = MH_CreateHook(target, detour, reinterpret_cast<void **>(&original));
   return created == MH_OK ? MH_EnableHook(target) : created;
 }

@@ -5,7 +5,7 @@
 [![Gurumin Enhanced Rendering VR preview: headset view in diorama scale](docs/media/vr-preview-house.gif)](https://github.com/ObeseCatLord/gurumin-enhanced-rendering/blob/main/docs/media/vr-showcase.mp4)
 
 A rendering, camera and modding mod for **Gurumin: A Monstrous Adventure**,
-Steam version 1.4. The GOG version is untested.
+version 1.4 from Steam or GOG.
 
 [Download the latest release](https://github.com/ObeseCatLord/gurumin-enhanced-rendering/releases/latest)
 
@@ -16,7 +16,7 @@ Steam version 1.4. The GOG version is untested.
 
 ## Recommended setup
 
-1. Install a fresh copy of Gurumin from Steam.
+1. Install a fresh copy of Gurumin from Steam or GOG.
 2. Install this mod (see [Install](#install)).
 3. Optional: the PSP-only outfits, with
    [English](https://www.mediafire.com/file/njpt5i7l36fwwnp/Gurumin_PSP_Outfits_ENG.zip/file) or
@@ -67,8 +67,13 @@ Steam version 1.4. The GOG version is untested.
 
 Extract the ZIP and copy the contents of its single release folder into the
 Gurumin game folder, next to `gurumin.exe`. Updates keep your settings. The
-same ZIP works on Windows and Linux. An optional installer finds the game
-folder and copies the files for you.
+same ZIP works on Windows and Linux, for the Steam and the GOG release. An
+optional installer finds the game folder (Steam libraries, and on Windows the
+GOG install) and copies the files for you. It checks that the game is a
+supported 1.4 build first. On GOG it never changes `gurumin.exe`.
+
+**GOG on Linux:** run `gurumin.exe` under Wine or Proton (for example in
+Heroic or Lutris) with the DLL override `WINEDLLOVERRIDES="d3d9=n,b"`.
 
 **Linux and Steam Deck:** set this Steam launch option for Gurumin once:
 
@@ -88,7 +93,8 @@ WINEDLLOVERRIDES="d3d9=n,b;dinput8=n,b" %command%
 
 ## Settings
 
-Start Gurumin through Steam. The game's settings window (the launcher) has the
+Start Gurumin (through Steam, or `gurumin.exe` for GOG). The game's settings
+window (the launcher) has the
 mod's options:
 
 - **Graphics / Audio**: resolution, frame cap and camera.
@@ -711,7 +717,13 @@ options; to stay flat, untick **VR (OpenXR)** or set `VREnabled=0`.
 
 ## Compatibility and limitations
 
-- This release targets Steam 1.4 (build 603361), not every retail executable.
+- This release targets version 1.4: the Steam `game.exe` (build 603361) and the
+  GOG `gurumin.exe` (the same code without the Steam API). Other retail
+  executables, such as the older GOG 1.2 release with `APP.dll`, start without
+  the mod's features.
+- On GOG, features tied to Steam (Steam Input, the Steam on-screen keyboard
+  for name entry in VR) are absent. VR mode and the separate PSP Outfits mod
+  have not been tested on GOG.
 - High resolutions are limited by GPU texture limits and memory; requests the
   GPU cannot meet fall back to desktop windowed output.
 - FXAA is spatial anti-aliasing. HUD text and menus are outside it; markers
@@ -749,6 +761,25 @@ The C++ tests are under `tests/` (build lines at the top of each file):
 rules, `native_render_test.cpp` runs the proxy with a fake game image under
 Windows or Wine, and `mod_files_test.cpp` runs the mod files code on real
 folders, PSP voice folders included. `MODLOG.md` has the reverse-engineering and validation notes.
+
+### GOG addresses
+
+The sources use the Steam build's addresses. `src/gog_addresses.hpp` maps each
+one to the GOG build, and `gameAddress()` in `src/display.cpp` looks them up when
+the GOG build is running. When code gains a new game address, regenerate the
+table from your own copies of both executables (needs `pip install pefile capstone`):
+
+```sh
+GURUMIN_STEAM_EXE='/path/to/Steam/game.exe' GURUMIN_GOG_EXE='/path/to/GOG/gurumin.exe' \
+  python3 tools/gog/make_address_table.py
+```
+
+It matches every address it finds in `src/` by the surrounding code or data and
+stops on any address it cannot place. `tests/game_build_test.cpp` checks the
+table. A game address the table lacks is written to `GuruminModern.log` as
+"GOG build: no address for Steam RVA ...". Write a table row or field as the
+table's address plus an offset (`game<int>(Table, row * size)`), so that only
+the table address needs a GOG entry.
 
 ### Unattended in-game tests
 

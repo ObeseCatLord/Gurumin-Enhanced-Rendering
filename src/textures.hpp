@@ -693,23 +693,23 @@ static void install(IDirect3DDevice9 *device) {
     log("Textures: no texture packs; hooks not installed");
     return;
   }
-  auto a = MH_CreateHook(reinterpret_cast<void *>(gameBase + LoadItiRva),
+  auto a = MH_CreateHook(reinterpret_cast<void *>(gameAddress(LoadItiRva)),
                          reinterpret_cast<void *>(loadItiHook), reinterpret_cast<void **>(&loadIti));
-  auto b = MH_CreateHook(reinterpret_cast<void *>(gameBase + CreateRva),
+  auto b = MH_CreateHook(reinterpret_cast<void *>(gameAddress(CreateRva)),
                          reinterpret_cast<void *>(createHook), reinterpret_cast<void **>(&create));
   if (a == MH_OK && b == MH_OK) {
-    a = MH_EnableHook(reinterpret_cast<void *>(gameBase + LoadItiRva));
-    b = MH_EnableHook(reinterpret_cast<void *>(gameBase + CreateRva));
+    a = MH_EnableHook(reinterpret_cast<void *>(gameAddress(LoadItiRva)));
+    b = MH_EnableHook(reinterpret_cast<void *>(gameAddress(CreateRva)));
   }
   installed = a == MH_OK && b == MH_OK;
   if (!installed) {
-    MH_DisableHook(reinterpret_cast<void *>(gameBase + LoadItiRva));
-    MH_DisableHook(reinterpret_cast<void *>(gameBase + CreateRva));
-    MH_RemoveHook(reinterpret_cast<void *>(gameBase + LoadItiRva));
-    MH_RemoveHook(reinterpret_cast<void *>(gameBase + CreateRva));
+    MH_DisableHook(reinterpret_cast<void *>(gameAddress(LoadItiRva)));
+    MH_DisableHook(reinterpret_cast<void *>(gameAddress(CreateRva)));
+    MH_RemoveHook(reinterpret_cast<void *>(gameAddress(LoadItiRva)));
+    MH_RemoveHook(reinterpret_cast<void *>(gameAddress(CreateRva)));
   }
   if (installed && !replacements.empty()) {
-    auto target = reinterpret_cast<void *>(gameBase + DeviceCopyRva);
+    auto target = reinterpret_cast<void *>(gameAddress(DeviceCopyRva));
     auto status = MH_CreateHook(target, reinterpret_cast<void *>(deviceCopyHook),
                                 reinterpret_cast<void **>(&deviceCopy));
     if (status == MH_OK) {

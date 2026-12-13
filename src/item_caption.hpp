@@ -37,7 +37,7 @@ static void *descriptionRenderer;
 static std::string abilityList; // what the game measured before the effect line
 
 static int textWidth(void *renderer, const std::string &text, float scale) {
-  auto width = reinterpret_cast<TextWidthFn>(gameBase + TextWidthRva);
+  auto width = reinterpret_cast<TextWidthFn>(gameAddress(TextWidthRva));
   return width(renderer, nullptr, text.c_str(), scale);
 }
 static void drawText(void *renderer, const OutlinedText &t) {
@@ -109,7 +109,7 @@ static int __cdecl drawCaptionHook(int item, float alpha, int x, int width) {
 }
 template <class Fn>
 static bool hook(uintptr_t rva, Fn replacement, Fn &original) {
-  auto target = reinterpret_cast<void *>(gameBase + rva);
+  auto target = reinterpret_cast<void *>(gameAddress(rva));
   if (MH_CreateHook(target, reinterpret_cast<void *>(replacement),
                     reinterpret_cast<void **>(&original)) != MH_OK)
     return false;

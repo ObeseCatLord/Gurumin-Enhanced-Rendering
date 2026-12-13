@@ -327,5 +327,60 @@ install.install(Path(sys.argv[2]),2560,1440,writer=killed)
    self.assertNotIn('file is too short', output.getvalue())
 
 
+GOG = Path(os.environ['GURUMIN_GOG_DIR']) if os.environ.get('GURUMIN_GOG_DIR') else None
+
+
+@unittest.skipUnless(GOG, 'Set GURUMIN_GOG_DIR to your owned GOG game for GOG integration tests')
+class GogInstallTest(unittest.TestCase):
+ def setUp(self):
+  self.temp = tempfile.TemporaryDirectory()
+  self.game = Path(self.temp.name) / 'game'
+  self.game.mkdir()
+  shutil.copy2(GOG / 'gurumin.exe', self.game / 'gurumin.exe')
+  self.executable = (self.game / 'gurumin.exe').read_bytes()
+  self.assertEqual(installer.sha(self.executable), installer.GOG_ORIGINAL)
+
+ def tearDown(self):
+  self.temp.cleanup()
+
+ def run_install(self, width=3440, height=1440):
+  with redirect_stdout(StringIO()):
+   installer.install(self.game, width, height)
+
+ def test_install_keeps_gurumin_exe_and_restores(self):
+  self.run_install()
+  self.assertEqual((self.game / 'gurumin.exe').read_bytes(), self.executable)
+  self.assertEqual((self.game / 'd3d9.dll').read_bytes(), (ROOT / 'dist/d3d9.dll').read_bytes())
+  manifest = json.loads((self.game / 'GuruminModern-backup/manifest.json').read_text())
+  self.assertEqual(manifest['build'], 'gog')
+  self.assertNotIn('gurumin.exe', manifest['files'])
+  self.run_install(1600, 1200)
+  output = StringIO()
+  with redirect_stdout(output):
+   installer.status(self.game)
+  self.assertIn('GOG 1.4, unchanged', output.getvalue())
+  self.assertNotIn('error', output.getvalue())
+  with redirect_stdout(StringIO()):
+   installer.restore(self.game)
+  self.assertEqual((self.game / 'gurumin.exe').read_bytes(), self.executable)
+  self.assertFalse((self.game / 'd3d9.dll').exists())
+
+ def test_unknown_executable_refuses_without_writes(self):
+  changed = bytearray(self.executable)
+  changed[0x1000] ^= 1
+  (self.game / 'gurumin.exe').write_bytes(changed)
+  with self.assertRaises(SystemExit):
+   self.run_install()
+  self.assertEqual(sorted(p.name for p in self.game.iterdir()), ['gurumin.exe'])
+
+ def test_reinstall_refuses_when_gurumin_exe_changed(self):
+  self.run_install()
+  changed = bytearray(self.executable)
+  changed[0x1000] ^= 1
+  (self.game / 'gurumin.exe').write_bytes(changed)
+  with self.assertRaisesRegex(SystemExit, 'GOG 1.4'):
+   self.run_install()
+
+
 if __name__ == '__main__':
  unittest.main()

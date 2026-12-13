@@ -28,10 +28,10 @@ static bool installed;
 extern "C" void costumeScopeEquippedStub();
 
 static int &scriptGlobal(int index) {
-  return game<int>(psp_outfits::ScriptGlobals + 4 * uintptr_t(index));
+  return game<int>(psp_outfits::ScriptGlobals, 4 * uintptr_t(index));
 }
 static int currentSeason() {
-  return reinterpret_cast<int(__cdecl *)()>(gameBase + costume_look::SeasonalEvent)();
+  return reinterpret_cast<int(__cdecl *)()>(gameAddress(costume_look::SeasonalEvent))();
 }
 // Whether the outfit may be worn: its model exists and it is unlocked (or in
 // season; all year with the seasonal option).
@@ -56,7 +56,7 @@ static int __cdecl outfitCheckedModelLoad(int player, unsigned variant) {
     log("Outfit %d cannot be worn (locked, out of season or files missing): normal clothes",
         costume);
     game<int>(costume_look::CostumeId) = 0;
-    reinterpret_cast<SyncFn>(gameBase + SyncTamperCopies)();
+    reinterpret_cast<SyncFn>(gameAddress(SyncTamperCopies))();
     game<unsigned char>(costume_look::LoadedVariant) = (unsigned char)~variant;
   }
   return originalModelLoad(player, variant);
@@ -91,12 +91,12 @@ static int __cdecl outfitKaguTest(int id, int arg) {
 }
 
 static bool codeMatches(uintptr_t rva, const unsigned char *bytes, size_t size) {
-  return !memcmp(reinterpret_cast<const void *>(gameBase + rva), bytes, size);
+  return !memcmp(reinterpret_cast<const void *>(gameAddress(rva)), bytes, size);
 }
 // `cmp dword [costume id],6` with the costume id's absolute address.
 static bool poponCheckAt(uintptr_t rva) {
   unsigned char stock[7] = {0x83, 0x3d, 0, 0, 0, 0, 0x06};
-  uint32_t address = uint32_t(gameBase + costume_look::CostumeId);
+  uint32_t address = uint32_t(gameAddress(costume_look::CostumeId));
   memcpy(stock + 2, &address, 4);
   return codeMatches(rva, stock, sizeof(stock));
 }
@@ -104,7 +104,7 @@ static bool callWithNops(uintptr_t rva, void (*stub)(), size_t size) {
   unsigned char code[16];
   memset(code, 0x90, sizeof(code));
   code[0] = 0xe8;
-  int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameBase + rva + 5));
+  int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameAddress(rva) + 5));
   memcpy(code + 1, &relative, 4);
   return patchCode(rva, code, size);
 }
@@ -116,7 +116,7 @@ static bool installPoponToolChecks() {
   using namespace psp_outfits;
   // cmp eax,6; mov eax,[hand item]
   unsigned char handStock[8] = {0x83, 0xf8, 0x06, 0xa1};
-  uint32_t handItem = uint32_t(gameBase + HandItem);
+  uint32_t handItem = uint32_t(gameAddress(HandItem));
   memcpy(handStock + 4, &handItem, 4);
   bool stock = std::all_of(std::begin(ScopeChecks), std::end(ScopeChecks), poponCheckAt) &&
                std::all_of(std::begin(PoponEnergyChecks), std::end(PoponEnergyChecks),
@@ -127,8 +127,8 @@ static bool installPoponToolChecks() {
     log("PSP outfits: Popon tool checks not stock; skipped");
     return false;
   }
-  costumeHandItemAddress = gameBase + HandItem;
-  costumeScopeJumpTarget = gameBase + ScopeJumpTarget;
+  costumeHandItemAddress = gameAddress(HandItem);
+  costumeScopeJumpTarget = gameAddress(ScopeJumpTarget);
   int patched = 0, total = 0;
   auto patch = [&](uintptr_t rva, void (*stub)(), size_t size) {
     ++total;

@@ -8,7 +8,6 @@
 #include <deque>
 
 namespace menu_text {
-constexpr DWORD SupportedTimestamp = 0x553e3cc7; // the Steam game.exe the addresses are for
 struct Patch {
   uint32_t *site;
   uint32_t original;
@@ -103,7 +102,7 @@ static void apply(const char *language) {
   if (gurumin::isGameLanguage(language))
     return;
   uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
-  if (headers(base)->FileHeader.TimeDateStamp != SupportedTimestamp)
+  if (!game_build::buildWithTimestamp(headers(base)->FileHeader.TimeDateStamp))
     return;
   char exe[MAX_PATH];
   DWORD n = GetModuleFileNameA(nullptr, exe, MAX_PATH);

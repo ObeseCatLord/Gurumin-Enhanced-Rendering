@@ -221,7 +221,7 @@ static void patchFontRecords() {
     load();
   if (characters.empty() || !supported)
     return;
-  auto records = *reinterpret_cast<uint16_t **>(gameBase + FontObjectRva + FontRecordsOffset);
+  auto records = *reinterpret_cast<uint16_t **>(gameAddress(FontObjectRva) + FontRecordsOffset);
   if (!records || records == patchedRecords)
     return;
   patchedRecords = records;
@@ -293,7 +293,7 @@ static void fixDigitWidthTest() {
   static_assert(sizeof(original) == sizeof(fixed), "same length");
   if (!supported)
     return;
-  auto site = reinterpret_cast<unsigned char *>(gameBase + DigitWidthTestRva);
+  auto site = reinterpret_cast<unsigned char *>(gameAddress(DigitWidthTestRva));
   if (memcmp(site, original, sizeof(original)) != 0) {
     log("Kanji width fix: unexpected code at the digit test; left alone");
     return;

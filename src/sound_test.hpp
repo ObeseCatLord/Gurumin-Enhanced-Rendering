@@ -72,11 +72,13 @@ static int musicRowPicked, trackPicked, listCancelled;
 static bool listOpen, musicChanged;
 static int musicBeforeList, requestBeforeList;
 
-template <class T> static T &gameValue(uintptr_t rva) { return *reinterpret_cast<T *>(gameBase + rva); }
-template <class F> static F gameFunction(uintptr_t rva) { return reinterpret_cast<F>(gameBase + rva); }
-static void *menuObject() { return reinterpret_cast<void *>(gameBase + MenuObjectRva); }
+template <class T> static T &gameValue(uintptr_t rva, uintptr_t byteOffset = 0) {
+  return *reinterpret_cast<T *>(gameAddress(rva) + byteOffset);
+}
+template <class F> static F gameFunction(uintptr_t rva) { return reinterpret_cast<F>(gameAddress(rva)); }
+static void *menuObject() { return reinterpret_cast<void *>(gameAddress(MenuObjectRva)); }
 static int &menuField(uintptr_t field, int slot) {
-  return gameValue<int>(MenuObjectRva + field + static_cast<uintptr_t>(slot) * 4);
+  return gameValue<int>(MenuObjectRva, field + static_cast<uintptr_t>(slot) * 4);
 }
 static int openSlotOf(int window) {
   for (int slot = 0; slot < WindowSlots; ++slot)
@@ -145,7 +147,7 @@ static std::string lowerCase(std::string text) {
   return text;
 }
 static std::string rowName(int row) {
-  const char *name = &gameValue<char>(BgmTableRva + static_cast<uintptr_t>(row) * BgmRowBytes);
+  const char *name = &gameValue<char>(BgmTableRva, static_cast<uintptr_t>(row) * BgmRowBytes);
   return std::string(name, strnlen(name, BgmNameBytes));
 }
 static bool trackPlayable(const std::string &name) {
@@ -181,7 +183,7 @@ static void collectTracks() {
 // Bgm_Play reads the row when it is called, so the scrapped row is put in
 // place only for the call.
 static void playScrappedTrack(const ScrappedTrack &track) {
-  char *row = &gameValue<char>(BgmTableRva + static_cast<uintptr_t>(track.row) * BgmRowBytes);
+  char *row = &gameValue<char>(BgmTableRva, static_cast<uintptr_t>(track.row) * BgmRowBytes);
   char saved[BgmRowBytes];
   memcpy(saved, row, BgmRowBytes);
   memset(row, 0, BgmNameBytes);
@@ -277,9 +279,12 @@ static int __cdecl menuMainHook() {
   return result;
 }
 
-// push ebp; mov ebp, esp; sub esp, 0x1fc
+// Steam: push ebp; mov ebp, esp; sub esp, 0x1fc. GOG builds the same function
+// with an exception frame: push ebp; mov ebp, esp; mov eax, fs:[0]; push -1; push <handler>.
 static bool codeMatches() {
-  auto code = reinterpret_cast<const unsigned char *>(gameBase + MenuMainRva);
+  auto code = reinterpret_cast<const unsigned char *>(gameAddress(MenuMainRva));
+  if (game_build::gog())
+    return !memcmp(code, "\x55\x8b\xec\x64\xa1\x00\x00\x00\x00\x6a\xff\x68", 12);
   return !memcmp(code, "\x55\x8b\xec\x81\xec\xfc\x01\x00\x00", 9);
 }
 static void install() {
@@ -287,7 +292,7 @@ static void install() {
     log("Sound test: game code differs, sound test off");
     return;
   }
-  auto target = reinterpret_cast<void *>(gameBase + MenuMainRva);
+  auto target = reinterpret_cast<void *>(gameAddress(MenuMainRva));
   auto created = MH_CreateHook(target, reinterpret_cast<void *>(menuMainHook),
                                reinterpret_cast<void **>(&originalMenuMain));
   auto status = created == MH_OK ? MH_EnableHook(target) : created;

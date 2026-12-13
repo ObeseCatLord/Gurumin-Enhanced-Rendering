@@ -788,7 +788,7 @@ static void **importSlot(uintptr_t base, const char *name,
   auto nt = reinterpret_cast<IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
   if (nt->Signature != IMAGE_NT_SIGNATURE ||
       nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
-      nt->FileHeader.TimeDateStamp != 0x553e3cc7)
+      !game_build::buildWithTimestamp(nt->FileHeader.TimeDateStamp))
     return nullptr;
   size_t size = nt->OptionalHeader.SizeOfImage;
   auto valid = [&](size_t offset, size_t count) {
@@ -843,7 +843,7 @@ static BOOL WINAPI launcherEndDialog(HWND window, INT_PTR result) {
   // result for MFC's independently managed modal loop.
   bool commit = window == launcherWindow && pendingAcceptance &&
                 result == IDOK &&
-                uintptr_t(__builtin_return_address(0)) - gameBase == 0x17ed;
+                steamRva(uintptr_t(__builtin_return_address(0))) == 0x17ed;
   BOOL nativeResult = originalEndDialog(window, result);
   if (commit) {
     acceptedSettings = true;

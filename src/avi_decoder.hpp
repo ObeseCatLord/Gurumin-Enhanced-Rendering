@@ -165,7 +165,7 @@ static IDirect3DTexture9 *gameMovieTexture() {
   int slot = game<int>(MovieTextureSlot);
   if (slot < 0 || slot >= 1600)
     return nullptr;
-  return *reinterpret_cast<IDirect3DTexture9 **>(gameBase + TextureTable + slot * TextureEntrySize);
+  return *reinterpret_cast<IDirect3DTexture9 **>(gameAddress(TextureTable) + slot * TextureEntrySize);
 }
 // The game's texture is in system memory: copy the frame into a managed one.
 static bool copyFrame(IDirect3DDevice9 *device, IDirect3DTexture9 *source, int width, int height) {

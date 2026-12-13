@@ -276,13 +276,13 @@ static void indexFolders(const std::string &languageList, const char *modList, c
 // The .itm cipher's key and table, from the game's .rdata.
 static void readItmCipher() {
   uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
-  const char *key = reinterpret_cast<const char *>(base + ItmKeyRva);
+  const char *key = reinterpret_cast<const char *>(base + gameRva(ItmKeyRva));
   itmCipherKnown = !IsBadReadPtr(key, 15) && memcmp(key, "GURUguruMinmIN_", 15) == 0 &&
-                   !IsBadReadPtr(reinterpret_cast<void *>(base + ItmTableRva), 64);
+                   !IsBadReadPtr(reinterpret_cast<void *>(base + gameRva(ItmTableRva)), 64);
   if (!itmCipherKnown)
     return;
   memcpy(itmCipher.key, key, 15);
-  memcpy(itmCipher.table, reinterpret_cast<void *>(base + ItmTableRva), 64);
+  memcpy(itmCipher.table, reinterpret_cast<void *>(base + gameRva(ItmTableRva)), 64);
 }
 static std::vector<uint8_t> readWholeFile(const std::string &path) {
   std::vector<uint8_t> bytes;
@@ -594,7 +594,7 @@ static bool installHooks() {
   if (init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED)
     return false;
   uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
-  void *fsopenTarget = reinterpret_cast<void *>(base + FsopenRva);
+  void *fsopenTarget = reinterpret_cast<void *>(base + gameRva(FsopenRva));
   if (MH_CreateHook(fsopenTarget, reinterpret_cast<void *>(fsopenHook),
                     reinterpret_cast<void **>(&fsopen)) != MH_OK ||
       MH_EnableHook(fsopenTarget) != MH_OK) {
@@ -624,7 +624,7 @@ static bool installHooks() {
   return true;
 }
 
-// The Steam EN game.exe (1.4): its PE time stamp and the start of __fsopen
+// A supported game build (Steam or GOG 1.4): its PE time stamp and the start of __fsopen
 // (push 0xc; push <scope table>; call __SEH_prolog4). Checked once, before the
 // hook overwrites those bytes.
 static bool executableBytesMatch();
@@ -636,8 +636,8 @@ static bool executableBytesMatch() {
   uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
   auto nt = reinterpret_cast<IMAGE_NT_HEADERS *>(
       base + reinterpret_cast<IMAGE_DOS_HEADER *>(base)->e_lfanew);
-  const uint8_t *code = reinterpret_cast<const uint8_t *>(base + FsopenRva);
-  return nt->FileHeader.TimeDateStamp == 0x553e3cc7 && code[0] == 0x6a && code[1] == 0x0c &&
+  const uint8_t *code = reinterpret_cast<const uint8_t *>(base + gameRva(FsopenRva));
+  return game_build::buildWithTimestamp(nt->FileHeader.TimeDateStamp) && code[0] == 0x6a && code[1] == 0x0c &&
          code[2] == 0x68 && code[7] == 0xe8;
 }
 static void writeGuide(const std::string &folder) {

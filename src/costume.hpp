@@ -145,7 +145,7 @@ static bool pspOutfitsActive() {
   return costume_look::pspOutfitsMod || outfits::pspOutfitsDll || costume_look::nativePspOutfits;
 }
 static char *seEntry(int slot) {
-  return reinterpret_cast<char *>(gameBase + costume_look::SeTable +
+  return reinterpret_cast<char *>(gameAddress(costume_look::SeTable) +
                                   slot * costume_look::SeEntry);
 }
 static bool waveFilePresent(const char *name) {
@@ -330,7 +330,7 @@ static void installCostumeLookVoice() {
   if (voiceHookTried)
     return;
   voiceHookTried = true;
-  auto target = reinterpret_cast<unsigned char *>(gameBase + PlayerVoice);
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(PlayerVoice));
   static const unsigned char stock[] = {0x55, 0x8b, 0xec, 0x80, 0x3d};
   pspOutfitsMod = target[0] == 0xe9;
   if (!pspOutfitsMod && memcmp(target, stock, sizeof(stock))) {
@@ -387,14 +387,14 @@ static bool calledFromPspOutfitsMod(uintptr_t caller) {
 __attribute__((noinline)) static int __cdecl seasonalEventForOutfits() {
   using namespace costume_look;
   auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
-  if (caller == gameBase + SeasonalEventLoaderReturn)
+  if (caller == gameAddress(SeasonalEventLoaderReturn))
     return SeasonalNewYear;
   if (calledFromPspOutfitsMod(caller))
     return SeasonalChristmas;
   return originalSeasonalEvent();
 }
 static MH_STATUS installHook(uintptr_t rva, void *detour, void **original) {
-  auto target = reinterpret_cast<unsigned char *>(gameBase + rva);
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(rva));
   auto init = MH_Initialize();
   auto created = init == MH_OK || init == MH_ERROR_ALREADY_INITIALIZED
       ? MH_CreateHook(target, detour, original)
@@ -492,7 +492,7 @@ static bool stockOrPspHook(const unsigned char *target) {
 }
 static int __cdecl costumeResourcePath(const char *name, int flags) {
   using namespace costume_look;
-  uintptr_t caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) - gameBase;
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
   const gurumin::Outfit *outfit = outfits::find(costumeShown());
   if (name && outfit && outfit->poponTool && outfit->toolModel[0] && !strcmp(name, "spscop.it3"))
     for (uintptr_t rva : ScopeLoadReturns)
@@ -506,7 +506,7 @@ static bool installSamuraiLookResource() {
   if (resourceHookTried)
     return ready;
   resourceHookTried = true;
-  auto target = reinterpret_cast<unsigned char *>(gameBase + ResourcePath);
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(ResourcePath));
   if (!stockOrPspHook(target)) {
     log("Samurai look resource hook skipped: unknown code");
     return false;
@@ -527,7 +527,7 @@ static bool installSamuraiLookResource() {
 // equipped costume. Calls from here pass through the PSP hook unchanged.
 static int __cdecl costumeNameMap(int slot, const char *from, const char *to) {
   using namespace costume_look;
-  uintptr_t caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) - gameBase;
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
   if (caller != NameMapReturn || slot != 1)
     return originalNameMap(slot, from, to);
   const gurumin::Outfit *outfit = outfits::find(loadedModel);
@@ -547,7 +547,7 @@ static void installSamuraiLookName() {
   if (nameMapHookTried)
     return;
   nameMapHookTried = true;
-  auto target = reinterpret_cast<unsigned char *>(gameBase + NameMap);
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(NameMap));
   if (!stockOrPspHook(target)) {
     log("Samurai look name hook skipped: unknown code");
     return;
@@ -659,7 +659,7 @@ _costumeHelmetLoadStub:
 )");
 
 static bool patchCode(uintptr_t rva, const unsigned char *code, size_t size) {
-  auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
+  auto site = reinterpret_cast<unsigned char *>(gameAddress(rva));
   DWORD old;
   if (!VirtualProtect(site, size, PAGE_EXECUTE_READWRITE, &old))
     return false;
@@ -674,14 +674,14 @@ static bool patchCode(uintptr_t rva, const unsigned char *code, size_t size) {
 static void installHelmetCheck(uintptr_t rva, const unsigned char *opcode, size_t opcodeSize,
                                void (*stub)()) {
   using namespace costume_look;
-  auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
-  uint32_t address = uint32_t(gameBase + CostumeId);
+  auto site = reinterpret_cast<unsigned char *>(gameAddress(rva));
+  uint32_t address = uint32_t(gameAddress(CostumeId));
   if (memcmp(site, opcode, opcodeSize) || memcmp(site + opcodeSize, &address, 4)) {
     log("Costume helmet check RVA=%lx not stock; skipped", (unsigned long)rva);
     return;
   }
   unsigned char code[8] = {0xe8, 0, 0, 0, 0, 0x90, 0x90, 0x90};
-  int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameBase + rva + 5));
+  int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameAddress(rva) + 5));
   memcpy(code + 1, &relative, 4);
   log("Costume helmet check RVA=%lx patched=%d", (unsigned long)rva,
       patchCode(rva, code, opcodeSize + 4));
@@ -696,7 +696,7 @@ static bool installSamuraiLookChecks() {
     return ready;
   tried = true;
   auto compatible = [](uintptr_t rva) {
-    auto site = reinterpret_cast<const unsigned char *>(gameBase + rva);
+    auto site = reinterpret_cast<const unsigned char *>(gameAddress(rva));
     return site[0] == 0xe8 && site[5] == 0x90;
   };
   if (!std::all_of(std::begin(ScopeChecks), std::end(ScopeChecks), compatible) ||
@@ -704,13 +704,13 @@ static bool installSamuraiLookChecks() {
     log("Samurai look scope checks skipped: PSP Outfits patches not found");
     return false;
   }
-  costumeHandItemAddress = gameBase + HandItem;
-  costumeScopeJumpTarget = gameBase + ScopeJumpTarget;
+  costumeHandItemAddress = gameAddress(HandItem);
+  costumeScopeJumpTarget = gameAddress(ScopeJumpTarget);
   int patched = 0, total = 0;
   auto repoint = [&](uintptr_t rva, void (*stub)()) {
     ++total;
     unsigned char code[5] = {0xe8};
-    int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameBase + rva + 5));
+    int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameAddress(rva) + 5));
     memcpy(code + 1, &relative, 4);
     patched += patchCode(rva, code, sizeof(code));
   };
@@ -734,16 +734,16 @@ static void installCostumeLook() {
   outfits::load();
   installPspOutfits();
   for (uintptr_t rva : Calls) {
-    auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
+    auto site = reinterpret_cast<unsigned char *>(gameAddress(rva));
     int32_t relative;
     memcpy(&relative, site + 1, 4);
-    if (site[0] != 0xe8 || gameBase + rva + 5 + relative != gameBase + Sprintf) {
+    if (site[0] != 0xe8 || gameAddress(rva) + 5 + relative != gameAddress(Sprintf)) {
       log("Costume look call RVA=%lx not stock; skipped", (unsigned long)rva);
       continue;
     }
     unsigned char code[5] = {0xe8};
     int32_t replacement = int32_t(reinterpret_cast<uintptr_t>(&costumeModelName) -
-                                  (gameBase + rva + 5));
+                                  (gameAddress(rva) + 5));
     memcpy(code + 1, &replacement, 4);
     log("Costume look call RVA=%lx redirected=%d look=%d", (unsigned long)rva,
         patchCode(rva, code, sizeof(code)), modernSettings.costumeLook);
@@ -752,18 +752,18 @@ static void installCostumeLook() {
   installHelmetCheck(HelmetItemCheck, movEcx, sizeof(movEcx), costumeHelmetItemStub);
   installHelmetCheck(HelmetLoadCheck, movEax, sizeof(movEax), costumeHelmetLoadStub);
   for (uintptr_t rva : HelmetEquipCalls) {
-    auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
+    auto site = reinterpret_cast<unsigned char *>(gameAddress(rva));
     int32_t relative;
     memcpy(&relative, site + 1, 4);
     static const unsigned char pushGlobal[] = {0x68, 0xc5, 0x09, 0x00, 0x00};
-    if (site[0] != 0xe8 || gameBase + rva + 5 + relative != gameBase + ScriptGlobalGet ||
+    if (site[0] != 0xe8 || gameAddress(rva) + 5 + relative != gameAddress(ScriptGlobalGet) ||
         memcmp(site - 10, pushGlobal, sizeof(pushGlobal))) {
       log("Costume helmet equip call RVA=%lx not stock; skipped", (unsigned long)rva);
       continue;
     }
     unsigned char code[5] = {0xe8};
     int32_t replacement = int32_t(reinterpret_cast<uintptr_t>(&costumeHelmetEquipStub) -
-                                  (gameBase + rva + 5));
+                                  (gameAddress(rva) + 5));
     memcpy(code + 1, &replacement, 4);
     log("Costume helmet equip call RVA=%lx patched=%d", (unsigned long)rva,
         patchCode(rva, code, sizeof(code)));

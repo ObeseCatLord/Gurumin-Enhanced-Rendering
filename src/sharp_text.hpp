@@ -71,7 +71,7 @@ static IDirect3DBaseTexture9 *boundTexture(void **resource) {
   auto handle = reinterpret_cast<intptr_t>(resource[5]);
   if (handle < 0 || handle >= 0x200)
     return nullptr;
-  return game<IDirect3DBaseTexture9 *>(DeviceTextures + handle * 4);
+  return game<IDirect3DBaseTexture9 *>(DeviceTextures, handle * 4);
 }
 static void releaseGdi() {
   if (dc)
@@ -368,7 +368,7 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
   int resource = *reinterpret_cast<int *>(base + SlotTextures + index * 4);
   if (unsigned(resource) >= ResourceCount)
     return width;
-  auto entry = reinterpret_cast<void **>(gameBase + ResourceTable + resource * ResourceStride);
+  auto entry = reinterpret_cast<void **>(gameAddress(ResourceTable) + resource * ResourceStride);
   int scale = gurumin::sharpTextScale(int(outputHeight), maxTextureWidth);
   slot.resource = entry;
   std::string key = lineKey(text, color, scale, drawingHalo);
@@ -397,7 +397,7 @@ static unsigned __fastcall rasterizeHook(void *object, void *, void *buffer, int
 }
 static int __fastcall drawTextHook(void *renderer, void *edx, int x, int y, const char *text,
                                    int colour, float depth, float alpha, float scale) {
-  uintptr_t caller = uintptr_t(__builtin_return_address(0)) - gameBase;
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
   bool halo = false;
   for (uintptr_t call : BalloonHaloCalls)
     halo |= caller == call;
@@ -509,7 +509,7 @@ static void install() {
     log("Sharp text: invalid font name; bitmap font kept");
     return;
   }
-  auto target = reinterpret_cast<void *>(gameBase + RasterizeRva);
+  auto target = reinterpret_cast<void *>(gameAddress(RasterizeRva));
   auto status = MH_CreateHook(target, reinterpret_cast<void *>(rasterizeHook),
                               reinterpret_cast<void **>(&rasterize));
   if (status == MH_OK) {
@@ -518,7 +518,7 @@ static void install() {
       MH_RemoveHook(target);
   }
   installed = status == MH_OK;
-  auto drawTextTarget = reinterpret_cast<void *>(gameBase + DrawTextRva);
+  auto drawTextTarget = reinterpret_cast<void *>(gameAddress(DrawTextRva));
   bool haloHook = installed &&
                   MH_CreateHook(drawTextTarget, reinterpret_cast<void *>(drawTextHook),
                                 reinterpret_cast<void **>(&drawText)) == MH_OK;

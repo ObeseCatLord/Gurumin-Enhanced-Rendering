@@ -145,7 +145,7 @@ static void __fastcall copyToHook(void *video, void *, MovieTexture *target) {
 
 // The first bytes of each function in the supported game.exe.
 static bool codeMatches() {
-  auto at = [](uintptr_t rva) { return reinterpret_cast<const unsigned char *>(gameBase + rva); };
+  auto at = [](uintptr_t rva) { return reinterpret_cast<const unsigned char *>(gameAddress(rva)); };
   return !memcmp(at(MmvOpen), "\x55\x8b\xec\x6a\xff\x68", 6) &&
          !memcmp(at(MmvDrawToTexture), "\x55\x8b\xec\x53\x8b\xd9", 6) &&
          !memcmp(at(MmvClose), "\x56\x8b\xf1\x80\x7e\x4b\x00", 7) &&
@@ -153,7 +153,7 @@ static bool codeMatches() {
 }
 // The detours are __fastcall (this, unused edx, arguments...) to stand in for __thiscall.
 template <class F> static MH_STATUS hookGame(uintptr_t rva, void *detour, F &original) {
-  auto target = reinterpret_cast<void *>(gameBase + rva);
+  auto target = reinterpret_cast<void *>(gameAddress(rva));
   auto created = MH_CreateHook(target, detour, reinterpret_cast<void **>(&original));
   return created == MH_OK ? MH_EnableHook(target) : created;
 }

@@ -158,7 +158,7 @@ static bool shadowSurfaceIsEdge(void *resource, UINT edge,
 static void *shadowResourceForHandle(int handle) {
   if (handle < 0 || handle >= 1600)
     return nullptr;
-  return reinterpret_cast<void *>(gameBase + kShadowResourceTableRva +
+  return reinterpret_cast<void *>(gameAddress(kShadowResourceTableRva) +
                                   uintptr_t(handle) * 0x38u);
 }
 
@@ -171,7 +171,7 @@ static bool shadowTracksResource(void *resource, UINT edge) {
     for(unsigned i=0;i<10;++i) {
       int handle=shadowHandles[i];
       if(handle<0 || handle>=1600) break;
-      auto name=reinterpret_cast<const char*>(gameBase+0x128c7d0+handle*0x40);
+      auto name=reinterpret_cast<const char*>(gameAddress(0x128c7d0)+handle*0x40);
       if(shadowNameIndex(name)!=int(i) ||
          !shadowSurfaceIsEdge(shadowResourceForHandle(handle),edge)) break;
       ready|=1u<<i;
@@ -258,7 +258,7 @@ static int allocateShadowTarget(const char *name, int width, int height, void *p
 static int __cdecl shadowAllocateHook(const char *name, int width, int height,
                                       void *pixels, int flag, int unknown) {
   const bool exactCaller =
-      uintptr_t(__builtin_return_address(0)) - gameBase == kShadowAllocateReturnRva;
+      steamRva(uintptr_t(__builtin_return_address(0))) == kShadowAllocateReturnRva;
   const int handle =
       allocateShadowTarget(name, width, height, pixels, flag, unknown, exactCaller);
   const int index = shadowNameIndex(name);
@@ -272,9 +272,9 @@ static unsigned __fastcall shadowBindHook(void *resource, void *, int width, int
     return false;
   const UINT edge = shadowRequestedEdge();
   if(shadowFallback) {
-    auto offset=uintptr_t(resource)-(gameBase+kShadowResourceTableRva);
+    auto offset=uintptr_t(resource)-(gameAddress(kShadowResourceTableRva));
     if(offset<1600*0x38u && offset%0x38u==0 &&
-       shadowNameIndex(reinterpret_cast<const char*>(gameBase+0x128c7d0+(offset/0x38u)*0x40))>=0) {
+       shadowNameIndex(reinterpret_cast<const char*>(gameAddress(0x128c7d0)+(offset/0x38u)*0x40))>=0) {
       shadowGame<int>(kDynamicShadowGateRva)=0;
       return false;
     }
@@ -330,8 +330,8 @@ static bool installShadowHooks() {
   if (shadowHooksInstalled)
     return true;
   shadowReset();
-  void *allocateTarget = reinterpret_cast<void *>(gameBase + kShadowAllocateRva);
-  void *binderTarget = reinterpret_cast<void *>(gameBase + kShadowBinderRva);
+  void *allocateTarget = reinterpret_cast<void *>(gameAddress(kShadowAllocateRva));
+  void *binderTarget = reinterpret_cast<void *>(gameAddress(kShadowBinderRva));
   if (MH_CreateHook(allocateTarget, reinterpret_cast<void *>(shadowAllocateHook),
                     reinterpret_cast<void **>(&shadowAllocate)) != MH_OK)
     return false;
