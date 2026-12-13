@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Music packs.** `bgm05.ogg` (or `.flac`, `.mp3`, `.wav`) anywhere in `mod`
+  plays instead of the game's `bgm\bgm05.de2`, at any sample rate, looping at
+  its `LOOPSTART`/`LOOPEND` (or `LOOPLENGTH`) tags or a WAV `smpl` loop. OGG
+  and FLAC files are decoded once into a `.music cache` folder beside them,
+  because the game's own OGG player freezes the game. README *Music* lists
+  which track plays where.
+
 ## 1.14.0 — 2026-12-12
 
 - **Translations as plain text.** A language pack can hold its scripts as

@@ -53,6 +53,8 @@ Steam version 1.4. The GOG version is untested.
 - HD texture packs, plus an export of every game texture with an HTML index.
 - A `mod` folder whose files load instead of the game's, so mods install
   without overwriting anything.
+- Music packs: OGG, FLAC, MP3 or WAV files with loop points replace the
+  game's tracks.
 - Language packs for text and voices, with drop-in plain-text translations.
 - The opening and credits videos show in game, with no codec to install.
 - Costume looks (transmog), PSP costume voices, PSP outfits and custom outfits.
@@ -212,6 +214,63 @@ INI keys: `ModFiles` (0 off, 1 on, 2 on and log) and `ModFolders` (folders next
 to the game or full paths, comma-separated; the first wins when two have the
 same file). Files the game opens before the launcher shows use the saved
 settings. `mod\README.txt` is written on the first start.
+
+### Music
+
+A music file named after a game track, anywhere in `mod`, plays instead of
+that track: `mod\My Music\bgm05.ogg` replaces `bgm\bgm05.de2` (Tees and the
+lake). OGG, FLAC, MP3 and WAV files work, at any sample rate, mono or stereo.
+
+- **Loops.** A file loops between its `LOOPSTART` and `LOOPEND` tags (or
+  `LOOPSTART` and `LOOPLENGTH`), in samples, the tags most game music rips and
+  RPG Maker use. A WAV file may use its `smpl` loop instead. Without loop
+  points the whole file loops. Tracks the game plays once (the opening and
+  ending) still play once.
+- **OGG and FLAC** files are decoded once into a WAV file in a `.music cache`
+  folder beside them (the game's own OGG player freezes the game). Starting a
+  track for the first time takes a moment; delete the folder to free the space.
+- The game's `.de2` stays in place: the game checks it before playing.
+  The music-synced dancing and the spectrum bars still follow the original
+  track's beat.
+- `GuruminModern.log` names each replaced track, its sample rate and its loop.
+
+| File | Where it plays |
+|---|---|
+| `bgm01` | Opening |
+| `bgm02` | Ending |
+| `bgm03` | Title screen, name entry |
+| `bgm04` | Minigame grounds |
+| `bgm05` | Tees, Ghost Home, the lake and fountain |
+| `bgm06` | Shop |
+| `bgm07` | World map |
+| `bgm08` | Ghost scenes (light-hearted) |
+| `bgm09` | Phantom scenes (suspicious) |
+| `bgm10` | Minigames |
+| `bgm11` | Poco's dance |
+| `bgm12` | Unease, fog |
+| `bgm14` | Crisis (Puku dragon) |
+| `bgm15` | Jingle: pulling the drill |
+| `bgm17`, `bgm18` | Potato Ruins, normal and hard sides |
+| `bgm20`, `bgm21`, `bgm26`, `bgm27` | Radis Forest and Pimento Mountain, both sides (the table notes say these were swapped between the two areas) |
+| `bgm22` | Radis Forest boss |
+| `bgm23`, `bgm24`, `bgm25` | Spina Cave, other side, boss |
+| `bgm28` | Pimento Mountain boss |
+| `bgm29`, `bgm30` | Eggplant, other side |
+| `bgm31`, `bgm43`, `bgm45` | Eggplant bosses |
+| `bgm32`, `bgm38` | Tokalon battles |
+| `bgm33` | God of Destruction |
+| `bgm35`, `bgm40` | Epilogue (farewell, normal) |
+| `bgm36` | Stage clear |
+| `bgm39` | Flashback |
+| `bgm42` | Making up after Tokalon |
+| `bgm44` | Shop (vocal) |
+| `bgm46` | Tokalon's seal breaking |
+| `bgm99` | Silence |
+
+The descriptions are translated from the notes in the game's track table
+(`#BGMTable` in `bin\map.txt`); to be sure which track plays in a scene, play
+there with *mod folder + log opened files* and look for `bgm\` in
+`GuruminModern-files.log`.
 
 ### Videos
 
@@ -684,8 +743,8 @@ sharp text and translation support contributed by **Tenome** with Claude Code
 assistance.
 Implementation and reverse-engineering assistance: OpenAI Codex; design
 reviews: Astra.
-Original mod code is MIT licensed. MinHook, NVIDIA FXAA and the Khronos OpenXR
-loader/headers keep their own licenses; the bundled Windows Python runtime
+Original mod code is MIT licensed. MinHook, NVIDIA FXAA, the Khronos OpenXR
+loader/headers, stb_vorbis and dr_flac keep their own licenses; the bundled Windows Python runtime
 keeps the PSF license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No
 generated art or audio is used. Gurumin and its game assets belong to their
 respective owners.

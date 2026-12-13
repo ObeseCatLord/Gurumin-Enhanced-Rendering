@@ -3,7 +3,7 @@
 // changes. Build after ./build.sh, from the repository folder:
 //   i686-w64-mingw32-g++ -std=c++17 -O1 -static -Ivendor/minhook/include
 //     tests/mod_files_test.cpp dist/buffer.o dist/hook.o dist/trampoline.o
-//     dist/hde32.o -o build/mod_files_test.exe -ladvapi32 -lgdi32 -lole32
+//     dist/hde32.o dist/audio_decoders.o -o build/mod_files_test.exe -ladvapi32 -lgdi32 -lole32
 //     -lwindowscodecs
 #include "../src/display.cpp"
 #include <cassert>

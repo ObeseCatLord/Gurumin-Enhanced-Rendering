@@ -16,6 +16,8 @@ int main() {
   assert(musicTrackName("C:\\Games\\Gurumin\\bgm\\bgm05.ogg").empty());
   assert(musicTrackName("C:\\Games\\Gurumin\\wav\\bgm05.de2").empty());
   assert(musicTrackName(nullptr).empty());
+  assert(musicNeedsDecoding("a\\bgm05.OGG") && musicNeedsDecoding("bgm05.flac"));
+  assert(!musicNeedsDecoding("bgm05.mp3") && !musicNeedsDecoding("bgm05.wav") && !musicNeedsDecoding("g"));
 
   // Vorbis comments: length-prefixed "NAME=value".
   MusicLoop vorbis = loopOf(std::string("\x0f\0\0\0LOOPSTART=44100\x0e\0\0\0LOOPEND=882000", 38));
@@ -43,5 +45,16 @@ int main() {
   assert(wav.start == 16 && wav.end == 0x201);
   smpl[28] = 0;
   assert(!musicSmplLoop(smpl, sizeof(smpl), wav));
+
+  // Sample rates: a WAV fmt chunk, an MP3 frame header after an ID3 tag.
+  uint8_t wavHead[36] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0,
+                         1, 0, 2, 0, 0x80, 0xbb, 0, 0};
+  assert(musicSampleRate(wavHead, sizeof(wavHead)) == 48000);
+  uint8_t mp3Head[16] = {'I', 'D', '3', 3, 0, 0, 0, 0, 0, 2, 0, 0, 0xff, 0xfb, 0x90, 0x64};
+  assert(musicSampleRate(mp3Head, sizeof(mp3Head)) == 44100);
+  mp3Head[13] = 0xf3; // MPEG 2
+  mp3Head[14] = 0x94; // rate index 1
+  assert(musicSampleRate(mp3Head, sizeof(mp3Head)) == 24000);
+  assert(musicSampleRate(smpl, 8) == 0);
   return 0;
 }

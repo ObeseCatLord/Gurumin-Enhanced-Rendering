@@ -7,11 +7,22 @@
 #include <string>
 
 namespace gurumin {
-// The game's sound engine picks its reader by the last letter of the file
-// name, so these play without conversion. In order of preference when a mod
-// folder holds the same track twice. Its Ogg Vorbis reader freezes the game
-// (tested 2026-12-12 with 44.1 and 48 kHz files), so .ogg is not passed on.
-constexpr const char *MusicExtensions[] = {".mp3", ".wav"};
+// Music file types, in order of preference when a mod folder holds the same
+// track twice. The game's sound engine plays MP3 and WAV itself; Ogg Vorbis
+// (its own reader freezes the game) and FLAC are decoded to WAV first.
+constexpr const char *MusicExtensions[] = {".ogg", ".flac", ".mp3", ".wav"};
+inline bool musicNeedsDecoding(const std::string &path) {
+  auto endsWith = [&](const char *extension) {
+    size_t length = strlen(extension);
+    if (path.size() < length)
+      return false;
+    for (size_t i = 0; i < length; ++i)
+      if (std::tolower(static_cast<unsigned char>(path[path.size() - length + i])) != extension[i])
+        return false;
+    return true;
+  };
+  return endsWith(".ogg") || endsWith(".flac");
+}
 // The loop end the game itself passes for "play to the end" (it clamps the end
 // to the length of the data).
 constexpr int MusicEndOfTrack = 99999999;
@@ -105,5 +116,39 @@ inline MusicLoop musicTagLoop(const uint8_t *data, size_t size) {
   loop.end = end > start && end < MusicEndOfTrack ? static_cast<int>(end) : 0;
   loop.tagged = true;
   return loop;
+}
+// The game counts music positions in 44.1 kHz samples (the rate of its .de2 files).
+constexpr int GameMusicRate = 44100;
+
+// The sample rate of a WAV or MP3 file from its first bytes; 0 when unknown.
+inline int musicSampleRate(const uint8_t *data, size_t size) {
+  auto u32 = [&](size_t at) {
+    return static_cast<uint32_t>(data[at] | data[at + 1] << 8 | data[at + 2] << 16 |
+                                 static_cast<uint32_t>(data[at + 3]) << 24);
+  };
+  if (size >= 12 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WAVE", 4)) {
+    for (size_t at = 12; at + 16 <= size;) {
+      uint32_t length = u32(at + 4);
+      if (!memcmp(data + at, "fmt ", 4))
+        return at + 16 <= size ? static_cast<int>(u32(at + 12)) : 0;
+      at += 8 + length + (length & 1);
+    }
+    return 0;
+  }
+  size_t at = 0;
+  if (size >= 10 && !memcmp(data, "ID3", 3))
+    at = 10 + ((data[6] & 0x7f) << 21 | (data[7] & 0x7f) << 14 | (data[8] & 0x7f) << 7 | (data[9] & 0x7f));
+  for (; at + 3 < size; ++at) {
+    if (data[at] != 0xff || (data[at + 1] & 0xe0) != 0xe0)
+      continue;
+    int version = (data[at + 1] >> 3) & 3; // 3 MPEG 1, 2 MPEG 2, 0 MPEG 2.5
+    int layer = (data[at + 1] >> 1) & 3;
+    int rateIndex = (data[at + 2] >> 2) & 3;
+    if (version == 1 || layer == 0 || rateIndex == 3)
+      continue;
+    static const int rates[3] = {44100, 48000, 32000};
+    return rates[rateIndex] / (version == 3 ? 1 : version == 2 ? 2 : 4);
+  }
+  return 0;
 }
 } // namespace gurumin

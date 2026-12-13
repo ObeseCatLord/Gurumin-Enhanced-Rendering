@@ -581,6 +581,8 @@ static void writeGuide(const std::string &folder) {
       "the game's own file back.\r\n"
       "\r\n"
       "- Scripts and tables (.itm) and music (.de2) are checked like the game checks them.\r\n"
+      "- Music: bgm05.ogg (or .flac, .mp3, .wav) plays instead of bgm\\bgm05.de2, looping at\r\n"
+      "  its LOOPSTART and LOOPEND tags (see the mod's README, Music).\r\n"
       "- An outfit.ini adds a custom outfit (see the mod's README, Custom outfits).\r\n"
       "- PSP outfit voices in a \"PSP Voices English\" or \"PSP Voices Japanese\" folder\r\n"
       "  are used only when chosen under PSP outfit voices in the launcher (More settings).\r\n"

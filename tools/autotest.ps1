@@ -117,7 +117,9 @@ public static class AutotestWindows{
   if ($script:startButton -eq [IntPtr]::Zero) { throw 'The launcher''s Start Game button was not found.' }
   [AutotestWindows]::PostMessage($script:startButton, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
   if (-not $process.WaitForExit($Timeout * 1000)) {
-    Write-Warning "Timed out after $Timeout s; closing the game."
+    $process.Refresh()
+    Write-Warning ("Timed out after $Timeout s; closing the game (window " +
+      $(if ($process.Responding) { 'still responding' } else { 'not responding: the game froze' }) + ').')
     Stop-Process -Id $process.Id -Force
     $process.WaitForExit(10000) | Out-Null
   }
