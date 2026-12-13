@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.1 — 2026-12-12
 
 - **OGG and FLAC music files play.** Their decoded copies had names too long
   for the game's file opener (20 characters at most), so they played silence.
