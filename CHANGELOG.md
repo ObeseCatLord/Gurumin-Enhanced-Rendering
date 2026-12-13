@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14.0 — 2026-12-12
 
 - **Translations as plain text.** A language pack can hold its scripts as
   text: `text\bin\map.itm.txt` and `text\3ddata\<scene>.itm.txt`, as
@@ -14,6 +14,8 @@
   draws the name in brown over four white copies; with sharp text each copy got
   its own black edge, a thin stroke inside the white halo. The copies now have
   no edge and join into one white outline.
+- **README reorganised** into sections for settings, graphics, sharp text,
+  mod files, costumes, languages and VR.
 
 ## 1.13.0 — 2026-12-12
 
