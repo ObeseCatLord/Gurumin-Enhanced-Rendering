@@ -1,0 +1,23 @@
+# Model import check: load the last save (Parin's room), stand, then walk and take shots.
+# Used with tools/character_model.py output in mod\<name>\ and -Ini CostumeLook=0 (docs/MODEL_IMPORT_NOTES.md).
+until mode 0 60
+wait 3
+press a
+until mode 10 20
+wait 2
+press down
+wait 1
+press a 0.3
+wait 2
+press a 0.3
+until map mp_ 30
+wait 3
+shot stand
+stick 0 1 0.7
+shot walk1
+stick 1 0 0.5
+shot walk2
+stick 0 -1 0.6
+shot walk3
+wait 1
+shot stand2
