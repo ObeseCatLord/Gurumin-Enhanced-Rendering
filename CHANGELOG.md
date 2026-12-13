@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.17.0 — 2026-12-12
+
+- **Mod manager.** *Manage mods...* under More settings lists the folders in
+  `mod`: switch each one on or off, move it up or down (the higher mod wins
+  when two have the same file) and read its `description.txt` or `readme.txt`.
+  Files directly in `mod` win over all mods. Saved as `ModOrder` and `ModsOff`
+  in `GuruminModern.ini`.
+- **Mod file and language changes in the launcher apply at once.** The check
+  that the game is the supported version read bytes the mod had already
+  hooked, so changes made in the launcher only took effect at the next start.
+
 ## 1.16.1 — 2026-12-12
 
 - **OGG and FLAC music files play.** Their decoded copies had names too long

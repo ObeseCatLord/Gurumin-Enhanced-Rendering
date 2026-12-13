@@ -98,6 +98,9 @@ struct ModernSettings {
   // the same name. 0 off, 1 on, 2 on and log every file the game opens.
   int modFiles = 1;
   char modFolders[128] = "mod";
+  // Mod manager: sub-folders of the mod folders, first wins / switched off
+  // ('|'-separated names, mod_file_rules.hpp). Unlisted mods follow alphabetically.
+  char modOrder[1024] = "", modsOff[1024] = "";
   // Language packs in languages\<name>\ (mod_file_rules.hpp); "English" is the
   // game's own text and voices.
   char textLanguage[32] = "English", voiceLanguage[32] = "English";

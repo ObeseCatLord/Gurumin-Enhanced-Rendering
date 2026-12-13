@@ -99,6 +99,65 @@ inline std::string languageFolders(const char *textLanguage, const char *voiceLa
   add(voiceLanguage, "voices");
   return list;
 }
+// Mod manager: the sub-folders of a mod folder are mods. ModOrder lists them
+// first-wins, ModsOff the ones switched off; names are separated by '|', which
+// no folder name contains.
+constexpr char ModNameSeparator = '|';
+inline std::vector<std::string> modNameList(const char *list) {
+  std::vector<std::string> names;
+  std::string current;
+  auto finish = [&]() {
+    size_t begin = current.find_first_not_of(' ');
+    size_t end = current.find_last_not_of(' ');
+    if (begin != std::string::npos)
+      names.push_back(current.substr(begin, end - begin + 1));
+    current.clear();
+  };
+  for (const char *p = list ? list : ""; *p; ++p) {
+    if (*p == ModNameSeparator)
+      finish();
+    else
+      current += *p;
+  }
+  finish();
+  return names;
+}
+inline std::string joinModNames(const std::vector<std::string> &names) {
+  std::string list;
+  for (const std::string &name : names)
+    list += (list.empty() ? "" : std::string(1, ModNameSeparator)) + name;
+  return list;
+}
+inline bool modNameListed(const std::string &name, const std::vector<std::string> &list) {
+  for (const std::string &listed : list)
+    if (sameNoCase(listed.c_str(), name.c_str()))
+      return true;
+  return false;
+}
+inline bool lessNoCase(const std::string &a, const std::string &b) {
+  for (size_t i = 0; i < a.size() && i < b.size(); ++i)
+    if (lowerAscii(a[i]) != lowerAscii(b[i]))
+      return lowerAscii(a[i]) < lowerAscii(b[i]);
+  return a.size() < b.size();
+}
+// The mods found, in priority order: those named in ModOrder as listed, then
+// the others (new ones) alphabetically.
+inline std::vector<std::string> orderMods(std::vector<std::string> found,
+                                          const std::vector<std::string> &order) {
+  std::vector<std::string> ordered;
+  for (const std::string &listed : order)
+    for (size_t i = 0; i < found.size(); ++i)
+      if (sameNoCase(found[i].c_str(), listed.c_str())) {
+        ordered.push_back(found[i]);
+        found.erase(found.begin() + long(i));
+        break;
+      }
+  for (size_t i = 1; i < found.size(); ++i)
+    for (size_t j = i; j > 0 && lessNoCase(found[j], found[j - 1]); --j)
+      std::swap(found[j], found[j - 1]);
+  ordered.insert(ordered.end(), found.begin(), found.end());
+  return ordered;
+}
 inline bool modFolderAbsolute(const std::string &folder) {
   return (!folder.empty() && (folder[0] == '\\' || folder[0] == '/')) ||
          (folder.size() > 1 && folder[1] == ':');

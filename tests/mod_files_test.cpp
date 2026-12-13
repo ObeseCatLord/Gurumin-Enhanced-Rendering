@@ -66,8 +66,9 @@ static std::string testFolder() {
 }
 
 static void updateModFiles(int mode, const char *folder,
-                           gurumin::PspVoiceFolder voices = gurumin::PspVoiceFolder::None) {
-  mod_files::updateSettings(mode, folder, "", voices);
+                           gurumin::PspVoiceFolder voices = gurumin::PspVoiceFolder::None,
+                           const char *modOrder = "", const char *modsOff = "") {
+  mod_files::updateSettings(mode, folder, modOrder, modsOff, "", voices);
 }
 static std::string replacementPath(const char *name) {
   auto found = mod_files::replacements.find(name);
@@ -122,6 +123,41 @@ static void testPspVoiceFolders(const std::string &root) {
   updateModFiles(gurumin::ModFilesOff, mod.c_str());
   updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::None);
   assert(replacementPath("pspv1331.itm") == mod + "\\pspv1331.itm");
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
+}
+
+// Mod manager: loose files win, then mods in ModOrder, then the rest by name;
+// a switched-off mod gives no files, outfits or PSP voices.
+static void testModOrder(const std::string &root) {
+  std::string mod = root + "\\ordered";
+  CreateDirectoryA(mod.c_str(), nullptr);
+  for (const char *name : {"Alpha", "Beta", "Gamma", "Gamma\\PSP Voices English"})
+    CreateDirectoryA((mod + "\\" + name).c_str(), nullptr);
+  writeText(mod + "\\Alpha\\shared.dat", "alpha");
+  writeText(mod + "\\Beta\\shared.dat", "beta");
+  writeText(mod + "\\Beta\\loose.dat", "beta");
+  writeText(mod + "\\loose.dat", "loose");
+  writeText(mod + "\\Gamma\\outfit.ini", "[Outfit]");
+  writeText(mod + "\\Gamma\\PSP Voices English\\pspv1331.itm", "voice");
+  updateModFiles(gurumin::ModFilesOn, mod.c_str());
+  assert(replacementPath("shared.dat") == mod + "\\Alpha\\shared.dat");
+  assert(replacementPath("loose.dat") == mod + "\\loose.dat");
+  assert(mod_files::outfitDefinitions().size() == 1);
+  assert(mod_files::hasReplacement("pspv1331.itm"));
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::None, "beta|Missing");
+  assert(replacementPath("shared.dat") == mod + "\\Beta\\shared.dat");
+  assert(replacementPath("loose.dat") == mod + "\\loose.dat");
+  auto searched = mod_files::folders();
+  assert(searched.size() == 4 && !searched[0].withSubFolders && searched[1].path == mod + "\\Beta" &&
+         searched[2].path == mod + "\\Alpha" && searched[3].path == mod + "\\Gamma");
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::None, "Beta", "BETA|gamma");
+  assert(replacementPath("shared.dat") == mod + "\\Alpha\\shared.dat");
+  assert(mod_files::outfitDefinitions().empty());
+  assert(!mod_files::hasReplacement("pspv1331.itm"));
+  assert(mod_files::folders().size() == 2);
+  auto listed = mod_files::modsForManager(mod.c_str(), "Gamma");
+  assert(listed.size() == 3 && listed[0].name == "Gamma" && listed[1].name == "Alpha" &&
+         listed[2].name == "Beta" && listed[1].path == mod + "\\Alpha");
   updateModFiles(gurumin::ModFilesOff, mod.c_str());
 }
 
@@ -262,6 +298,7 @@ int main() {
   std::string root = testFolder();
   testFolderScan(root);
   testPspVoiceFolders(root);
+  testModOrder(root);
   testUnreadableReplacement(root);
   testReadOnlyRedirect(root);
   testSettingChangesDuringReads(root);

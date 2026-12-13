@@ -62,6 +62,16 @@ static void testModFiles() {
   auto both = modFolderList(languageFolders("Japanese", "Japanese").c_str());
   assert(both.size() == 2 && both[0] == "languages\\Japanese\\text" &&
          both[1] == "languages\\Japanese\\voices");
+  assert(!defaults.modOrder[0] && !defaults.modsOff[0]);
+  auto names = modNameList(" Script Fix |PSP Music||Outfits, extra ");
+  assert(names.size() == 3 && names[0] == "Script Fix" && names[1] == "PSP Music" &&
+         names[2] == "Outfits, extra");
+  assert(modNameList(nullptr).empty() && joinModNames(names) == "Script Fix|PSP Music|Outfits, extra");
+  assert(modNameListed("script fix", names) && !modNameListed("Script", names));
+  auto ordered = orderMods({"zeta", "Beta", "alpha", "Gamma"}, {"gamma", "Missing", "ZETA"});
+  assert(ordered.size() == 4 && ordered[0] == "Gamma" && ordered[1] == "zeta" &&
+         ordered[2] == "alpha" && ordered[3] == "Beta");
+  assert(orderMods({}, {"x"}).empty());
   assert(modFolderAbsolute("D:\\Mods") && modFolderAbsolute("\\\\server\\x") &&
          !modFolderAbsolute("mod"));
   for (const char *ignored : {"readme.txt", "NOTES.MD", "x.ini", ".cache", "char02b2.png", "a.JPG",

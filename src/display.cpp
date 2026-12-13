@@ -16,6 +16,7 @@
 #include <vector>
 #include <wincrypt.h>
 #include <windows.h>
+#include <shellapi.h>
 static FILE *logFile;
 static bool interpolateMotion = true, smoothRhythm = true, borderless = true,
             diagnostics = false;

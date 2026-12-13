@@ -25,6 +25,8 @@ static void readModFileSettings(gurumin::ModernSettings &s, const char *ini) {
   char folders[sizeof(s.modFolders)] = {};
   GetPrivateProfileStringA("GuruminModern", "ModFolders", "mod", folders, sizeof(folders), ini);
   snprintf(s.modFolders, sizeof(s.modFolders), "%s", folders);
+  GetPrivateProfileStringA("GuruminModern", "ModOrder", "", s.modOrder, sizeof(s.modOrder), ini);
+  GetPrivateProfileStringA("GuruminModern", "ModsOff", "", s.modsOff, sizeof(s.modsOff), ini);
   int voices = int(GetPrivateProfileIntA("GuruminModern", "PspOutfitVoices",
                                          gurumin::PspOutfitVoicesMod, ini));
   s.pspOutfitVoices = gurumin::validPspOutfitVoices(voices) ? voices : gurumin::PspOutfitVoicesMod;
@@ -52,7 +54,7 @@ static void applyReplacementFiles(const gurumin::ModernSettings &s, bool textLan
   if (textLanguageToo || !runningTextLanguage[0])
     snprintf(runningTextLanguage, sizeof(runningTextLanguage), "%s", s.textLanguage);
   unicode_text::useTextLanguage(runningTextLanguage);
-  mod_files::apply(s.modFiles, s.modFolders,
+  mod_files::apply(s.modFiles, s.modFolders, s.modOrder, s.modsOff,
                    gurumin::languageFolders(runningTextLanguage, s.voiceLanguage),
                    chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches());
   if (textLanguageToo)
@@ -283,7 +285,9 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("Textures", s.textures);
     write("ModFiles", s.modFiles);
     for (auto [key, language] : {std::pair{"TextLanguage", s.textLanguage},
-                                  std::pair{"VoiceLanguage", s.voiceLanguage}})
+                                  std::pair{"VoiceLanguage", s.voiceLanguage},
+                                  std::pair{"ModOrder", s.modOrder},
+                                  std::pair{"ModsOff", s.modsOff}})
       if (ok) {
         ok = WritePrivateProfileStringA("GuruminModern", key, language, temp) != FALSE;
         if (!ok)
@@ -348,6 +352,170 @@ static void listSharpTextFonts(const char *saved) {
   }
   sharpTextFonts = gurumin::orderSharpTextFonts(scalableFonts(""), preferred, saved, aliases);
 }
+// Mod manager: the sub-folders of the mod folders, switched on or off and put
+// in order (the top one wins when two mods have the same file). It edits
+// modManagerOrder / modManagerOff; the More settings dialog keeps them on Apply.
+static std::string modManagerOrder, modManagerOff;
+static std::vector<mod_files::ModFolderEntry> managedMods;
+static std::vector<bool> managedModOn;
+// A mod's description.txt or readme, for the manager.
+static std::wstring modDescription(const std::string &folder) {
+  for (const char *name : {"description.txt", "readme.txt", "readme.md", "read me.txt"}) {
+    HANDLE file = CreateFileA((folder + "\\" + name).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+      continue;
+    char text[4096] = {};
+    DWORD read = 0;
+    ReadFile(file, text, sizeof(text) - 1, &read, nullptr);
+    CloseHandle(file);
+    const char *start = read >= 3 && !memcmp(text, "\xef\xbb\xbf", 3) ? text + 3 : text;
+    UINT codePage =
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, start, -1, nullptr, 0) ? CP_UTF8 : CP_ACP;
+    int n = MultiByteToWideChar(codePage, 0, start, -1, nullptr, 0);
+    std::wstring wide(size_t(n > 0 ? n : 1), L'\0');
+    MultiByteToWideChar(codePage, 0, start, -1, &wide[0], n);
+    wide.resize(wcslen(wide.c_str()));
+    std::wstring lines; // the edit control needs \r\n
+    for (wchar_t c : wide) {
+      if (c == L'\n' && (lines.empty() || lines.back() != L'\r'))
+        lines += L'\r';
+      lines += c;
+    }
+    return lines;
+  }
+  return L"(This mod has no description.txt or readme.txt.)";
+}
+static void showManagedMods(HWND window, int selected) {
+  HWND list = GetDlgItem(window, 6201);
+  SendMessageA(list, LB_RESETCONTENT, 0, 0);
+  for (size_t i = 0; i < managedMods.size(); ++i) {
+    std::string label = (managedModOn[i] ? "[on]    " : "[off]    ") + managedMods[i].name;
+    SendMessageA(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+  }
+  bool any = selected >= 0 && size_t(selected) < managedMods.size();
+  if (any)
+    SendMessageA(list, LB_SETCURSEL, selected, 0);
+  SendMessageA(GetDlgItem(window, 6202), BM_SETCHECK,
+               any && managedModOn[selected] ? BST_CHECKED : BST_UNCHECKED, 0);
+  EnableWindow(GetDlgItem(window, 6202), any);
+  EnableWindow(GetDlgItem(window, 6205), any);
+  EnableWindow(GetDlgItem(window, 6203), any && selected > 0);
+  EnableWindow(GetDlgItem(window, 6204), any && size_t(selected) + 1 < managedMods.size());
+  SetWindowTextW(GetDlgItem(window, 6206),
+                 any                   ? modDescription(managedMods[selected].path).c_str()
+                 : managedMods.empty() ? L"There are no mods yet. Put each mod in its own folder "
+                                         L"inside the mod folder next to gurumin.exe."
+                                       : L"");
+}
+// Mods missing now keep their place and their switch, for when they return.
+static void keepManagerChoices() {
+  std::vector<std::string> order, off, present;
+  for (size_t i = 0; i < managedMods.size(); ++i) {
+    order.push_back(managedMods[i].name);
+    present.push_back(managedMods[i].name);
+    if (!managedModOn[i])
+      off.push_back(managedMods[i].name);
+  }
+  for (const std::string &name : gurumin::modNameList(modManagerOrder.c_str()))
+    if (!gurumin::modNameListed(name, order))
+      order.push_back(name);
+  for (const std::string &name : gurumin::modNameList(modManagerOff.c_str()))
+    if (!gurumin::modNameListed(name, present) && !gurumin::modNameListed(name, off))
+      off.push_back(name);
+  modManagerOrder = gurumin::joinModNames(order);
+  modManagerOff = gurumin::joinModNames(off);
+}
+static INT_PTR CALLBACK modManagerProc(HWND window, UINT message, WPARAM wParam, LPARAM) {
+  if (message == WM_INITDIALOG) {
+    HFONT font = reinterpret_cast<HFONT>(SendMessageA(resolutionCombo, WM_GETFONT, 0, 0));
+    auto control = [&](const char *cls, const char *text, DWORD style, int id, int x, int y, int w,
+                       int h, DWORD extended = 0) {
+      RECT r{x, y, x + w, y + h};
+      MapDialogRect(window, &r);
+      HWND c = CreateWindowExA(extended, cls, text, WS_CHILD | WS_VISIBLE | style, r.left, r.top,
+                               r.right - r.left, r.bottom - r.top, window,
+                               reinterpret_cast<HMENU>(uintptr_t(id)), GetModuleHandleA(nullptr), nullptr);
+      if (c)
+        SendMessageA(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+      return c;
+    };
+    control("STATIC", "Each folder inside the mod folder is a mod. When two mods have the same file, "
+            "the one higher in the list wins; files lying directly in the mod folder win over all "
+            "mods. Double-click a mod to switch it on or off.",
+            0, 6200, 8, 6, 380, 26);
+    control("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, 6201, 8, 36,
+            220, 168, WS_EX_CLIENTEDGE);
+    control("BUTTON", "Use this mod", WS_TABSTOP | BS_AUTOCHECKBOX, 6202, 236, 36, 150, 12);
+    control("BUTTON", "Move up", WS_TABSTOP, 6203, 236, 54, 72, 16);
+    control("BUTTON", "Move down", WS_TABSTOP, 6204, 314, 54, 72, 16);
+    control("BUTTON", "Open folder", WS_TABSTOP, 6205, 236, 76, 72, 16);
+    control("EDIT", "", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 6206, 236, 98, 150,
+            106, WS_EX_CLIENTEDGE);
+    control("BUTTON", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 244, 212, 68, 16);
+    control("BUTTON", "Cancel", WS_TABSTOP, IDCANCEL, 318, 212, 68, 16);
+    managedMods = mod_files::modsForManager(launcherDraft.modFolders, modManagerOrder.c_str());
+    auto off = gurumin::modNameList(modManagerOff.c_str());
+    managedModOn.assign(managedMods.size(), true);
+    for (size_t i = 0; i < managedMods.size(); ++i)
+      managedModOn[i] = !gurumin::modNameListed(managedMods[i].name, off);
+    showManagedMods(window, managedMods.empty() ? -1 : 0);
+    return TRUE;
+  }
+  if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(wParam) == IDCANCEL)) {
+    EndDialog(window, IDCANCEL);
+    return TRUE;
+  }
+  if (message != WM_COMMAND)
+    return FALSE;
+  int selected = int(SendMessageA(GetDlgItem(window, 6201), LB_GETCURSEL, 0, 0));
+  bool valid = selected >= 0 && size_t(selected) < managedMods.size();
+  switch (LOWORD(wParam)) {
+  case IDOK:
+    keepManagerChoices();
+    EndDialog(window, IDOK);
+    return TRUE;
+  case 6201:
+    if (HIWORD(wParam) == LBN_DBLCLK && valid)
+      managedModOn[selected] = !managedModOn[selected];
+    if (HIWORD(wParam) == LBN_SELCHANGE || HIWORD(wParam) == LBN_DBLCLK)
+      showManagedMods(window, selected);
+    return TRUE;
+  case 6202:
+    if (valid) {
+      managedModOn[selected] = SendMessageA(GetDlgItem(window, 6202), BM_GETCHECK, 0, 0) == BST_CHECKED;
+      showManagedMods(window, selected);
+    }
+    return TRUE;
+  case 6203:
+  case 6204: {
+    int other = selected + (LOWORD(wParam) == 6203 ? -1 : 1);
+    if (valid && other >= 0 && size_t(other) < managedMods.size()) {
+      std::swap(managedMods[selected], managedMods[other]);
+      bool on = managedModOn[selected];
+      managedModOn[selected] = managedModOn[other];
+      managedModOn[other] = on;
+      showManagedMods(window, other);
+    }
+    return TRUE;
+  }
+  case 6205:
+    if (valid)
+      ShellExecuteA(window, "open", managedMods[selected].path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return TRUE;
+  }
+  return FALSE;
+}
+static void openModManager(HWND owner) {
+  const wchar_t title[] = L"Gurumin Enhanced Rendering - Mods";
+  std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE) + 4 + sizeof(title), 0);
+  auto t = reinterpret_cast<DLGTEMPLATE *>(bytes.data());
+  t->style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
+  t->cx = 394;
+  t->cy = 236;
+  memcpy(bytes.data() + sizeof(DLGTEMPLATE) + 4, title, sizeof(title));
+  DialogBoxIndirectParamA(GetModuleHandleA(nullptr), t, owner, modManagerProc, 0);
+}
 static std::vector<std::string> textLanguages, voiceLanguages;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -395,10 +563,16 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
         }
         y += RowHeight;
       }
+      if (!strcmp(group.title, "Mods")) {
+        control("BUTTON","Manage mods...",WS_TABSTOP,6129,x+108,y,ColumnWidth-116,14);
+        y += RowHeight;
+      }
       // After its rows, so the frame stays behind them.
       control("BUTTON",group.title,BS_GROUPBOX,6160+int(g),x,top,ColumnWidth,y-top+2);
       columnBottom[group.column] = y + 8;
     }
+    modManagerOrder=launcherDraft.modOrder;
+    modManagerOff=launcherDraft.modsOff;
     auto choice = [&](int id,const char *text,int value,int selected) {
       HWND c = GetDlgItem(window,id);
       LRESULT index=SendMessageA(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text));
@@ -512,8 +686,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
             "Changes apply when you accept the main settings window.",
-            0,6130,290,columnBottom[1]+2,ColumnWidth,58);
-    int buttons = std::max(columnBottom[0], columnBottom[1] + 62);
+            0,6130,290,columnBottom[1]+2,ColumnWidth,74);
+    int buttons = std::max(columnBottom[0], columnBottom[1] + 78);
     control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
     control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
     return TRUE;
@@ -522,6 +696,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
   if(message==WM_COMMAND && LOWORD(wParam)==IDCANCEL) {
     EndDialog(window,IDCANCEL); return TRUE;
   }
+  if(message==WM_COMMAND && LOWORD(wParam)==6129) { openModManager(window); return TRUE; }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
     int values[19];
     for(int row=0;row<19;++row) {
@@ -566,6 +741,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
              values[17] ? textLanguages[values[17]-1].c_str() : gurumin::GameLanguage);
     snprintf(launcherDraft.voiceLanguage,sizeof(launcherDraft.voiceLanguage),"%s",
              values[18] ? voiceLanguages[values[18]-1].c_str() : gurumin::GameLanguage);
+    snprintf(launcherDraft.modOrder,sizeof(launcherDraft.modOrder),"%s",modManagerOrder.c_str());
+    snprintf(launcherDraft.modsOff,sizeof(launcherDraft.modsOff),"%s",modManagerOff.c_str());
     if(values[10]>0)
       snprintf(launcherDraft.sharpTextFont,sizeof(launcherDraft.sharpTextFont),"%s",
                sharpTextFonts[values[10]-1].c_str());
@@ -580,7 +757,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=572; t->cy=304;
+  t->cx=572; t->cy=318;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);

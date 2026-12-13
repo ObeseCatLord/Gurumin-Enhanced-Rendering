@@ -159,6 +159,9 @@ static std::vector<uint8_t> readFile(const std::wstring &path) {
   CloseHandle(file);
   return data;
 }
+constexpr int MaxFileDepth = 8;
+// Every file in a folder and its sub-folders up to MaxFileDepth levels down
+// (start at MaxFileDepth for the folder's own files only).
 template <class F> static void eachFile(const std::wstring &folder, F &&visit, int depth = 0) {
   WIN32_FIND_DATAW entry;
   HANDLE find = FindFirstFileW((folder + L"\\*").c_str(), &entry);
@@ -169,7 +172,7 @@ template <class F> static void eachFile(const std::wstring &folder, F &&visit, i
     if (name == L"." || name == L"..")
       continue;
     if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-      if (depth < 8 && name[0] != L'.')
+      if (depth < MaxFileDepth && name[0] != L'.')
         eachFile(folder + L"\\" + name, visit, depth + 1);
     } else
       visit(folder, name);
@@ -418,18 +421,18 @@ static void indexPacks() {
     log("Textures: pack \"%s\" images=%u", pack.c_str(), files);
   }
   // Images in the mod folders: a pack below every pack in textures\.
-  for (const std::string &folder : mod_files::folders()) {
+  for (const mod_files::SearchedFolder &folder : mod_files::folders()) {
     unsigned files = 0;
-    eachFile(widen(folder), [&](const std::wstring &where, const std::wstring &name) {
+    eachFile(widen(folder.path), [&](const std::wstring &where, const std::wstring &name) {
       std::string file = narrow(name);
       if (!gurumin::replacementImageFile(file))
         return;
       if (replacements.emplace(gurumin::textureKey(file), std::make_pair(where + L"\\" + name,
                                                                         std::string("mod"))).second)
         ++files;
-    });
+    }, folder.withSubFolders ? 0 : MaxFileDepth);
     if (files)
-      log("Textures: %u images in %s", files, folder.c_str());
+      log("Textures: %u images in %s", files, folder.path.c_str());
   }
   log("Textures: %u replacement textures in %u packs", unsigned(replacements.size()),
       unsigned(packs.size()));

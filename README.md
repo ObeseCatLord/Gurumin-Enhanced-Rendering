@@ -52,7 +52,8 @@ Steam version 1.4. The GOG version is untested.
   screen resolution.
 - HD texture packs, plus an export of every game texture with an HTML index.
 - A `mod` folder whose files load instead of the game's, so mods install
-  without overwriting anything.
+  without overwriting anything, with a mod manager in the launcher to switch
+  mods on and off and set their order.
 - Music packs: OGG, FLAC, MP3 or WAV files with loop points replace the
   game's tracks. A sound test in the title screen's Sound Settings plays every
   track, including three that only the PSP game has.
@@ -211,9 +212,27 @@ you like. Delete a file to get the game's own back.
 - *mod folder + log opened files* writes `GuruminModern-files.log`: every file
   the game opens and the replacement it got, to find the name to replace.
 
-INI keys: `ModFiles` (0 off, 1 on, 2 on and log) and `ModFolders` (folders next
+#### Mod manager
+
+Each folder inside `mod` is a mod. *Manage mods...* under More settings (in
+the Mods group) lists them:
+
+- Double-click a mod, or untick *Use this mod*, to switch it off. Its files,
+  images, music, outfits and PSP voices are then not used.
+- *Move up* and *Move down* set the order: when two mods have the same file,
+  the one higher in the list wins. New mods join the bottom of the list in
+  alphabetical order.
+- Files lying directly in `mod` (not in a mod's folder) win over every mod.
+- The box on the right shows the mod's `description.txt` or `readme.txt`;
+  *Open folder* opens it in Explorer.
+
+Changes apply when you accept the main settings window. A mod that is moved
+away keeps its place and switch for when it comes back.
+
+INI keys: `ModFiles` (0 off, 1 on, 2 on and log), `ModFolders` (folders next
 to the game or full paths, comma-separated; the first wins when two have the
-same file). Files the game opens before the launcher shows use the saved
+same file), and the mod manager's `ModOrder` (mods first-wins) and `ModsOff`
+(mods switched off), both lists of folder names separated by `|`. Files the game opens before the launcher shows use the saved
 settings. `mod\README.txt` is written on the first start.
 
 ### Music

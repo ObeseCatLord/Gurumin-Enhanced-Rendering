@@ -63,12 +63,19 @@ struct Replacement {
 };
 static std::map<std::string, Replacement> replacements; // modFileKey -> file
 static std::vector<std::string> folderPaths;            // absolute, by priority
+// What is searched, by priority: a mod folder's own files, then its mods
+// (sub-folders) in the mod manager's order, switched-off mods left out.
+struct SearchedFolder {
+  std::string path, root;
+  bool withSubFolders;
+};
+static std::vector<SearchedFolder> searchedFolders;
 static std::vector<std::string> outfitFiles;            // outfit.ini files, by priority
 // Written under the state lock; the hooks read it without the lock only to skip
 // work while mod files are off, and again under the lock before a lookup.
 static std::atomic<int> activeMode{gurumin::ModFilesOff};
 static bool modFilesOn() { return activeMode != gurumin::ModFilesOff; }
-static std::string activeFolders;
+static std::string activeFolders, activeModOrder, activeModsOff;
 static gurumin::PspVoiceFolder activeVoices = gurumin::PspVoiceFolder::None;
 static bool hooked;
 // Guards the replacement index, the folder list and the open-file log. It is
@@ -105,7 +112,8 @@ static std::string gameFolderA() {
 // MaxFolderDepth. With voices set, only the files inside the PSP voice folders
 // of that language are indexed; otherwise everything but the PSP voice folders.
 static void indexFolder(const std::string &folder, const std::string &root, int depth,
-                        unsigned &count, gurumin::PspVoiceFolder voices, bool insideVoices) {
+                        unsigned &count, gurumin::PspVoiceFolder voices, bool insideVoices,
+                        bool withSubFolders = true) {
   WIN32_FIND_DATAA found;
   HANDLE search = FindFirstFileA((folder + "\\*").c_str(), &found);
   if (search == INVALID_HANDLE_VALUE)
@@ -117,6 +125,8 @@ static void indexFolder(const std::string &folder, const std::string &root, int 
       continue;
     std::string path = folder + "\\" + name;
     if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+      if (!withSubFolders)
+        continue;
       gurumin::PspVoiceFolder kind = gurumin::pspVoiceFolder(name);
       if (name[0] == '.' || (kind != gurumin::PspVoiceFolder::None && kind != voices))
         continue;
@@ -164,10 +174,58 @@ static void indexFolder(const std::string &folder, const std::string &root, int 
   } while (FindNextFileA(search, &found));
   FindClose(search);
 }
-static unsigned indexPspVoices(const std::vector<std::string> &roots, gurumin::PspVoiceFolder voices) {
+// The mods in a mod folder: its sub-folders, except hidden and linked ones.
+static std::vector<std::string> modsIn(const std::string &root) {
+  std::vector<std::string> names;
+  WIN32_FIND_DATAA found;
+  HANDLE search = FindFirstFileA((root + "\\*").c_str(), &found);
+  if (search == INVALID_HANDLE_VALUE)
+    return names;
+  do {
+    std::string name = found.cFileName;
+    if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || name[0] == '.')
+      continue;
+    if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+      log("Mod files: %s\\%s is a linked folder, not searched", root.c_str(), name.c_str());
+    else
+      names.push_back(name);
+  } while (FindNextFileA(search, &found));
+  FindClose(search);
+  return names;
+}
+static void addSearchedFolders(const std::string &root, bool managed, const char *modOrder,
+                               const char *modsOff) {
+  if (!managed) {
+    searchedFolders.push_back({root, root, true});
+    return;
+  }
+  searchedFolders.push_back({root, root, false});
+  auto off = gurumin::modNameList(modsOff);
+  for (const std::string &mod : gurumin::orderMods(modsIn(root), gurumin::modNameList(modOrder))) {
+    if (gurumin::modNameListed(mod, off))
+      log("Mod files: %s\\%s is switched off", root.c_str(), mod.c_str());
+    else
+      searchedFolders.push_back({root + "\\" + mod, root, true});
+  }
+}
+// A mod that is itself a PSP voice folder holds only voices.
+static void indexSearchedFolder(const SearchedFolder &folder, unsigned &count,
+                                gurumin::PspVoiceFolder voices) {
+  if (!folder.withSubFolders) {
+    indexFolder(folder.path, folder.root, 0, count, voices, false, false);
+    return;
+  }
+  bool isMod = folder.path != folder.root;
+  gurumin::PspVoiceFolder kind = isMod ? gurumin::pspVoiceFolder(folder.path.substr(folder.root.size() + 1))
+                                       : gurumin::PspVoiceFolder::None;
+  if (kind != gurumin::PspVoiceFolder::None && kind != voices)
+    return;
+  indexFolder(folder.path, folder.root, isMod ? 1 : 0, count, voices, kind != gurumin::PspVoiceFolder::None);
+}
+static unsigned indexPspVoices(gurumin::PspVoiceFolder voices) {
   unsigned count = 0;
-  for (const std::string &root : roots)
-    indexFolder(root, root, 0, count, voices, false);
+  for (const SearchedFolder &folder : searchedFolders)
+    indexSearchedFolder(folder, count, voices);
   return count;
 }
 // The PSP voices as installed: in a mod folder outside the voice folders, or in wav\.
@@ -179,27 +237,34 @@ static bool loosePspVoices(const std::string &game) {
 }
 // The chosen voice folder comes first, so its files win. Without a choice, the
 // PSP voices as installed are used, or else the English, then the Japanese folder.
-static void indexFolders(const char *list, gurumin::PspVoiceFolder voices) {
+// Language pack folders are searched whole; the mod folders' sub-folders are
+// mods, in the mod manager's order.
+static void indexFolders(const std::string &languageList, const char *modList, const char *modOrder,
+                         const char *modsOff, gurumin::PspVoiceFolder voices) {
   replacements.clear();
   folderPaths.clear();
+  searchedFolders.clear();
   outfitFiles.clear();
   std::string game = gameFolderA();
-  for (const std::string &folder : gurumin::modFolderList(list)) {
-    std::string root = gurumin::modFolderAbsolute(folder) ? folder : game + folder;
-    DWORD attributes = GetFileAttributesA(root.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
-      continue;
-    folderPaths.push_back(root);
-  }
-  unsigned voiceFiles = voices != gurumin::PspVoiceFolder::None ? indexPspVoices(folderPaths, voices) : 0;
-  for (const std::string &root : folderPaths) {
+  for (bool managed : {false, true})
+    for (const std::string &folder : gurumin::modFolderList(managed ? modList : languageList.c_str())) {
+      std::string root = gurumin::modFolderAbsolute(folder) ? folder : game + folder;
+      DWORD attributes = GetFileAttributesA(root.c_str());
+      if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+        continue;
+      folderPaths.push_back(root);
+      addSearchedFolders(root, managed, modOrder, modsOff);
+    }
+  unsigned voiceFiles = voices != gurumin::PspVoiceFolder::None ? indexPspVoices(voices) : 0;
+  for (const SearchedFolder &folder : searchedFolders) {
     unsigned count = 0;
-    indexFolder(root, root, 0, count, gurumin::PspVoiceFolder::None, false);
-    log("Mod files: %u replacement file(s) in %s", count, root.c_str());
+    indexSearchedFolder(folder, count, gurumin::PspVoiceFolder::None);
+    if (count || folder.withSubFolders)
+      log("Mod files: %u replacement file(s) in %s", count, folder.path.c_str());
   }
   if (voices == gurumin::PspVoiceFolder::None && !loosePspVoices(game))
     for (auto fallback : {gurumin::PspVoiceFolder::English, gurumin::PspVoiceFolder::Japanese})
-      if ((voiceFiles = indexPspVoices(folderPaths, fallback)) > 0) {
+      if ((voiceFiles = indexPspVoices(fallback)) > 0) {
         voices = fallback;
         break;
       }
@@ -560,8 +625,14 @@ static bool installHooks() {
 }
 
 // The Steam EN game.exe (1.4): its PE time stamp and the start of __fsopen
-// (push 0xc; push <scope table>; call __SEH_prolog4).
+// (push 0xc; push <scope table>; call __SEH_prolog4). Checked once, before the
+// hook overwrites those bytes.
+static bool executableBytesMatch();
 static bool executableMatches() {
+  static const bool matches = executableBytesMatch();
+  return matches;
+}
+static bool executableBytesMatch() {
   uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
   auto nt = reinterpret_cast<IMAGE_NT_HEADERS *>(
       base + reinterpret_cast<IMAGE_DOS_HEADER *>(base)->e_lfanew);
@@ -593,6 +664,9 @@ static void writeGuide(const std::string &folder) {
       "- .txt, .ini and .md files and names starting with a dot are ignored.\r\n"
       "- Sub-folders are searched up to 16 levels deep. Linked folders (junctions,\r\n"
       "  symbolic links) are not followed: list another folder in ModFolders instead.\r\n"
+      "- Each folder here is a mod. \"Manage mods...\" in the launcher (More settings)\r\n"
+      "  switches mods on and off and sets their order: the higher mod wins when two\r\n"
+      "  have the same file. Files directly in this folder win over all mods.\r\n"
       "- When two folders have the same file, the one listed first in ModFolders wins\r\n"
       "  (GuruminModern.ini; folders next to the game or full paths, separated by commas).\r\n"
       "- To find the name of a file, choose \"mod folder + log opened files\" under Mod files\r\n"
@@ -609,16 +683,20 @@ static void writeGuide(const std::string &folder) {
 // Sets the mode, folders and PSP voice folder, indexing the folders again when
 // they changed; true when the file hooks are needed. Language pack folders come
 // first and are used even when mod files are off.
-static bool updateSettings(int mode, const char *modFolders, const std::string &languageFolders,
-                           gurumin::PspVoiceFolder pspVoices) {
+static bool updateSettings(int mode, const char *modFolders, const char *modOrder, const char *modsOff,
+                           const std::string &languageFolders, gurumin::PspVoiceFolder pspVoices) {
+  bool modFoldersUsed = mode != gurumin::ModFilesOff && modFolders && *modFolders;
   std::string folders = languageFolders;
-  if (mode != gurumin::ModFilesOff && modFolders && *modFolders)
+  if (modFoldersUsed)
     folders += (folders.empty() ? "" : ",") + std::string(modFolders);
   int effectiveMode = mode == gurumin::ModFilesOff && !languageFolders.empty() ? gurumin::ModFilesOn : mode;
   LockedState locked;
-  bool changed = effectiveMode != activeMode || activeFolders != folders || activeVoices != pspVoices;
+  bool changed = effectiveMode != activeMode || activeFolders != folders || activeVoices != pspVoices ||
+                 activeModOrder != modOrder || activeModsOff != modsOff;
   if (changed) {
     activeFolders = folders;
+    activeModOrder = modOrder;
+    activeModsOff = modsOff;
     activeVoices = pspVoices;
     if (effectiveMode != gurumin::ModFilesOff) {
       auto list = gurumin::modFolderList(modFolders);
@@ -629,7 +707,7 @@ static bool updateSettings(int mode, const char *modFolders, const std::string &
       }
       if (!itmCipherKnown)
         readItmCipher();
-      indexFolders(folders.c_str(), pspVoices);
+      indexFolders(languageFolders, modFoldersUsed ? modFolders : "", modOrder, modsOff, pspVoices);
       encodeTextScripts();
     }
     else
@@ -644,15 +722,41 @@ static bool updateSettings(int mode, const char *modFolders, const std::string &
 }
 // Called at start-up with the saved settings and again when the launcher's
 // settings are accepted.
-static void apply(int mode, const char *modFolders, const std::string &languageFolders,
-                  gurumin::PspVoiceFolder pspVoices, bool executableSupported) {
-  if (executableSupported && updateSettings(mode, modFolders, languageFolders, pspVoices))
+static void apply(int mode, const char *modFolders, const char *modOrder, const char *modsOff,
+                  const std::string &languageFolders, gurumin::PspVoiceFolder pspVoices,
+                  bool executableSupported) {
+  if (executableSupported && updateSettings(mode, modFolders, modOrder, modsOff, languageFolders, pspVoices))
     installHooks();
 }
-// Mod folders in priority order (for the texture pack of mod folder images).
-static std::vector<std::string> folders() {
+// The folders searched, in priority order (for the texture pack of mod folder
+// images); a mod folder's own files come without its sub-folders.
+static std::vector<SearchedFolder> folders() {
   LockedState locked;
-  return modFilesOn() ? folderPaths : std::vector<std::string>{};
+  return modFilesOn() ? searchedFolders : std::vector<SearchedFolder>{};
+}
+// The mods (sub-folders) of the mod folders listed in `modFolders`, for the
+// mod manager: name and full path, in priority order, each name once.
+struct ModFolderEntry {
+  std::string name, path;
+};
+static std::vector<ModFolderEntry> modsForManager(const char *modFolders, const char *modOrder) {
+  std::vector<ModFolderEntry> mods;
+  std::string game = gameFolderA();
+  std::vector<std::string> names;
+  std::vector<std::string> paths;
+  for (const std::string &folder : gurumin::modFolderList(modFolders)) {
+    std::string root = gurumin::modFolderAbsolute(folder) ? folder : game + folder;
+    for (const std::string &name : modsIn(root))
+      if (!gurumin::modNameListed(name, names)) {
+        names.push_back(name);
+        paths.push_back(root + "\\" + name);
+      }
+  }
+  for (const std::string &name : gurumin::orderMods(names, gurumin::modNameList(modOrder)))
+    for (size_t i = 0; i < names.size(); ++i)
+      if (names[i] == name)
+        mods.push_back({name, paths[i]});
+  return mods;
 }
 // Whether a game file name has a usable replacement (costume models in mod\).
 // The outfit.ini files in the mod folders (outfits.hpp), first folder first.
