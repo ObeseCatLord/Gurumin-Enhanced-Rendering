@@ -17,6 +17,7 @@
 // they are encoded into .itm files in the temporary folder when the folders
 // are indexed, and those files replace the game's.
 #include "mod_file_rules.hpp"
+#include "music_rules.hpp"
 #include "text_script_rules.hpp"
 #include <atomic>
 #include <map>
@@ -660,5 +661,19 @@ static std::vector<std::string> outfitDefinitions() {
 static bool hasReplacement(const char *name) {
   LockedState locked;
   return modFilesOn() && replacements.count(gurumin::modFileKey(name));
+}
+// The music file for a game track ("bgm05" -> ...\bgm05.ogg), or "" for the
+// game's own. The first mod folder wins; within a folder .ogg, then .mp3, .wav.
+static std::string musicReplacement(const std::string &track) {
+  LockedState locked;
+  if (!modFilesOn() || replacements.empty())
+    return {};
+  for (const std::string &folder : folderPaths)
+    for (const char *extension : gurumin::MusicExtensions) {
+      auto found = replacements.find(track + extension);
+      if (found != replacements.end() && found->second.folder == folder)
+        return found->second.path;
+    }
+  return {};
 }
 } // namespace mod_files
