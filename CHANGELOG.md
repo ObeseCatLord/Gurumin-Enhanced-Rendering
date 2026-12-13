@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.0 — 2026-12-12
 
 - **Sound test.** *Sound Settings* on the title screen has a new **Music**
   row. It opens a list of every track, drawn by the game's own menu code.
