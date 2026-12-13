@@ -159,6 +159,16 @@ static void loadModernSettings() {
   int speedrunSplits = read("SpeedrunSplits", gurumin::SpeedrunSplitsClears);
   if (gurumin::validSpeedrunSplits(speedrunSplits))
     modernSettings.speedrunSplits = speedrunSplits;
+  int parinSize = read("ParinSize", gurumin::ParinSizeNormal);
+  if (gurumin::validParinSize(parinSize))
+    modernSettings.parinSize = parinSize;
+  int gravity = read("Gravity", gurumin::GravityNormal);
+  if (gurumin::validGravity(gravity))
+    modernSettings.gravity = gravity;
+  modernSettings.oneHitKills = read("OneHitKills", 0) != 0;
+  int damageTaken = read("DamageTaken", gurumin::DamageTakenNormal);
+  if (gurumin::validDamageTaken(damageTaken))
+    modernSettings.damageTaken = damageTaken;
   modernSettings.sharpText = read("SharpText", 0) != 0;
   modernSettings.sharpTextBold = read("SharpTextBold", 0) != 0;
   int textSize = read("SharpTextSize", 100);
@@ -292,6 +302,10 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("ModFiles", s.modFiles);
     write("SpeedrunTimer", s.speedrunTimer);
     write("SpeedrunSplits", s.speedrunSplits);
+    write("ParinSize", s.parinSize);
+    write("Gravity", s.gravity);
+    write("OneHitKills", s.oneHitKills);
+    write("DamageTaken", s.damageTaken);
     for (auto [key, language] : {std::pair{"TextLanguage", s.textLanguage},
                                   std::pair{"VoiceLanguage", s.voiceLanguage},
                                   std::pair{"ModOrder", s.modOrder},
@@ -526,7 +540,7 @@ static void openModManager(HWND owner) {
 }
 static std::vector<std::string> textLanguages, voiceLanguages;
 // More settings: combo rows are 6110 + row, their labels 6140 + row.
-constexpr int MoreSettingsRows = 21, ManageModsButton = 6132, MoreSettingsNotes = 6133,
+constexpr int MoreSettingsRows = 25, ManageModsButton = 6135, MoreSettingsNotes = 6136,
               MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -550,7 +564,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "Wrist HUD", "Costume look", "PSP outfit voices",
                             "Seasonal outfits", "Font", "HD textures", "Supersampling",
                             "Shadow edges", "Size", "Edge", "Mod files",
-                            "Text language", "Voice language", "Timer", "Splits"};
+                            "Text language", "Voice language", "Timer", "Splits",
+                            "Parin's size", "Gravity", "Enemies", "Damage taken"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
@@ -560,6 +575,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
         {"Parin's costumes", 1, {7, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
+        {"Mutators", 1, {21, 22, 23, 24}},
     };
     constexpr int ColumnWidth = 274, RowHeight = 18;
     int columnBottom[2] = {6, 6};
@@ -683,6 +699,17 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6129,"Hidden (LiveSplit only)",gurumin::SpeedrunTimerHidden,launcherDraft.speedrunTimer);
     choice(6130,"Stage clears (default)",gurumin::SpeedrunSplitsClears,launcherDraft.speedrunSplits);
     choice(6130,"Every area change",gurumin::SpeedrunSplitsAreas,launcherDraft.speedrunSplits);
+    choice(6131,"Normal (default)",gurumin::ParinSizeNormal,launcherDraft.parinSize);
+    choice(6131,"Tiny",gurumin::ParinSizeTiny,launcherDraft.parinSize);
+    choice(6131,"Giant",gurumin::ParinSizeGiant,launcherDraft.parinSize);
+    choice(6132,"Normal (default)",gurumin::GravityNormal,launcherDraft.gravity);
+    choice(6132,"Low",gurumin::GravityLow,launcherDraft.gravity);
+    choice(6132,"Moon",gurumin::GravityMoon,launcherDraft.gravity);
+    choice(6133,"Normal health (default)",0,launcherDraft.oneHitKills);
+    choice(6133,"One-hit kills",1,launcherDraft.oneHitKills);
+    choice(6134,"Normal (default)",gurumin::DamageTakenNormal,launcherDraft.damageTaken);
+    choice(6134,"Double",gurumin::DamageTakenDouble,launcherDraft.damageTaken);
+    choice(6134,"One hit and Parin is out",gurumin::DamageTakenOneHit,launcherDraft.damageTaken);
     choice(6126,"mod folder (default)",gurumin::ModFilesOn,launcherDraft.modFiles);
     choice(6126,"mod folder + log opened files",gurumin::ModFilesLog,launcherDraft.modFiles);
     choice(6126,"Off (game files only)",gurumin::ModFilesOff,launcherDraft.modFiles);
@@ -703,9 +730,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
             "Speedrun: see speedrun\\README.txt. "
+            "Mutators change the game's rules; they also apply in the F9 menu. "
             "Changes apply when you accept the main settings window.",
-            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,74);
-    int buttons = std::max(columnBottom[0], columnBottom[1] + 78);
+            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,86);
+    int buttons = std::max(columnBottom[0], columnBottom[1] + 90);
     control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
     control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
     return TRUE;
@@ -737,7 +765,9 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validModFiles(values[16]) ||
        values[17]<0 || values[17]>int(textLanguages.size()) ||
        values[18]<0 || values[18]>int(voiceLanguages.size()) ||
-       !gurumin::validSpeedrunTimer(values[19]) || !gurumin::validSpeedrunSplits(values[20]))
+       !gurumin::validSpeedrunTimer(values[19]) || !gurumin::validSpeedrunSplits(values[20]) ||
+       !gurumin::validParinSize(values[21]) || !gurumin::validGravity(values[22]) ||
+       values[23]<0 || values[23]>1 || !gurumin::validDamageTaken(values[24]))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -758,6 +788,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.modFiles=values[16];
     launcherDraft.speedrunTimer=values[19];
     launcherDraft.speedrunSplits=values[20];
+    launcherDraft.parinSize=values[21];
+    launcherDraft.gravity=values[22];
+    launcherDraft.oneHitKills=values[23];
+    launcherDraft.damageTaken=values[24];
     snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",
              values[17] ? textLanguages[values[17]-1].c_str() : gurumin::GameLanguage);
     snprintf(launcherDraft.voiceLanguage,sizeof(launcherDraft.voiceLanguage),"%s",
@@ -778,7 +812,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=572; t->cy=362;
+  t->cx=572; t->cy=422;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);

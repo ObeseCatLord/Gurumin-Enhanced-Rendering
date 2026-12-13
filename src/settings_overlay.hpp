@@ -131,6 +131,17 @@ static void buildItems() {
                                C{{gurumin::SpeedrunTimerOff, "Off"},
                                  {gurumin::SpeedrunTimerShown, "On screen"},
                                  {gurumin::SpeedrunTimerHidden, "Hidden (LiveSplit)"}}));
+  items.push_back(choiceItem("Parin's size", "ParinSize", s.parinSize,
+                             C{{gurumin::ParinSizeNormal, "Normal"}, {gurumin::ParinSizeTiny, "Tiny"},
+                               {gurumin::ParinSizeGiant, "Giant"}}));
+  items.push_back(choiceItem("Gravity", "Gravity", s.gravity,
+                             C{{gurumin::GravityNormal, "Normal"}, {gurumin::GravityLow, "Low"},
+                               {gurumin::GravityMoon, "Moon"}}));
+  items.push_back(choiceItem("One-hit kills", "OneHitKills", s.oneHitKills, C{{0, "Off"}, {1, "On"}}));
+  items.push_back(choiceItem("Damage taken", "DamageTaken", s.damageTaken,
+                             C{{gurumin::DamageTakenNormal, "Normal"},
+                               {gurumin::DamageTakenDouble, "Double"},
+                               {gurumin::DamageTakenOneHit, "One hit"}}));
   addLanguageItem("Voices", "VoiceLanguage", s.voiceLanguage, "voices", true);
   addLanguageItem("Text (after a restart)", "TextLanguage", s.textLanguage, "text", false);
   items.push_back({"Save as defaults", {}, [] { return 0; }, [](int) { save(); }, nullptr, {}});

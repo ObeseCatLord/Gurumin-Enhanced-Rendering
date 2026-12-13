@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 #include "speedrun_rules.hpp"
+#include "mutator_rules.hpp"
 
 namespace gurumin {
 struct Resolution {
@@ -108,6 +109,9 @@ struct ModernSettings {
   // Speedrun timer (speedrun_rules.hpp): off, on screen, or hidden (LiveSplit
   // only); splits at stage clear points or at every area change.
   int speedrunTimer = SpeedrunTimerOff, speedrunSplits = SpeedrunSplitsClears;
+  // Mutators (mutator_rules.hpp); oneHitKills is 0 or 1.
+  int parinSize = ParinSizeNormal, gravity = GravityNormal, oneHitKills = 0,
+      damageTaken = DamageTakenNormal;
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
 // PSP outfits, present when their files are installed; 19..63 are custom

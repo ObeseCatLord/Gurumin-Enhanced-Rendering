@@ -1451,3 +1451,27 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
   Gurumin.asl inside LiveSplit (not installed).
 - Test note: on the Steam copy (cloud system save present) the name screen takes
   only keyboard Enter; autotest pad presses do not confirm it.
+
+## 2026-12-13: Mutators
+
+- Addresses (research in gurumin-decomp, checked with the decompiled code):
+  actor update AnimModel::UpdateFrame 0x73fbd0 (only caller of
+  Matrix4::SetRotationZ 0x77a1a0, which rebuilds the rotation rows of
+  +0x2328); rising speed +0x236c loses 2.8 a frame while +0x238c != 1; the
+  ground probes' reach +0x237c rests at 1 and grows by 0.8 a frame for the
+  player over no ground (MoveWithCollisions 0x739be0, called only from
+  UpdateFrame); Player_TakeDamage 0x5c9c50 cdecl int(int); Parin's health
+  0xf381e4; the hit callback's enemy health store at 0x5c5f62 (sub edx,esi at
+  0x5c5f6a). GOG: 0x378910, 0x1c9a00, 0xb36154, 0x1c5d0a.
+- Size: scaling the matrix around AnimModel::Draw (0x71d240) or after the
+  update shows nothing: the bones are placed inside the update. Scaling right
+  after SetRotationZ works (tiny and giant seen on Steam and GOG, in scenes too).
+- Gravity: after the update, give back 2.8*(1-s) to a positive rising speed and
+  take 0.8*(1-s) from a reach above 1 (never below 1, or the ground probe gets
+  short). Moon: rising falls 0.7 a frame, reach grows 0.2 (log, Steam save).
+- One-hit kills writes `31 d2` (xor edx,edx) over `2b d6` only when those bytes
+  are there; damage taken passes damage*2 or her whole health. Not yet seen
+  against an enemy (the test saves start in town).
+- VR first person's facing hook moved into actor_update.hpp so both can hook
+  0x73fbd0 (MinHook allows one hook per function); VR not retested.
+- Test: B jumps (pad); Continue loads the Steam copy's last save into Tees Town.

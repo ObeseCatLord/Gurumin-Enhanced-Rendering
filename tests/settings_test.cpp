@@ -221,6 +221,7 @@ static void testTextScripts() {
 }
 
 static void testSpeedrun();
+static void testMutators();
 int main() {
   auto modes = resolutionChoices({3440, 1440}, {3440, 1440});
   assert(modes.size() == 15);
@@ -744,6 +745,7 @@ int main() {
   testItemCaption();
   testTextScripts();
   testSpeedrun();
+  testMutators();
 }
 
 static void testSpeedrun() {
@@ -789,4 +791,25 @@ static void testSpeedrun() {
   assert(speedrunBeatsBest(run.splits(), unfinished) && !speedrunBeatsBest(unfinished, {}));
   double at;
   assert(speedrunBestAt(slower, 1, at) && at == 121 && !speedrunBestAt(slower, 2, at));
+}
+
+static void testMutators() {
+  ModernSettings defaults;
+  assert(defaults.parinSize == ParinSizeNormal && defaults.gravity == GravityNormal &&
+         defaults.oneHitKills == 0 && defaults.damageTaken == DamageTakenNormal);
+  assert(validParinSize(2) && !validParinSize(3) && !validGravity(-1) && validDamageTaken(2));
+  assert(parinSizeScale(ParinSizeNormal) == 1 && parinSizeScale(ParinSizeTiny) < 1 &&
+         parinSizeScale(ParinSizeGiant) > 1 && gravityScale(GravityNormal) == 1);
+  // Normal gravity changes nothing.
+  assert(risingSpeedWithGravity(10, 1) == 10 && fallingSpeedWithGravity(3, 1) == 3);
+  // Half gravity gives back half of this frame's 2.8 while rising, nothing at the top.
+  assert(std::fabs(risingSpeedWithGravity(10, .5f) - 11.4f) < 1e-4f);
+  assert(risingSpeedWithGravity(0, .5f) == 0);
+  // The ground reach rests at 1 and grows by 0.8 a frame in the air; at half
+  // gravity by 0.4, never below the resting 1.
+  assert(std::fabs(fallingSpeedWithGravity(1.8f, .5f) - 1.4f) < 1e-4f);
+  assert(fallingSpeedWithGravity(1.2f, .25f) == 1 && fallingSpeedWithGravity(1, .25f) == 1);
+  assert(damageTaken(3, DamageTakenNormal, 20) == 3 && damageTaken(3, DamageTakenDouble, 20) == 6);
+  assert(damageTaken(3, DamageTakenOneHit, 20) == 20 && damageTaken(30, DamageTakenOneHit, 20) == 30);
+  assert(damageTaken(0, DamageTakenOneHit, 20) == 0 && damageTaken(-1, DamageTakenDouble, 20) == -1);
 }

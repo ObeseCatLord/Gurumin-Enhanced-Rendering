@@ -3,6 +3,7 @@
 // both eyes in one scene traversal into a side-by-side pass target, captures
 // the HUD separately and exchanges images, poses and controller state with
 // the host through vr_ipc.hpp. All offsets are RVAs of the verified build.
+#include "actor_update.hpp"
 #include "vr_ipc.hpp"
 #include "vr_math.hpp"
 #include <cstdlib>
@@ -627,7 +628,7 @@ static bool vrGameplayView(double now) {
 // First person: Parin faces where you look, through the game's own target
 // yaw (her update eases her toward it). Walking moves her along the stick
 // direction, so while walking this turns sideways input into a strafe.
-// Applied at the start of her update (vrActorUpdateHook), after the movement
+// Applied at the start of her update (vrBeforeActorUpdate), after the movement
 // code has aimed the target yaw along the walk.
 static bool vrFaceGameplay; // First person gameplay this frame.
 // Gameplay HUD split onto the head panel and a palm (first person, no menu).
@@ -677,17 +678,12 @@ static void vrFacePlayerToGaze(double now) {
   if (vrRig.gaze(vrLastHead, gx, gy))
     game<float>(vrconst::PlayerTargetYaw) = std::atan2(-gx, -gy);
 }
-// Actor update (RVA 0x33fbd0, thiscall, 5 arguments): eases the displayed
-// yaw +0x247c toward the target +0x2480 and builds the actor's matrix.
-using VrActorUpdateFn = uintptr_t(__thiscall *)(char *, uintptr_t, uintptr_t, uintptr_t,
-                                                uintptr_t, uintptr_t);
-static VrActorUpdateFn vrNativeActorUpdate;
-static uintptr_t __fastcall vrActorUpdateHook(char *actor, void *, uintptr_t a, uintptr_t b,
-                                              uintptr_t c, uintptr_t d, uintptr_t e) {
+// Before the actor update (actor_update.hpp), which eases the displayed yaw
+// +0x247c toward the target +0x2480 and builds the actor's matrix.
+static void vrBeforeActorUpdate(char *actor) {
   if (vrSession && vrFaceGameplay &&
       actor == reinterpret_cast<char *>(gameAddress(vrconst::PlayerActor)))
     vrFacePlayerToGaze(nowSeconds());
-  return vrNativeActorUpdate(actor, a, b, c, d, e);
 }
 
 // Once per frame: recenter, stick steering and anchor following.
@@ -2339,12 +2335,8 @@ static void vrInstallHooks() {
     status = MH_EnableHook(target);
   log("VR cull hook status=%d", status);
   if (vrConfig.rig.firstPerson) {
-    auto update = reinterpret_cast<void *>(gameAddress(0x33fbd0));
-    status = MH_CreateHook(update, reinterpret_cast<void *>(vrActorUpdateHook),
-                           reinterpret_cast<void **>(&vrNativeActorUpdate));
-    if (status == MH_OK)
-      status = MH_EnableHook(update);
-    log("VR first-person facing hook status=%d", status);
+    actor_update::beforeUpdate = vrBeforeActorUpdate;
+    log("VR first-person facing hook: %s", actor_update::install() ? "on" : "failed");
   }
   if (vrConfig.drawAllZones) {
     vrPatchZones();

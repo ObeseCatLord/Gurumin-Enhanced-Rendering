@@ -36,6 +36,7 @@ version 1.4 from Steam or GOG.
 - [Costumes and outfits](#costumes-and-outfits)
 - [Languages and translations](#languages-and-translations)
 - [Speedrun timer](#speedrun-timer)
+- [Mutators](#mutators)
 - [VR mode](#vr-mode)
 - [Compatibility and limitations](#compatibility-and-limitations)
 - [Build and tests](#build-and-tests)
@@ -61,6 +62,8 @@ version 1.4 from Steam or GOG.
 - Language packs for text and voices, with drop-in plain-text translations.
 - A speedrun timer with splits and best-run comparison, plus a LiveSplit
   autosplitter.
+- Mutators: tiny or giant Parin, low or moon gravity, one-hit kills, double
+  or one-hit damage.
 - The opening and credits videos show in game, with no codec to install.
 - Costume looks (transmog), PSP costume voices, PSP outfits and custom outfits.
 - VR (OpenXR) at life size, diorama scale or first person, including Steam
@@ -638,6 +641,25 @@ input that the rules name; leaderboard times still come from your video.
 Stage clear splits and the end were found in the game's scripts and have not
 been checked through a whole run yet. VR shows no timer panel (LiveSplit still
 works).
+
+## Mutators
+
+*Mutators* in More settings and in the F9 menu (where they change at once)
+bend the game's rules:
+
+- **Parin's size** (`ParinSize`): *Tiny* or *Giant*. Only her look changes; she
+  walks, collides and fits through doors as usual. Scenes show her at that
+  size too.
+- **Gravity** (`Gravity`): *Low* (half) or *Moon* (a quarter) for Parin: she
+  rises higher and falls slower. Jumps can reach places the game never meant
+  her to, so you can get stuck; walk off or reload.
+- **Enemies** (`OneHitKills`): *One-hit kills*: any hit of Parin's defeats an
+  enemy.
+- **Damage taken** (`DamageTaken`): *Double*, or *One hit and Parin is out*.
+
+Mutators are not allowed in speedrun.com runs; turn them off for timed runs.
+Checked in game: size and gravity (Steam and GOG). One-hit kills and damage
+taken are built on the game's damage code but not yet seen against an enemy.
 
 ## VR mode
 

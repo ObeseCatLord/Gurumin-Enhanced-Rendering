@@ -11,6 +11,11 @@
   on Steam and GOG from a new game into Tees Town (start, panel, hidden mode,
   the LiveSplit block); the clear splits and the end are not yet tested in a
   full run.
+- **Mutators.** *Mutators* in More settings and the F9 menu: tiny or giant
+  Parin (drawn size only), low or moon gravity, one-hit kills, and double or
+  one-hit damage taken. Size and gravity are tested in game on Steam and GOG;
+  the damage mutators are not yet tested against enemies. VR first person and
+  the mutators now share one hook on the actor update (`actor_update.hpp`).
 
 ## 1.18.0 — 2026-12-13
 
