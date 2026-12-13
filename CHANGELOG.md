@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0 — 2026-12-12
 
 - **Music packs.** `bgm05.ogg` (or `.flac`, `.mp3`, `.wav`) anywhere in `mod`
   plays instead of the game's `bgm\bgm05.de2`, at any sample rate, looping at
