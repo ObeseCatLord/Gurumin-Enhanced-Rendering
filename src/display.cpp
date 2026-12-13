@@ -1323,6 +1323,7 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
 #include "menu_text.hpp"
 #include "sharp_text.hpp"
 #include "item_caption.hpp"
+#include "giga_talk.hpp"
 #include "mod_files.hpp"
 #include "textures.hpp"
 #include "movies.hpp"
@@ -1431,6 +1432,7 @@ static void installNativeHooks() {
     unicode_text::fixDigitWidthTest();
     sharp_text::install();
     item_caption::install();
+    giga_talk::install();
     movies::install();
     music::install();
     sound_test::install();

@@ -8,6 +8,9 @@
   PSP-only tracks (`bgm16`, the cut Potato Ruins boss theme `bgm19`, and
   `bgm37`) play there once they are in a music pack;
   `tools/psp_music.py` makes them from your own PSP disc image.
+- **Giga can be talked to in the developer room.** His body kept Parin too far
+  away for the game's talk check; standing near him now shows "Talk" and runs
+  his talk event (also through the Script Fix's talk point for him).
 
 ## 1.15.0 — 2026-12-12
 
