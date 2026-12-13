@@ -218,6 +218,13 @@ static bool visibleSceneView(const float *view) {
 }
 static bool filterDrawArguments(const float *, const float *, float *, float *, unsigned = 0);
 static float *smoothPacked(const SkinKey &, const float *, unsigned);
+static bool ghostNodeDrawn(const char *node, unsigned mode, const float *world, float *ghostWorld);
+static void ghostNodeRedrawn(IDirect3DDevice9 *device);
+static void ghostUploadPalette(IDirect3DDevice9 *device);
+static void ghostNotePalette(const char *node, const float *data, unsigned registers);
+static bool ghostDrawing();
+static void ghostDrawStates(IDirect3DDevice9 *device, bool begin);
+static IDirect3DDevice9 *ghostDevice;
 using ShaderDrawFn = unsigned(__thiscall *)(void *, const float *,
                                             const float *, unsigned, unsigned,
                                             const void *, const void *);
@@ -277,6 +284,13 @@ static unsigned shaderDrawOnce(void *obj, const float *model, const float *view,
   auto r =
       shaderDraw(obj, drawArgumentsFiltered ? renderedWorld : model,
                  drawArgumentsFiltered ? renderedView : view, mode, a, b, c);
+  float ghostWorld[16];
+  if (material && !shadowCasterDepth && modelOwner &&
+      ghostNodeDrawn(modelOwner, mode, drawArgumentsFiltered ? renderedWorld : model, ghostWorld)) {
+    ghostUploadPalette(ghostDevice);
+    shaderDraw(obj, ghostWorld, drawArgumentsFiltered ? renderedView : view, mode, a, b, c);
+    ghostNodeRedrawn(ghostDevice);
+  }
   if (drawArgumentsFiltered)
     --worldShaderDepth;
   game<int>(0x508b14) = savedWidth;
@@ -1477,6 +1491,7 @@ static bool settingsOverlayUsesVrChord();
 static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurface9 *hud = nullptr);
 static void settingsOverlayInstall();
 static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel);
+static void ghostFrame();
 static void mutatorsFrame();
 static void aviDecoderInstall();
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device);
@@ -1578,6 +1593,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
   else
     settingsOverlayBeforePresent(d);
   speedrunBeforePresent(d, !vrSession);
+  ghostFrame();
   mutatorsFrame();
   autotest::beforePresent(d);
   unicode_text::patchFontRecords();
@@ -1664,7 +1680,13 @@ static HRESULT WINAPI indexedHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,INT bas
   bool point = nearestAssetSampler(d);
   PointSampler sampling(d, point);
   textures::MipFilter mip(d, point);
-  return drawIndexed(d,t,base,min,vertices,start,count);
+  bool ghost = ghostDrawing();
+  if (ghost)
+    ghostDrawStates(d, true);
+  HRESULT result = drawIndexed(d,t,base,min,vertices,start,count);
+  if (ghost)
+    ghostDrawStates(d, false);
+  return result;
 }
 static HRESULT WINAPI primitiveHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT start,UINT count) {
   if (vrPass && vrCurrentRegion() < 0 && actualViewport.Width == outputWidth &&
@@ -1673,7 +1695,13 @@ static HRESULT WINAPI primitiveHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT 
   bool point = nearestAssetSampler(d);
   PointSampler sampling(d, point);
   textures::MipFilter mip(d, point);
-  return drawPrimitive(d,t,start,count);
+  bool ghost = ghostDrawing();
+  if (ghost)
+    ghostDrawStates(d, true);
+  HRESULT result = drawPrimitive(d,t,start,count);
+  if (ghost)
+    ghostDrawStates(d, false);
+  return result;
 }
 static HRESULT WINAPI indexedUPHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT min,
                                     UINT vertices,UINT count,const void *indices,
@@ -1681,7 +1709,13 @@ static HRESULT WINAPI indexedUPHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT 
   bool point = nearestAssetSampler(d);
   PointSampler sampling(d, point);
   textures::MipFilter mip(d, point);
-  return drawIndexedUP(d,t,min,vertices,count,indices,format,data,stride);
+  bool ghost = ghostDrawing();
+  if (ghost)
+    ghostDrawStates(d, true);
+  HRESULT result = drawIndexedUP(d,t,min,vertices,count,indices,format,data,stride);
+  if (ghost)
+    ghostDrawStates(d, false);
+  return result;
 }
 static HRESULT WINAPI drawHook(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, UINT n,
                                const void *data, UINT stride) {
@@ -1978,8 +2012,11 @@ static HRESULT WINAPI constHook(IDirect3DDevice9 *d, UINT reg,
         submitted = smoothed;
     }
     HRESULT result = setConst(d, reg, submitted, n);
-    if (SUCCEEDED(result))
+    if (SUCCEEDED(result)) {
       rememberSubmittedPalette(data, submitted, n);
+      ghostDevice = d;
+      ghostNotePalette(modelOwner, submitted, n);
+    }
     return result;
   }
   // World and camera matrices are now corrected once at the native draw entry,
@@ -2247,6 +2284,7 @@ static bool verifyExecutable() {
 #include "vr.hpp"
 #include "settings_overlay.hpp"
 #include "speedrun.hpp"
+#include "ghost.hpp"
 #include "mutators.hpp"
 #include "avi_decoder.hpp"
 static void padPollFilters(int *state) {
@@ -2264,6 +2302,31 @@ static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel) {
   speedrun::beforePresent(device, drawPanel);
 }
 static void aviDecoderInstall() { avi_decoder::install(); }
+static void ghostFrame() { ghost::frame(); }
+static bool ghostNodeDrawn(const char *node, unsigned mode, const float *world, float *ghostWorld) {
+  return ghost::nodeDrawn(node, mode, world, ghostWorld);
+}
+// The model draw uploads a skinned node's bone palette (register 11) before
+// its shader draw: the ghost's goes in for the redraw, and Parin's own goes
+// back afterwards for her next draw of the node.
+static void ghostUploadPalette(IDirect3DDevice9 *device) {
+  if (!device || ghost::paletteOwner != modelOwner || ghost::palette.empty())
+    return;
+  unsigned registers = unsigned(ghost::palette.size() * 3);
+  if (auto palette = ghost::paletteForDraw(registers))
+    setConst(device, 11, palette, registers);
+}
+static void ghostNodeRedrawn(IDirect3DDevice9 *device) {
+  bool uploaded = ghost::paletteUploaded;
+  ghost::nodeRedrawn();
+  if (uploaded && device && ghost::paletteOwner == modelOwner && !ghost::palette.empty())
+    setConst(device, 11, ghost::palette.front().m, unsigned(ghost::palette.size() * 3));
+}
+static void ghostNotePalette(const char *node, const float *data, unsigned registers) {
+  ghost::notePalette(node, data, registers);
+}
+static bool ghostDrawing() { return ghost::drawing; }
+static void ghostDrawStates(IDirect3DDevice9 *device, bool begin) { ghost::drawStates(device, begin); }
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device) { avi_decoder::beforePresent(device); }
 static unsigned codeImmediate(uintptr_t rva) {
   unsigned value;

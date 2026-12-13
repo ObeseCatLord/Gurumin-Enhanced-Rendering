@@ -1475,3 +1475,24 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
 - VR first person's facing hook moved into actor_update.hpp so both can hook
   0x73fbd0 (MinHook allows one hook per function); VR not retested.
 - Test: B jumps (pad); Continue loads the Steam copy's last save into Tees Town.
+
+## 2026-12-13: Ghost Parin
+
+- Recording: shaderDrawOnce (shader draw 0x780150) sees each node's submitted
+  world matrix; a skinned node's palette is uploaded to vertex constant
+  register 11 by the model draw before its shader draw (not inside it). The
+  palette is in world space (bone 0 sits on Parin), so samples are replayed
+  as they are, with no root transform.
+- Redraw: after her node's own draw, upload the ghost palette, call the
+  native shader draw with the ghost world matrix, put her palette back. The
+  first try substituted the palette inside the draw and only rigid parts
+  (hat, eyes) moved.
+- Blend: SRCBLEND=BLENDFACTOR, DESTBLEND=INVBLENDFACTOR (0x80a0e0), no depth
+  writes, set around each draw call while the ghost draws.
+- Parin's nodes: her model tree, nodes hanging from it, nodes skinned to her
+  bones, and char02/face meshes within 45 units of her feet. Names alone also
+  matched a townsperson built from her model (char02b.lwo far away); her own
+  head node sat 31-32 units off while walking.
+- Steam, delay test (GURUMIN_GHOST_DELAY=1.5, from memory): a see-through
+  Parin 1.5 s behind, body and head. GOG: a run recorded about 5 KB/s (LZNT1
+  blocks), the next run loaded it and drew the ghost from the file.

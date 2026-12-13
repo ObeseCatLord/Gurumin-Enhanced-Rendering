@@ -36,6 +36,7 @@ version 1.4 from Steam or GOG.
 - [Costumes and outfits](#costumes-and-outfits)
 - [Languages and translations](#languages-and-translations)
 - [Speedrun timer](#speedrun-timer)
+- [Ghost Parin](#ghost-parin)
 - [Mutators](#mutators)
 - [VR mode](#vr-mode)
 - [Compatibility and limitations](#compatibility-and-limitations)
@@ -61,7 +62,7 @@ version 1.4 from Steam or GOG.
   track, including three that only the PSP game has.
 - Language packs for text and voices, with drop-in plain-text translations.
 - A speedrun timer with splits and best-run comparison, plus a LiveSplit
-  autosplitter.
+  autosplitter, and Ghost Parin: race a see-through replay of your best run.
 - Mutators: tiny or giant Parin, low or moon gravity, one-hit kills, double
   or one-hit damage.
 - The opening and credits videos show in game, with no codec to install.
@@ -642,6 +643,36 @@ Stage clear splits and the end were found in the game's scripts and have not
 been checked through a whole run yet. VR shows no timer panel (LiveSplit still
 works).
 
+## Ghost Parin
+
+*Ghost Parin* under *Speedrun* in More settings and in the F9 menu
+(`GhostParin` in `GuruminModern.ini`) races you against a see-through Parin
+replaying an earlier run:
+
+- **Race the whole run** (`GhostParin=1`): she is where you were at the same
+  run time, and shows while she is in your area.
+- **Race each area** (`GhostParin=2`): each time you enter an area she starts
+  with you, from her own entry into that area (the same visit number), so you
+  compare the route of every room.
+
+She replays your best finished run, or your last run until one has finished.
+She is hidden in event scenes and in VR.
+
+Runs are recorded while the speedrun timer runs (from the name entry of a new
+game), also when the timer is off or hidden as long as Ghost Parin is on. The
+`speedrun` folder keeps `ghost recording.ghost` during a run,
+`ghost last run.ghost` once it ends or is abandoned, and
+`ghost best run.ghost` for the fastest finished run. A recording takes about
+20 MB an hour. Delete the files to start over.
+
+How it works: every model node of Parin's drawn in the scene gives its world
+matrix, and a skinned node its bone palette, about 30 times a second
+(`src/ghost.hpp`, format and rules in `src/ghost_rules.hpp`). After each of
+her nodes is drawn, the mod draws it again with the ghost's matrices, blended
+with a pale blue tint and without depth writes. She is drawn in what Parin
+wears now; parts the recorded run did not have (after a costume, helmet or
+drill change) are left out.
+
 ## Mutators
 
 *Mutators* in More settings and in the F9 menu (where they change at once)
@@ -815,7 +846,8 @@ GURUMIN_STOCK_DIR='/path/to/Gurumin A Monstrous Adventure' python3 tests/install
 The fixture accepts stock executables or verified `.guruminfix-original`
 sidecars, works on temporary copies and never changes the live installation.
 The C++ tests are under `tests/` (build lines at the top of each file):
-`settings_test.cpp` covers the pure rules, `outfits_test.cpp` the `outfit.ini`
+`settings_test.cpp` covers the pure rules, `ghost_test.cpp` the ghost
+recording format and playback, `outfits_test.cpp` the `outfit.ini`
 rules, `native_render_test.cpp` runs the proxy with a fake game image under
 Windows or Wine, and `mod_files_test.cpp` runs the mod files code on real
 folders, PSP voice folders included. `MODLOG.md` has the reverse-engineering and validation notes.

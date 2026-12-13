@@ -80,12 +80,11 @@ static void writeText(const std::string &path, const std::string &text) {
   fwrite(text.data(), 1, text.size(), file);
   fclose(file);
 }
+// Rewritten when the mod's text changes; the folder is the mod's own.
 static void writeGuide() {
   std::string path = folder() + "README.txt";
-  if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES)
-    return;
-  writeText(path,
-            "Gurumin Enhanced Rendering - speedrun timer\r\n"
+  const std::string guide =
+            "Gurumin Enhanced Rendering - speedrun timer and Ghost Parin\r\n"
             "\r\n"
             "Set Timer under Speedrun in the launcher's More settings (SpeedrunTimer in\r\n"
             "GuruminModern.ini: 0 off, 1 on screen, 2 hidden for LiveSplit only).\r\n"
@@ -99,7 +98,24 @@ static void writeGuide() {
             "  \"last run.tsv\" is the last finished run. Delete a best file to start over.\r\n"
             "- LiveSplit: add a Scriptable Auto Splitter with Gurumin.asl from the mod's\r\n"
             "  release (Optional installers\\tools\\livesplit). It starts, splits, ends and\r\n"
-            "  resets with this timer, also when the timer is hidden.\r\n");
+            "  resets with this timer, also when the timer is hidden.\r\n"
+            "\r\n"
+            "Ghost Parin (Ghost Parin under Speedrun; GhostParin: 0 off, 1 race the whole\r\n"
+            "run, 2 race each area):\r\n"
+            "- During a timed run Parin's moves are recorded in \"ghost recording.ghost\",\r\n"
+            "  which becomes \"ghost last run.ghost\" when the run ends or is abandoned.\r\n"
+            "  A finished run faster than \"ghost best run.ghost\" replaces it.\r\n"
+            "- The next run shows a see-through Parin replaying the best run, or the last\r\n"
+            "  run while no run has finished. Whole run: she is where you were at the same\r\n"
+            "  run time, shown when she is in your area. Each area: she starts with you\r\n"
+            "  each time you enter an area, from her own entry into it.\r\n"
+            "- She is drawn in what Parin wears now; parts the recorded run did not\r\n"
+            "  wear (another costume, helmet or drill) are left out.\r\n"
+            "- The ghost records with the timer off or hidden too. Delete the ghost\r\n"
+            "  files to start over.\r\n";
+  auto current = textures::readFile(std::wstring(path.begin(), path.end()));
+  if (std::string(current.begin(), current.end()) != guide)
+    writeText(path, guide);
 }
 static void loadBest(int splitsMode) {
   bestSplitsMode = splitsMode;
@@ -130,7 +146,9 @@ static void finishRun(double at) {
 }
 
 static void install() {
-  if (installed || hooksTried || !supported || modernSettings.speedrunTimer == gurumin::SpeedrunTimerOff)
+  if (installed || hooksTried || !supported ||
+      (modernSettings.speedrunTimer == gurumin::SpeedrunTimerOff &&
+       modernSettings.ghostParin == gurumin::GhostOff))
     return;
   hooksTried = true;
   void *target = reinterpret_cast<void *>(gameAddress(ValueCommandRva));

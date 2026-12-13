@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Ghost Parin.** *Ghost Parin* under *Speedrun* in More settings and the
+  F9 menu: a see-through Parin replays your best finished run (or your last
+  run until one finishes), either at the same run time (*Race the whole run*)
+  or restarting with you at every area entry (*Race each area*). Runs are
+  recorded in `speedrun\` while the timer runs, about 20 MB an hour.
+
 ## 1.19.0 — 2026-12-13
 
 - **Speedrun timer.** *Speedrun* in More settings and the F9 menu: a timer

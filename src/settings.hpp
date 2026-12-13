@@ -5,6 +5,7 @@
 #include <vector>
 #include "speedrun_rules.hpp"
 #include "mutator_rules.hpp"
+#include "ghost_rules.hpp"
 
 namespace gurumin {
 struct Resolution {
@@ -109,6 +110,7 @@ struct ModernSettings {
   // Speedrun timer (speedrun_rules.hpp): off, on screen, or hidden (LiveSplit
   // only); splits at stage clear points or at every area change.
   int speedrunTimer = SpeedrunTimerOff, speedrunSplits = SpeedrunSplitsClears;
+  int ghostParin = GhostOff;
   // Mutators (mutator_rules.hpp); oneHitKills is 0 or 1.
   int parinSize = ParinSizeNormal, gravity = GravityNormal, oneHitKills = 0,
       damageTaken = DamageTakenNormal;

@@ -131,6 +131,10 @@ static void buildItems() {
                                C{{gurumin::SpeedrunTimerOff, "Off"},
                                  {gurumin::SpeedrunTimerShown, "On screen"},
                                  {gurumin::SpeedrunTimerHidden, "Hidden (LiveSplit)"}}));
+  if (!vrSession)
+    items.push_back(choiceItem("Ghost Parin", "GhostParin", s.ghostParin,
+                               C{{gurumin::GhostOff, "Off"}, {gurumin::GhostWholeRun, "Whole run"},
+                                 {gurumin::GhostEachArea, "Each area"}}));
   items.push_back(choiceItem("Parin's size", "ParinSize", s.parinSize,
                              C{{gurumin::ParinSizeNormal, "Normal"}, {gurumin::ParinSizeTiny, "Tiny"},
                                {gurumin::ParinSizeGiant, "Giant"}}));

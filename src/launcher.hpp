@@ -159,6 +159,9 @@ static void loadModernSettings() {
   int speedrunSplits = read("SpeedrunSplits", gurumin::SpeedrunSplitsClears);
   if (gurumin::validSpeedrunSplits(speedrunSplits))
     modernSettings.speedrunSplits = speedrunSplits;
+  int ghostParin = read("GhostParin", gurumin::GhostOff);
+  if (gurumin::validGhostMode(ghostParin))
+    modernSettings.ghostParin = ghostParin;
   int parinSize = read("ParinSize", gurumin::ParinSizeNormal);
   if (gurumin::validParinSize(parinSize))
     modernSettings.parinSize = parinSize;
@@ -302,6 +305,7 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("ModFiles", s.modFiles);
     write("SpeedrunTimer", s.speedrunTimer);
     write("SpeedrunSplits", s.speedrunSplits);
+    write("GhostParin", s.ghostParin);
     write("ParinSize", s.parinSize);
     write("Gravity", s.gravity);
     write("OneHitKills", s.oneHitKills);
@@ -540,7 +544,7 @@ static void openModManager(HWND owner) {
 }
 static std::vector<std::string> textLanguages, voiceLanguages;
 // More settings: combo rows are 6110 + row, their labels 6140 + row.
-constexpr int MoreSettingsRows = 25, ManageModsButton = 6135, MoreSettingsNotes = 6136,
+constexpr int MoreSettingsRows = 26, ManageModsButton = 6168, MoreSettingsNotes = 6169,
               MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -565,13 +569,14 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "Seasonal outfits", "Font", "HD textures", "Supersampling",
                             "Shadow edges", "Size", "Edge", "Mod files",
                             "Text language", "Voice language", "Timer", "Splits",
-                            "Parin's size", "Gravity", "Enemies", "Damage taken"};
+                            "Parin's size", "Gravity", "Enemies", "Damage taken",
+                            "Ghost Parin"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
         {"Text", 0, {10, 14, 15}},
         {"Language", 0, {17, 18}},
-        {"Speedrun", 0, {19, 20}},
+        {"Speedrun", 0, {19, 20, 25}},
         {"Parin's costumes", 1, {7, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
@@ -699,6 +704,9 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6129,"Hidden (LiveSplit only)",gurumin::SpeedrunTimerHidden,launcherDraft.speedrunTimer);
     choice(6130,"Stage clears (default)",gurumin::SpeedrunSplitsClears,launcherDraft.speedrunSplits);
     choice(6130,"Every area change",gurumin::SpeedrunSplitsAreas,launcherDraft.speedrunSplits);
+    choice(6135,"Off (default)",gurumin::GhostOff,launcherDraft.ghostParin);
+    choice(6135,"Race the whole run",gurumin::GhostWholeRun,launcherDraft.ghostParin);
+    choice(6135,"Race each area",gurumin::GhostEachArea,launcherDraft.ghostParin);
     choice(6131,"Normal (default)",gurumin::ParinSizeNormal,launcherDraft.parinSize);
     choice(6131,"Tiny",gurumin::ParinSizeTiny,launcherDraft.parinSize);
     choice(6131,"Giant",gurumin::ParinSizeGiant,launcherDraft.parinSize);
@@ -729,7 +737,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
-            "Speedrun: see speedrun\\README.txt. "
+            "Speedrun and Ghost Parin: see speedrun\\README.txt. "
             "Mutators change the game's rules; they also apply in the F9 menu. "
             "Changes apply when you accept the main settings window.",
             0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,86);
@@ -767,7 +775,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        values[18]<0 || values[18]>int(voiceLanguages.size()) ||
        !gurumin::validSpeedrunTimer(values[19]) || !gurumin::validSpeedrunSplits(values[20]) ||
        !gurumin::validParinSize(values[21]) || !gurumin::validGravity(values[22]) ||
-       values[23]<0 || values[23]>1 || !gurumin::validDamageTaken(values[24]))
+       values[23]<0 || values[23]>1 || !gurumin::validDamageTaken(values[24]) ||
+       !gurumin::validGhostMode(values[25]))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -792,6 +801,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.gravity=values[22];
     launcherDraft.oneHitKills=values[23];
     launcherDraft.damageTaken=values[24];
+    launcherDraft.ghostParin=values[25];
     snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",
              values[17] ? textLanguages[values[17]-1].c_str() : gurumin::GameLanguage);
     snprintf(launcherDraft.voiceLanguage,sizeof(launcherDraft.voiceLanguage),"%s",
