@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.19.0 — 2026-12-13
 
 - **Speedrun timer.** *Speedrun* in More settings and the F9 menu: a timer
   that starts when Parin's name is confirmed and ends at Pino's "great" line
