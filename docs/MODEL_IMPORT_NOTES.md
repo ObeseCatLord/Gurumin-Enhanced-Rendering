@@ -67,6 +67,16 @@ imported NPC (Pamela, `char08`) loads, animates and holds the drill. Fit quality
 5. Not done yet: NPC templates (any skinned `.it3` should work, untested), custom outfits (`outfit.ini Model=`),
    README section, a launcher/configurator entry.
 
+## Why not swap the whole model file?
+
+Tried 2026-12-12: Pamela's unchanged `char08.it3` as `mod\Swap\char02b0.it3` (`CostumeLook=0`). The game closes
+silently right after the save screen starts loading Parin's model (`run8`: map `mp_020` at 8.0 s, then the log
+stops). Pamela also uses `Bip01 …` bone names, so the likely cause is nodes the player code looks up by name that
+her file lacks: `face_char02bm/bf.lwo` (face animation), `head-root`/`bone-head-root`, the osage/hair IK bones,
+`Bone_chack`, `head_top`/`chack_top`. A middle route worth trying: Pamela's skeleton and meshes plus empty
+placeholder nodes with Parin's missing names. Find which lookup crashes first (decomp: player setup code that
+calls `Node::Find` with those names).
+
 ## Test setup used
 
 - Test copy: `E:\...\Gurumin A Monstrous Adventure EN`. Scratch: `E:\Claude Typing of the Dead\Gurumin\scratchpad\model_import\`
