@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.18.0 — 2026-12-13
 
 - **GOG support.** The mod runs on the DRM-free GOG release (1.4,
   `gurumin.exe`) as well as on Steam. It recognises the build at start-up and
