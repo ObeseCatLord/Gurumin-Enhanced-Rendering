@@ -111,6 +111,7 @@ struct ModernSettings {
   // only); splits at stage clear points or at every area change.
   int speedrunTimer = SpeedrunTimerOff, speedrunSplits = SpeedrunSplitsClears;
   int ghostParin = GhostOff;
+  char ghostFile[64] = ""; // another player's ghost in speedrun\\ghosts; empty: your own runs
   // Mutators (mutator_rules.hpp); oneHitKills is 0 or 1.
   int parinSize = ParinSizeNormal, gravity = GravityNormal, oneHitKills = 0,
       damageTaken = DamageTakenNormal;

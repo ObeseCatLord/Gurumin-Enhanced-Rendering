@@ -658,6 +658,14 @@ replaying an earlier run:
 She replays your best finished run, or your last run until one has finished.
 She is hidden in event scenes and in VR.
 
+**Race other players:** put their `.ghost` file (their `ghost best run.ghost`,
+renamed as you like) in `speedrun\ghosts` and pick it under *Race against*
+(`GhostFile`). Each time you enter an area a small panel under the timer shows
+the difference for five seconds, green when you are ahead: in *Race the whole
+run*, your run time against the ghost's when it entered the same area; in
+*Race each area*, the time you spent in the area you just left against the
+ghost's.
+
 Runs are recorded while the speedrun timer runs (from the name entry of a new
 game), also when the timer is off or hidden as long as Ghost Parin is on. The
 `speedrun` folder keeps `ghost recording.ghost` during a run,

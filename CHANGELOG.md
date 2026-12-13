@@ -7,6 +7,9 @@
   run until one finishes), either at the same run time (*Race the whole run*)
   or restarting with you at every area entry (*Race each area*). Runs are
   recorded in `speedrun\` while the timer runs, about 20 MB an hour.
+- **Ghost racing.** Race another player's ghost: drop their `.ghost` file in
+  `speedrun\ghosts` and pick it under *Race against*. On every area entry a
+  panel shows how far ahead or behind the ghost you are.
 
 ## 1.19.0 — 2026-12-13
 

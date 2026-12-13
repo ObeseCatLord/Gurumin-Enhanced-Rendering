@@ -38,6 +38,10 @@ static void readModFileSettings(gurumin::ModernSettings &s, const char *ini) {
   };
   readLanguage("TextLanguage", s.textLanguage);
   readLanguage("VoiceLanguage", s.voiceLanguage);
+  char ghostFile[sizeof(s.ghostFile)] = {};
+  GetPrivateProfileStringA("GuruminModern", "GhostFile", "", ghostFile, sizeof(ghostFile), ini);
+  snprintf(s.ghostFile, sizeof(s.ghostFile), "%s",
+           gurumin::validGhostFileName(ghostFile) ? ghostFile : "");
 }
 // The game reads its map script and font once, early, so the text language
 // only changes before the game has started (the launcher) or after a restart;
@@ -313,7 +317,8 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     for (auto [key, language] : {std::pair{"TextLanguage", s.textLanguage},
                                   std::pair{"VoiceLanguage", s.voiceLanguage},
                                   std::pair{"ModOrder", s.modOrder},
-                                  std::pair{"ModsOff", s.modsOff}})
+                                  std::pair{"ModsOff", s.modsOff},
+                                  std::pair{"GhostFile", s.ghostFile}})
       if (ok) {
         ok = WritePrivateProfileStringA("GuruminModern", key, language, temp) != FALSE;
         if (!ok)
@@ -542,9 +547,28 @@ static void openModManager(HWND owner) {
   memcpy(bytes.data() + sizeof(DLGTEMPLATE) + 4, title, sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr), t, owner, modManagerProc, 0);
 }
-static std::vector<std::string> textLanguages, voiceLanguages;
+static std::vector<std::string> textLanguages, voiceLanguages, otherGhosts;
+// Other players' ghosts: *.ghost files in speedrun\ghosts next to the game.
+static std::vector<std::string> installedGhosts() {
+  std::vector<std::string> names;
+  if (!modernIniPath())
+    return names;
+  std::string game(modernIni, strrchr(modernIni, '\\') + 1);
+  WIN32_FIND_DATAA found;
+  HANDLE search = FindFirstFileA((game + "speedrun\\ghosts\\*.ghost").c_str(), &found);
+  if (search == INVALID_HANDLE_VALUE)
+    return names;
+  do {
+    if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        gurumin::validGhostFileName(found.cFileName))
+      names.push_back(found.cFileName);
+  } while (FindNextFileA(search, &found));
+  FindClose(search);
+  std::sort(names.begin(), names.end());
+  return names;
+}
 // More settings: combo rows are 6110 + row, their labels 6140 + row.
-constexpr int MoreSettingsRows = 26, ManageModsButton = 6168, MoreSettingsNotes = 6169,
+constexpr int MoreSettingsRows = 27, ManageModsButton = 6168, MoreSettingsNotes = 6169,
               MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -570,13 +594,13 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "Shadow edges", "Size", "Edge", "Mod files",
                             "Text language", "Voice language", "Timer", "Splits",
                             "Parin's size", "Gravity", "Enemies", "Damage taken",
-                            "Ghost Parin"};
+                            "Ghost Parin", "Race against"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
         {"Text", 0, {10, 14, 15}},
         {"Language", 0, {17, 18}},
-        {"Speedrun", 0, {19, 20, 25}},
+        {"Speedrun", 0, {19, 20, 25, 26}},
         {"Parin's costumes", 1, {7, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
@@ -707,6 +731,11 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6135,"Off (default)",gurumin::GhostOff,launcherDraft.ghostParin);
     choice(6135,"Race the whole run",gurumin::GhostWholeRun,launcherDraft.ghostParin);
     choice(6135,"Race each area",gurumin::GhostEachArea,launcherDraft.ghostParin);
+    otherGhosts=installedGhosts();
+    choice(6136,"Your best or last run (default)",0,0);
+    for(size_t i=0;i<otherGhosts.size();++i)
+      choice(6136,otherGhosts[i].c_str(),int(i)+1,
+             gurumin::sameNoCase(otherGhosts[i].c_str(),launcherDraft.ghostFile)?int(i)+1:-1);
     choice(6131,"Normal (default)",gurumin::ParinSizeNormal,launcherDraft.parinSize);
     choice(6131,"Tiny",gurumin::ParinSizeTiny,launcherDraft.parinSize);
     choice(6131,"Giant",gurumin::ParinSizeGiant,launcherDraft.parinSize);
@@ -776,7 +805,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validSpeedrunTimer(values[19]) || !gurumin::validSpeedrunSplits(values[20]) ||
        !gurumin::validParinSize(values[21]) || !gurumin::validGravity(values[22]) ||
        values[23]<0 || values[23]>1 || !gurumin::validDamageTaken(values[24]) ||
-       !gurumin::validGhostMode(values[25]))
+       !gurumin::validGhostMode(values[25]) ||
+       values[26]<0 || values[26]>int(otherGhosts.size()))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -802,6 +832,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.oneHitKills=values[23];
     launcherDraft.damageTaken=values[24];
     launcherDraft.ghostParin=values[25];
+    snprintf(launcherDraft.ghostFile,sizeof(launcherDraft.ghostFile),"%s",
+             values[26] ? otherGhosts[values[26]-1].c_str() : "");
     snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",
              values[17] ? textLanguages[values[17]-1].c_str() : gurumin::GameLanguage);
     snprintf(launcherDraft.voiceLanguage,sizeof(launcherDraft.voiceLanguage),"%s",

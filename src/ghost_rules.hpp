@@ -389,6 +389,14 @@ public:
         return entry.time;
     return -1;
   }
+  // How long the ghost stayed in that visit (until the next area, or the end
+  // of the recording); negative if it never made that visit.
+  double areaVisitDuration(const std::string &map, int visit) const {
+    for (size_t i = 0; i < visits_.size(); ++i)
+      if (visits_[i].map == map && visits_[i].visit == visit)
+        return (i + 1 < visits_.size() ? visits_[i + 1].time : endTime()) - visits_[i].time;
+    return -1;
+  }
 
   // Parin's pose at `time`; false before the first or after the last sample.
   bool poseAt(double time, GhostSample &pose) {
@@ -453,6 +461,36 @@ private:
   size_t cachedBlock_ = size_t(-1);
   std::vector<GhostSample> cachedSamples_;
 };
+
+// Another player's ghost in speedrun\ghosts: a plain file name ending in
+// .ghost (no folders).
+inline bool validGhostFileName(const char *name) {
+  size_t length = name ? strnlen(name, 64) : 0;
+  if (length < 7 || length >= 64 || strpbrk(name, "\\/:*?\"<>|") || !strcmp(name, ".ghost"))
+    return false;
+  const char *extension = name + length - 6;
+  return (extension[0] == '.') && (extension[1] | 32) == 'g' && (extension[2] | 32) == 'h' &&
+         (extension[3] | 32) == 'o' && (extension[4] | 32) == 's' && (extension[5] | 32) == 't';
+}
+
+// The race difference shown on entering an area (negative: ahead of the
+// ghost). Whole run: run time now minus the ghost's run time when it entered
+// the same area visit. Each area: the time spent in the area just left minus
+// the ghost's time in it. False when the ghost has no such visit.
+inline bool ghostRaceDifference(int mode, double now, double ghostEnteredHere,
+                                double timeInLastArea, double ghostTimeInLastArea,
+                                double &difference) {
+  if (mode == GhostEachArea) {
+    if (timeInLastArea < 0 || ghostTimeInLastArea < 0)
+      return false;
+    difference = timeInLastArea - ghostTimeInLastArea;
+    return true;
+  }
+  if (ghostEnteredHere < 0)
+    return false;
+  difference = now - ghostEnteredHere;
+  return true;
+}
 
 // Which moment of the ghost to show. Whole run: the same run time. Each area:
 // the ghost's time since it entered this area (the same visit number), plus

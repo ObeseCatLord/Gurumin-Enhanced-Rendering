@@ -12,8 +12,10 @@
 //   own entry into that area (the same visit number). Hidden in event scenes.
 // Files in speedrun\: "ghost recording.ghost" while running, then
 // "ghost last run.ghost"; a finished run faster than "ghost best run.ghost"
-// replaces it.
+// replaces it. GhostFile picks another player's ghost in speedrun\ghosts.
+// Race: entering an area shows the difference to the ghost for a moment.
 #include "ghost_rules.hpp"
+#include "text_panel.hpp"
 #include <deque>
 
 namespace ghost {
@@ -69,6 +71,7 @@ static std::string folder() { return speedrun::folder(); }
 static std::string recordingPath() { return folder() + "ghost recording.ghost"; }
 static std::string lastRunPath() { return folder() + "ghost last run.ghost"; }
 static std::string bestRunPath() { return folder() + "ghost best run.ghost"; }
+static std::string othersFolder() { return folder() + "ghosts\\"; }
 static bool fileExists(const std::string &path) {
   return GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
@@ -111,6 +114,13 @@ static std::vector<std::pair<std::string, int>> areaVisits;
 static std::string currentMap;
 static double areaEnteredAt, ghostAreaEnteredAt = -1;
 static int lastRunNumber, lastRunState;
+static std::string playbackName; // what the race is against, for the panel
+static std::string lastAreaMap;
+static int lastAreaVisit;
+static double raceDifference, raceShownAt = -100;
+static bool raceDifferenceKnown;
+static TextPanel racePanel;
+constexpr double RaceShownFor = 5;
 static bool installedLogged;
 
 // --- Drawing
@@ -328,8 +338,23 @@ static void startRecording() {
   CreateDirectoryA(folder().c_str(), nullptr);
   if (fileExists(recordingPath())) // left by a run the game closed during
     MoveFileExA(recordingPath().c_str(), lastRunPath().c_str(), MOVEFILE_REPLACE_EXISTING);
-  havePlayback = loadRecording(bestRunPath(), playback) || loadRecording(lastRunPath(), playback);
-  log("Ghost: run started, playback %s", havePlayback ? "loaded" : "none yet");
+  havePlayback = false;
+  const char *other = modernSettings.ghostFile;
+  if (gurumin::validGhostFileName(other)) {
+    havePlayback = loadRecording(othersFolder() + other, playback);
+    playbackName = std::string(other, strlen(other) - 6);
+    if (!havePlayback)
+      log("Ghost: cannot read ghosts\\%s; racing your own runs", other);
+  }
+  if (!havePlayback && loadRecording(bestRunPath(), playback)) {
+    havePlayback = true;
+    playbackName = "best run";
+  }
+  if (!havePlayback && loadRecording(lastRunPath(), playback)) {
+    havePlayback = true;
+    playbackName = "last run";
+  }
+  log("Ghost: run started, racing %s", havePlayback ? playbackName.c_str() : "nothing yet");
   recordingFile = fopen(recordingPath().c_str(), "wb");
   if (recordingFile) {
     auto header = gurumin::ghostFileHeader();
@@ -340,7 +365,9 @@ static void startRecording() {
   nextSampleTime = 0;
   areaVisits.clear();
   currentMap.clear();
+  lastAreaMap.clear();
   ghostAreaEnteredAt = -1;
+  raceShownAt = -100;
 }
 static void enterArea(const std::string &map, double now) {
   currentMap = map;
@@ -349,8 +376,45 @@ static void enterArea(const std::string &map, double now) {
   if (found == areaVisits.end())
     found = areaVisits.insert(areaVisits.end(), {map, 0});
   ++found->second;
+  double ghostEnteredHere = havePlayback ? playback.areaVisitTime(map, found->second) : -1;
+  if (havePlayback && !lastAreaMap.empty()) {
+    double timeInLastArea = now - areaEnteredAt;
+    double ghostTimeInLastArea = playback.areaVisitDuration(lastAreaMap, lastAreaVisit);
+    raceDifferenceKnown =
+        gurumin::ghostRaceDifference(modernSettings.ghostParin, now, ghostEnteredHere, timeInLastArea,
+                                     ghostTimeInLastArea, raceDifference);
+    raceShownAt = now;
+  }
+  lastAreaMap = map;
+  lastAreaVisit = found->second;
   areaEnteredAt = now;
-  ghostAreaEnteredAt = havePlayback ? playback.areaVisitTime(map, found->second) : -1;
+  ghostAreaEnteredAt = ghostEnteredHere;
+}
+
+// For a moment after each area entry: the difference to the ghost, top right
+// (under the speedrun timer when it is shown).
+static void drawRacePanel(IDirect3DDevice9 *device, double now) {
+  if (now - raceShownAt > RaceShownFor || now < raceShownAt)
+    return;
+  std::vector<PanelLine> lines(1);
+  lines[0].left = modernSettings.ghostParin == gurumin::GhostEachArea ? "Last area vs " + playbackName
+                                                                      : "Vs " + playbackName;
+  lines[0].leftColor = PanelGrey;
+  if (raceDifferenceKnown) {
+    lines[0].right = gurumin::speedrunDelta(raceDifference);
+    lines[0].rightColor = raceDifference <= 0 ? PanelAhead : PanelBehind;
+  } else {
+    lines[0].right = "ghost not here";
+  }
+  drawOverlayImage(device, nullptr, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
+    if (!racePanel.update(device, targetHeight, lines, 30, false))
+      return false;
+    float margin = float(targetHeight) / 40, top = margin;
+    if (modernSettings.speedrunTimer == gurumin::SpeedrunTimerShown && speedrun::panel)
+      top += float(speedrun::panelHeight) + margin / 3;
+    image = racePanel.at(float(targetWidth) - float(racePanel.width()) - margin, top);
+    return true;
+  });
 }
 // Runs at Present, which has already counted the frame its nodes belong to.
 static void takeSample(double now) {
@@ -372,7 +436,7 @@ static void takeSample(double now) {
     writeBlock();
 }
 
-static void frame() {
+static void frame(IDirect3DDevice9 *device, bool drawPanels) {
   if (!enabled()) {
     finishRecording(false);
     return;
@@ -404,9 +468,16 @@ static void frame() {
     ghostDraws = ghostPrimitives = ghostPalettes = 0;
   }
   if (debugDelay() > 0) {
-    if (map != currentMap)
+    if (map != currentMap) { // the testing aid shows the race panel too
       currentMap = map;
+      playbackName = "testing delay";
+      raceDifference = -debugDelay();
+      raceDifferenceKnown = true;
+      raceShownAt = runTime();
+    }
     takeSample(runTime());
+    if (drawPanels)
+      drawRacePanel(device, runTime());
     return;
   }
   int runNumber = speedrun::liveSplitBlock.runNumber, state = speedrun::liveSplitBlock.state;
@@ -425,5 +496,7 @@ static void frame() {
     enterArea(map, now);
   if (recordingFile)
     takeSample(now);
+  if (drawPanels)
+    drawRacePanel(device, now);
 }
 } // namespace ghost

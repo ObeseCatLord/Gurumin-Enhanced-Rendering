@@ -130,6 +130,9 @@ static void testRecordingPlayback() {
     assert(visits[2].map == "mp_0C0" && visits[2].visit == 2 && near(float(visits[2].time), 3, 0.02f));
     assert(recording.areaVisitTime("mp_0C0", 2) == visits[2].time);
     assert(recording.areaVisitTime("mp_0D0", 2) < 0 && recording.areaVisitTime("mp_000", 1) < 0);
+    assert(near(float(recording.areaVisitDuration("mp_0D0", 1)), 1.5f, 0.04f));
+    assert(near(float(recording.areaVisitDuration("mp_0C0", 2)), 1, 0.04f)); // until the end
+    assert(recording.areaVisitDuration("mp_0D0", 2) < 0);
 
     GhostSample pose;
     assert(!recording.poseAt(-0.1, pose) && !recording.poseAt(4.1, pose));
@@ -150,6 +153,20 @@ static void testRecordingPlayback() {
   assert(broken.load(file, nullptr) && broken.endTime() < 4);
 }
 
+static void testRaceRules() {
+  double difference = 0;
+  // Whole run: 2 s behind the ghost's entry into this area.
+  assert(ghostRaceDifference(GhostWholeRun, 102, 100, 30, 99, difference) && difference == 2);
+  assert(!ghostRaceDifference(GhostWholeRun, 102, -1, 30, 25, difference));
+  // Each area: 30 s in the last area against the ghost's 32 s.
+  assert(ghostRaceDifference(GhostEachArea, 102, -1, 30, 32, difference) && difference == -2);
+  assert(!ghostRaceDifference(GhostEachArea, 102, 100, 30, -1, difference));
+  assert(validGhostFileName("friend run.ghost") && validGhostFileName("A.GHOST"));
+  assert(!validGhostFileName("") && !validGhostFileName(".ghost") && !validGhostFileName(nullptr));
+  assert(!validGhostFileName("..\\best.ghost") && !validGhostFileName("x/y.ghost"));
+  assert(!validGhostFileName("run.ghost.txt") && !validGhostFileName("run.ghos"));
+}
+
 static void testPlaybackTime() {
   assert(ghostPlaybackTime(GhostWholeRun, 100, 90, 50) == 100);
   // Each area: 4 s after Parin entered; the ghost entered at 50 s.
@@ -164,6 +181,7 @@ int main() {
   testSamplesRoundTrip();
   testPoseBetween();
   testRecordingPlayback();
+  testRaceRules();
   testPlaybackTime();
   puts("Ghost recording checks passed");
 }

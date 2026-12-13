@@ -1491,7 +1491,7 @@ static bool settingsOverlayUsesVrChord();
 static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurface9 *hud = nullptr);
 static void settingsOverlayInstall();
 static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel);
-static void ghostFrame();
+static void ghostFrame(IDirect3DDevice9 *device, bool drawPanels);
 static void mutatorsFrame();
 static void aviDecoderInstall();
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device);
@@ -1593,7 +1593,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
   else
     settingsOverlayBeforePresent(d);
   speedrunBeforePresent(d, !vrSession);
-  ghostFrame();
+  ghostFrame(d, !vrSession);
   mutatorsFrame();
   autotest::beforePresent(d);
   unicode_text::patchFontRecords();
@@ -2302,7 +2302,7 @@ static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel) {
   speedrun::beforePresent(device, drawPanel);
 }
 static void aviDecoderInstall() { avi_decoder::install(); }
-static void ghostFrame() { ghost::frame(); }
+static void ghostFrame(IDirect3DDevice9 *device, bool drawPanels) { ghost::frame(device, drawPanels); }
 static bool ghostNodeDrawn(const char *node, unsigned mode, const float *world, float *ghostWorld) {
   return ghost::nodeDrawn(node, mode, world, ghostWorld);
 }
