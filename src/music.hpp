@@ -19,6 +19,8 @@
 //   position for the beat that moves the room's music notes; a position below
 //   the start froze the game in Parin's room. A replacement's position is
 //   converted to 44.1 kHz and moved past the start position.
+// - The sound engine's file opener (0x7bf170) fails for file names of 21
+//   characters or more, so the decoded copies have short names.
 // - Bgm_Play still checks the header of the game's own .de2 (anti-tamper), so
 //   the game's file stays in place; only the queued path changes.
 #include "audio_decoders.h"
@@ -152,9 +154,13 @@ static std::string cachedWavPath(const std::string &source, const std::string &t
   GetFileAttributesExA(source.c_str(), GetFileExInfoStandard, &info);
   size_t slash = source.find_last_of("\\/");
   std::string folder = source.substr(0, slash == std::string::npos ? 0 : slash) + "\\.music cache";
+  uint32_t stamp = 2166136261u; // FNV-1a over the size and the time written
+  for (DWORD part : {info.nFileSizeLow, info.nFileSizeHigh, info.ftLastWriteTime.dwLowDateTime,
+                     info.ftLastWriteTime.dwHighDateTime})
+    for (int shift = 0; shift < 32; shift += 8)
+      stamp = (stamp ^ ((part >> shift) & 0xff)) * 16777619u;
   char name[64];
-  snprintf(name, sizeof(name), "%s-%08lx%08lx.wav", track.c_str(), info.nFileSizeLow,
-           info.ftLastWriteTime.dwLowDateTime);
+  snprintf(name, sizeof(name), "%s-%08x.wav", track.c_str(), static_cast<unsigned>(stamp));
   return folder + "\\" + name;
 }
 static void removeOtherCachedWavs(const std::string &keep, const std::string &track) {

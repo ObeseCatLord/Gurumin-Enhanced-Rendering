@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **OGG and FLAC music files play.** Their decoded copies had names too long
+  for the game's file opener (20 characters at most), so they played silence.
+  Copies are now named like `bgm05-1a2b3c4d.wav`; old ones are removed when a
+  track is decoded again.
+
 ## 1.16.0 — 2026-12-12
 
 - **Sound test.** *Sound Settings* on the title screen has a new **Music**
