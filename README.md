@@ -54,7 +54,8 @@ Steam version 1.4. The GOG version is untested.
 - A `mod` folder whose files load instead of the game's, so mods install
   without overwriting anything.
 - Music packs: OGG, FLAC, MP3 or WAV files with loop points replace the
-  game's tracks.
+  game's tracks. A sound test in the title screen's Sound Settings plays every
+  track, including three that only the PSP game has.
 - Language packs for text and voices, with drop-in plain-text translations.
 - The opening and credits videos show in game, with no codec to install.
 - Costume looks (transmog), PSP costume voices, PSP outfits and custom outfits.
@@ -271,6 +272,27 @@ The descriptions are translated from the notes in the game's track table
 (`#BGMTable` in `bin\map.txt`); to be sure which track plays in a scene, play
 there with *mod folder + log opened files* and look for `bgm\` in
 `GuruminModern-files.log`.
+
+### Sound test
+
+*Sound Settings* on the title screen has a **Music** row below *Play Voice*.
+It opens a list of the game's tracks in the game's own menu style. Pick a
+track to play it; its name shows in the corner. Going back returns to Sound
+Settings and starts the music that played before. The list shows each track
+the game has a `.de2` file for, plus any track a music pack adds.
+
+The PSP game has three tracks the PC game lacks: `bgm16` (no note in the
+table), `bgm19` (the Potato Ruins boss theme, cut and replaced by Rocky 2)
+and `bgm37` (grave Phantom scenes). The game never plays them, but the sound
+test lists them once they are in a music pack. `tools/psp_music.py` makes them
+from your own PSP disc image with 7-Zip and ffmpeg, as FLAC files tagged with
+the loop points from the PC game's track table:
+
+```powershell
+python tools\psp_music.py "Gurumin - A Monstrous Adventure (USA).iso" "<game folder>\mod\PSP Music"
+```
+
+The files come from your disc, so don't share them.
 
 ### Videos
 

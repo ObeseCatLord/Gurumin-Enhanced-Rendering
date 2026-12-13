@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Sound test.** *Sound Settings* on the title screen has a new **Music**
+  row. It opens a list of every track, drawn by the game's own menu code.
+  Picking a track plays it, and going back restores the music. The three
+  PSP-only tracks (`bgm16`, the cut Potato Ruins boss theme `bgm19`, and
+  `bgm37`) play there once they are in a music pack;
+  `tools/psp_music.py` makes them from your own PSP disc image.
+
 ## 1.15.0 — 2026-12-12
 
 - **Music packs.** `bgm05.ogg` (or `.flac`, `.mp3`, `.wav`) anywhere in `mod`

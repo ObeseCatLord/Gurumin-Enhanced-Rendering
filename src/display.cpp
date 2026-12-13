@@ -1327,6 +1327,7 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
 #include "textures.hpp"
 #include "movies.hpp"
 #include "music.hpp"
+#include "sound_test.hpp"
 template <class T>
 static bool nativeHook(uintptr_t rva, T detour, T &original) {
   auto addr = reinterpret_cast<void *>(gameBase + rva);
@@ -1432,6 +1433,7 @@ static void installNativeHooks() {
     item_caption::install();
     movies::install();
     music::install();
+    sound_test::install();
   }
 }
 // Defined after the modules that filter the pad poll (autotest, settings overlay).
