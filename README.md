@@ -35,6 +35,7 @@ version 1.4 from Steam or GOG.
 - [Textures, mod files and movies](#textures-mod-files-and-movies)
 - [Costumes and outfits](#costumes-and-outfits)
 - [Languages and translations](#languages-and-translations)
+- [Speedrun timer](#speedrun-timer)
 - [VR mode](#vr-mode)
 - [Compatibility and limitations](#compatibility-and-limitations)
 - [Build and tests](#build-and-tests)
@@ -58,6 +59,8 @@ version 1.4 from Steam or GOG.
   game's tracks. A sound test in the title screen's Sound Settings plays every
   track, including three that only the PSP game has.
 - Language packs for text and voices, with drop-in plain-text translations.
+- A speedrun timer with splits and best-run comparison, plus a LiveSplit
+  autosplitter.
 - The opening and credits videos show in game, with no codec to install.
 - Costume looks (transmog), PSP costume voices, PSP outfits and custom outfits.
 - VR (OpenXR) at life size, diorama scale or first person, including Steam
@@ -602,6 +605,39 @@ pack's `text` folder; UTF-8, one `<code in hex><TAB><character>` line each)
 says which character each code stands for, and
 `tools/unicode_text.py encode translated.txt game.txt --map characters.tsv`
 writes such files and keeps the map up to date (`decode` goes back).
+
+## Speedrun timer
+
+*Timer* under *Speedrun* in More settings (`SpeedrunTimer` in
+`GuruminModern.ini`) turns it on: *On screen* shows it in the top right
+corner, *Hidden (LiveSplit)* only feeds LiveSplit. It times a run like the
+speedrun.com Any% rules, in real time:
+
+- **Start:** confirming Parin's name in a new game.
+- **Splits:** every stage clear point (*Stage clears*, the default), or every
+  area change (*Every area change*, `SpeedrunSplits=1`). The panel shows the
+  last split and how far ahead (green) or behind (red) of your best run you
+  are there.
+- **End:** Pino's "great" line in the last cutscene before the credits; the
+  time turns gold.
+- Going back to the title screen abandons a running run.
+
+Finished runs are saved in the `speedrun` folder next to the game:
+`last run.tsv`, and `best stage clears.tsv` or `best areas.tsv` when the run
+beats the best one (one `<seconds><TAB><split name>` line per split). Delete a
+best file to start over.
+
+**LiveSplit:** add a *Scriptable Auto Splitter* to your layout and pick
+`Optional installers\tools\livesplit\Gurumin.asl`. It starts, splits, ends and
+resets (optional) with the mod's timer, also when the timer is hidden, and can
+use the mod's time as Game Time. It reads the run from a small block in the
+mod's `d3d9.dll` (`LiveSplitBlock` in `src/speedrun.hpp`).
+
+Limits: the end is when Pino's voice line starts, a moment after the final
+input that the rules name; leaderboard times still come from your video.
+Stage clear splits and the end were found in the game's scripts and have not
+been checked through a whole run yet. VR shows no timer panel (LiveSplit still
+works).
 
 ## VR mode
 

@@ -1428,3 +1428,26 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
   (0x38fd50) marks those four calls; their lines get no edge and letters grown
   by scale/2 texels, keyed apart from other white lines. Built, not yet seen on
   screen (needs a balloon; the test copy has no save).
+
+## 2026-12-13: Speedrun timer and LiveSplit autosplitter
+
+- Signals (from gurumin-decomp and the decoded scripts): start = NameEntry_Update
+  (EN 0x5b9bf0) state 0xa36378 reaching 10 in game mode 10; clear = map.itm event
+  8887 runs #Script:1129, the only sender of KaguTest(20040, 1887), which goes
+  through the value-command dispatcher 0x5ff130 (cdecl int(int id, int arg));
+  end = voice file d03_056_ (Pino, GF_3c frame 3307), seen by the mod_files
+  open observer (fsopen and mmioOpenA).
+- src/speedrun_rules.hpp (pure, tests/settings_test.cpp testSpeedrun),
+  src/speedrun.hpp (hooks, panel, files, LiveSplitBlock), src/overlay_image.hpp
+  (GDI-to-texture quad shared with the F9 menu). GOG: 0x1ff130 -> 0x1fe900,
+  0x636378 -> 0x66bff0 (table regenerated; 7 stale per-element entries dropped,
+  the code reads them as table base + offset).
+- Checked on the E: Steam copy and GOG: "Speedrun: started" at the name confirm,
+  value commands logged (20008, 10202, 30059, ...), panel drawn, hidden mode draws
+  nothing, F9 item shown, launcher group laid out. A ReadProcessMemory reader
+  (scratchpad/speedrun/tools/read_livesplit_block.py) found exactly one signature
+  in the game folder's d3d9.dll and read version 1, state 0 -> 1, run 1, elapsed
+  counting. Not checked: a stage clear split and the end (need a long run), and
+  Gurumin.asl inside LiveSplit (not installed).
+- Test note: on the Steam copy (cloud system save present) the name screen takes
+  only keyboard Enter; autotest pad presses do not confirm it.

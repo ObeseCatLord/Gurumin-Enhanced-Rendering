@@ -3,6 +3,7 @@
 // neither the keyboard nor the pad; Save writes the shown settings to
 // GuruminModern.ini. Settings that need a restart stay in the launcher.
 #include "settings_overlay_menu.hpp"
+#include "overlay_image.hpp"
 #include <functional>
 #include <memory>
 
@@ -125,6 +126,11 @@ static void buildItems() {
     items.push_back(choiceItem("Invert camera up/down", "InvertCameraY", s.invertY,
                                C{{0, "Off"}, {1, "On"}}));
   }
+  if (!vrSession)
+    items.push_back(choiceItem("Speedrun timer", "SpeedrunTimer", s.speedrunTimer,
+                               C{{gurumin::SpeedrunTimerOff, "Off"},
+                                 {gurumin::SpeedrunTimerShown, "On screen"},
+                                 {gurumin::SpeedrunTimerHidden, "Hidden (LiveSplit)"}}));
   addLanguageItem("Voices", "VoiceLanguage", s.voiceLanguage, "voices", true);
   addLanguageItem("Text (after a restart)", "TextLanguage", s.textLanguage, "text", false);
   items.push_back({"Save as defaults", {}, [] { return 0; }, [](int) { save(); }, nullptr, {}});
@@ -290,16 +296,13 @@ static bool renderPanel(IDirect3DDevice9 *device, UINT targetHeight) {
   }
   if (!dirty)
     return true;
-  HDC dc = CreateCompatibleDC(nullptr);
-  BITMAPINFO info{};
-  info.bmiHeader = {sizeof(BITMAPINFOHEADER), LONG(width), -LONG(height), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-  void *pixels = nullptr;
-  HBITMAP bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0) : nullptr;
   HFONT font = CreateFontA(-fontPixels, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
                            OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, "Segoe UI");
-  bool ok = dc && bitmap && pixels && font;
-  if (ok) {
-    HGDIOBJ oldBitmap = SelectObject(dc, bitmap), oldFont = SelectObject(dc, font);
+  if (!font)
+    return false;
+  bool showStatus = status[0] && nowSeconds() < statusUntil;
+  bool ok = paintOverlayTexture(panel, width, height, 0xe0, [&](HDC dc) {
+    HGDIOBJ oldFont = SelectObject(dc, font);
     auto fill = [&](RECT r, COLORREF color) {
       HBRUSH brush = CreateSolidBrush(color);
       FillRect(dc, &r, brush);
@@ -327,112 +330,23 @@ static bool renderPanel(IDirect3DDevice9 *device, UINT targetHeight) {
       }
     }
     int footer = margin / 2 + rowHeight * int(items.size() + 1) + margin / 4;
-    bool showStatus = status[0] && nowSeconds() < statusUntil;
     text(margin, footer, showStatus ? status : "Left/Right: change    A/Enter: select    B/Esc: close",
          RGB(170, 176, 190));
-    GdiFlush();
-    D3DLOCKED_RECT locked{};
-    ok = SUCCEEDED(panel->LockRect(0, &locked, nullptr, 0));
-    if (ok) {
-      for (UINT y = 0; y < height; ++y) {
-        auto source = static_cast<const uint32_t *>(pixels) + size_t(y) * width;
-        auto row = reinterpret_cast<uint32_t *>(static_cast<unsigned char *>(locked.pBits) +
-                                                size_t(y) * locked.Pitch);
-        for (UINT x = 0; x < width; ++x)
-          row[x] = 0xe0000000u | (source[x] & 0xffffff);
-      }
-      panel->UnlockRect(0);
-    }
     SelectObject(dc, oldFont);
-    SelectObject(dc, oldBitmap);
+  });
+  DeleteObject(font);
+  if (ok)
     dirty = showStatus; // redraw until the status line expires
-  }
-  if (font)
-    DeleteObject(font);
-  if (bitmap)
-    DeleteObject(bitmap);
-  if (dc)
-    DeleteDC(dc);
   return ok;
 }
 static bool drawPanel(IDirect3DDevice9 *device, IDirect3DSurface9 *hud) {
-  IDirect3DSurface9 *target = hud, *previousTarget = nullptr;
-  D3DSURFACE_DESC desc{};
-  D3DVIEWPORT9 previousViewport{};
-  if (target)
-    target->AddRef();
-  else if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &target)))
-    return false;
-  IDirect3DStateBlock9 *state = nullptr;
-  bool ok = false;
-  if (SUCCEEDED(target->GetDesc(&desc)) && renderPanel(device, desc.Height) &&
-      SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &state)) &&
-      SUCCEEDED(device->GetViewport(&previousViewport)) &&
-      SUCCEEDED(device->GetRenderTarget(0, &previousTarget)) && SUCCEEDED(device->BeginScene())) {
-    if (SUCCEEDED(setTarget(device, 0, target))) {
-      D3DVIEWPORT9 viewport{0, 0, desc.Width, desc.Height, 0, 1};
-      setViewport(device, &viewport);
-      device->SetVertexShader(nullptr);
-      device->SetPixelShader(nullptr);
-      device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
-      device->SetRenderState(D3DRS_ZENABLE, FALSE);
-      device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-      device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-      device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-      device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
-      device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-      device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
-      device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
-      device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-      device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-      device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
-      device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-      device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-      if (hud) {
-        // The OpenXR HUD image uses premultiplied RGB and coverage alpha.
-        device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, TRUE);
-        device->SetRenderState(D3DRS_SRCBLENDALPHA, D3DBLEND_ONE);
-        device->SetRenderState(D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA);
-        device->SetRenderState(D3DRS_BLENDOPALPHA, D3DBLENDOP_ADD);
-      }
-      device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
-      device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
-      device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-      device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
-      device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
-      device->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
-      device->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
-      device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
-      device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
-      setSampler(device, 0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
-      setSampler(device, 0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
-      setSampler(device, 0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-      setSampler(device, 0, D3DSAMP_SRGBTEXTURE, FALSE);
-      device->SetTexture(0, panel);
-      struct Vertex {
-        float x, y, z, rhw, u, v;
-      };
-      float left = (float(desc.Width) - float(panelWidth)) / 2 - .5f;
-      float top = (float(desc.Height) - float(panelHeight)) / 2 - .5f;
-      float right = left + float(panelWidth), bottom = top + float(panelHeight);
-      Vertex quad[4] = {{left, top, 0, 1, 0, 0},
-                        {right, top, 0, 1, 1, 0},
-                        {left, bottom, 0, 1, 0, 1},
-                        {right, bottom, 0, 1, 1, 1}};
-      ok = SUCCEEDED(drawUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex)));
-    }
-    device->EndScene();
-    state->Apply();
-    setTarget(device, 0, previousTarget);
-    setViewport(device, &previousViewport);
-    textures::refreshBinding(device);
-  }
-  if (previousTarget)
-    previousTarget->Release();
-  if (state)
-    state->Release();
-  target->Release();
-  return ok;
+  return drawOverlayImage(device, hud, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
+    if (!renderPanel(device, targetHeight))
+      return false;
+    image = {panel, panelWidth, panelHeight, (float(targetWidth) - float(panelWidth)) / 2,
+             (float(targetHeight) - float(panelHeight)) / 2};
+    return true;
+  });
 }
 static bool beforePresent(IDirect3DDevice9 *device, IDirect3DSurface9 *hud) {
   if (!installed)

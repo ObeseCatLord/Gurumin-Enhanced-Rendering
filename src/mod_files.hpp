@@ -95,6 +95,8 @@ struct LockedState {
   LockedState &operator=(const LockedState &) = delete;
 };
 static FILE *openLog;
+// Told about every game file opened for reading (the speedrun timer's end).
+static void (*openObserver)(const char *path);
 static gurumin::ItmCipher itmCipher;
 static bool itmCipherKnown;
 
@@ -431,6 +433,8 @@ static FILE *__cdecl fsopenHook(const char *path, const char *mode, int share) {
     LockedState locked;
     logOpen("fopen", path, use ? replacement.c_str() : nullptr, file != nullptr);
   }
+  if (path && openObserver && gurumin::crtModeReadsOnly(mode))
+    openObserver(path);
   return file;
 }
 static HMMIO WINAPI mmioOpenHook(LPSTR path, LPMMIOINFO info, DWORD flags) {
@@ -454,6 +458,8 @@ static HMMIO WINAPI mmioOpenHook(LPSTR path, LPMMIOINFO info, DWORD flags) {
     LockedState locked;
     logOpen("mmio", path, use ? replacement.c_str() : nullptr, handle != nullptr);
   }
+  if (path && openObserver && gurumin::mmioFlagsReadOnly(flags))
+    openObserver(path);
   return handle;
 }
 
@@ -719,6 +725,12 @@ static bool updateSettings(int mode, const char *modFolders, const char *modOrde
   }
   activeMode = effectiveMode;
   return changed && effectiveMode != gurumin::ModFilesOff && (!replacements.empty() || openLog);
+}
+// Reports the game's file opens to `observer`, installing the open hooks if
+// mod files did not need them (they then pass every file through).
+static bool watchOpens(void (*observer)(const char *)) {
+  openObserver = observer;
+  return installHooks();
 }
 // Called at start-up with the saved settings and again when the launcher's
 // settings are accepted.

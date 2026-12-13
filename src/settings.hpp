@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "speedrun_rules.hpp"
 
 namespace gurumin {
 struct Resolution {
@@ -104,6 +105,9 @@ struct ModernSettings {
   // Language packs in languages\<name>\ (mod_file_rules.hpp); "English" is the
   // game's own text and voices.
   char textLanguage[32] = "English", voiceLanguage[32] = "English";
+  // Speedrun timer (speedrun_rules.hpp): off, on screen, or hidden (LiveSplit
+  // only); splits at stage clear points or at every area change.
+  int speedrunTimer = SpeedrunTimerOff, speedrunSplits = SpeedrunSplitsClears;
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
 // PSP outfits, present when their files are installed; 19..63 are custom

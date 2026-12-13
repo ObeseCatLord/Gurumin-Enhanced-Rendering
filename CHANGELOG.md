@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Speedrun timer.** *Speedrun* in More settings and the F9 menu: a timer
+  that starts when Parin's name is confirmed and ends at Pino's "great" line
+  before the credits (speedrun.com Any% timing), with splits at every stage
+  clear point or every area change, a comparison against your best run, and
+  finished runs saved in `speedrun\`. `tools/livesplit/Gurumin.asl` is a
+  LiveSplit autosplitter that follows it, also with the panel hidden. Tested
+  on Steam and GOG from a new game into Tees Town (start, panel, hidden mode,
+  the LiveSplit block); the clear splits and the end are not yet tested in a
+  full run.
+
 ## 1.18.0 — 2026-12-13
 
 - **GOG support.** The mod runs on the DRM-free GOG release (1.4,

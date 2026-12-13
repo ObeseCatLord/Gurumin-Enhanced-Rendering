@@ -153,6 +153,12 @@ static void loadModernSettings() {
   int unlocks = read("KnownCostumeUnlocks", -1);
   knownCostumeUnlocks = unlocks >= 0 ? unlocks : -1;
   modernSettings.seasonalOutfitsAllYear = read("SeasonalOutfitsAllYear", 0) != 0;
+  int speedrunTimer = read("SpeedrunTimer", gurumin::SpeedrunTimerOff);
+  if (gurumin::validSpeedrunTimer(speedrunTimer))
+    modernSettings.speedrunTimer = speedrunTimer;
+  int speedrunSplits = read("SpeedrunSplits", gurumin::SpeedrunSplitsClears);
+  if (gurumin::validSpeedrunSplits(speedrunSplits))
+    modernSettings.speedrunSplits = speedrunSplits;
   modernSettings.sharpText = read("SharpText", 0) != 0;
   modernSettings.sharpTextBold = read("SharpTextBold", 0) != 0;
   int textSize = read("SharpTextSize", 100);
@@ -284,6 +290,8 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("SharpTextEdge", s.sharpTextEdge);
     write("Textures", s.textures);
     write("ModFiles", s.modFiles);
+    write("SpeedrunTimer", s.speedrunTimer);
+    write("SpeedrunSplits", s.speedrunSplits);
     for (auto [key, language] : {std::pair{"TextLanguage", s.textLanguage},
                                   std::pair{"VoiceLanguage", s.voiceLanguage},
                                   std::pair{"ModOrder", s.modOrder},
@@ -517,6 +525,9 @@ static void openModManager(HWND owner) {
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr), t, owner, modManagerProc, 0);
 }
 static std::vector<std::string> textLanguages, voiceLanguages;
+// More settings: combo rows are 6110 + row, their labels 6140 + row.
+constexpr int MoreSettingsRows = 21, ManageModsButton = 6132, MoreSettingsNotes = 6133,
+              MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
   if (message == WM_INITDIALOG) {
@@ -539,12 +550,13 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "Wrist HUD", "Costume look", "PSP outfit voices",
                             "Seasonal outfits", "Font", "HD textures", "Supersampling",
                             "Shadow edges", "Size", "Edge", "Mod files",
-                            "Text language", "Voice language"};
+                            "Text language", "Voice language", "Timer", "Splits"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
         {"Text", 0, {10, 14, 15}},
         {"Language", 0, {17, 18}},
+        {"Speedrun", 0, {19, 20}},
         {"Parin's costumes", 1, {7, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
@@ -564,11 +576,11 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
         y += RowHeight;
       }
       if (!strcmp(group.title, "Mods")) {
-        control("BUTTON","Manage mods...",WS_TABSTOP,6129,x+108,y,ColumnWidth-116,14);
+        control("BUTTON","Manage mods...",WS_TABSTOP,ManageModsButton,x+108,y,ColumnWidth-116,14);
         y += RowHeight;
       }
       // After its rows, so the frame stays behind them.
-      control("BUTTON",group.title,BS_GROUPBOX,6160+int(g),x,top,ColumnWidth,y-top+2);
+      control("BUTTON",group.title,BS_GROUPBOX,MoreSettingsFirstGroup+int(g),x,top,ColumnWidth,y-top+2);
       columnBottom[group.column] = y + 8;
     }
     modManagerOrder=launcherDraft.modOrder;
@@ -666,6 +678,11 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6125,"Outline",gurumin::SharpTextOutline,launcherDraft.sharpTextEdge);
     choice(6125,"Drop shadow",gurumin::SharpTextShadow,launcherDraft.sharpTextEdge);
     // Mod files: files in mod\\ replace the game's files of the same name.
+    choice(6129,"Off (default)",gurumin::SpeedrunTimerOff,launcherDraft.speedrunTimer);
+    choice(6129,"On screen",gurumin::SpeedrunTimerShown,launcherDraft.speedrunTimer);
+    choice(6129,"Hidden (LiveSplit only)",gurumin::SpeedrunTimerHidden,launcherDraft.speedrunTimer);
+    choice(6130,"Stage clears (default)",gurumin::SpeedrunSplitsClears,launcherDraft.speedrunSplits);
+    choice(6130,"Every area change",gurumin::SpeedrunSplitsAreas,launcherDraft.speedrunSplits);
     choice(6126,"mod folder (default)",gurumin::ModFilesOn,launcherDraft.modFiles);
     choice(6126,"mod folder + log opened files",gurumin::ModFilesLog,launcherDraft.modFiles);
     choice(6126,"Off (game files only)",gurumin::ModFilesOff,launcherDraft.modFiles);
@@ -685,8 +702,9 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
+            "Speedrun: see speedrun\\README.txt. "
             "Changes apply when you accept the main settings window.",
-            0,6130,290,columnBottom[1]+2,ColumnWidth,74);
+            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,74);
     int buttons = std::max(columnBottom[0], columnBottom[1] + 78);
     control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
     control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
@@ -696,10 +714,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
   if(message==WM_COMMAND && LOWORD(wParam)==IDCANCEL) {
     EndDialog(window,IDCANCEL); return TRUE;
   }
-  if(message==WM_COMMAND && LOWORD(wParam)==6129) { openModManager(window); return TRUE; }
+  if(message==WM_COMMAND && LOWORD(wParam)==ManageModsButton) { openModManager(window); return TRUE; }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[19];
-    for(int row=0;row<19;++row) {
+    int values[MoreSettingsRows];
+    for(int row=0;row<MoreSettingsRows;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -718,7 +736,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validSharpTextSize(values[14]) || !gurumin::validSharpTextEdge(values[15]) ||
        !gurumin::validModFiles(values[16]) ||
        values[17]<0 || values[17]>int(textLanguages.size()) ||
-       values[18]<0 || values[18]>int(voiceLanguages.size()))
+       values[18]<0 || values[18]>int(voiceLanguages.size()) ||
+       !gurumin::validSpeedrunTimer(values[19]) || !gurumin::validSpeedrunSplits(values[20]))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -737,6 +756,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.sharpTextSize=values[14];
     launcherDraft.sharpTextEdge=values[15];
     launcherDraft.modFiles=values[16];
+    launcherDraft.speedrunTimer=values[19];
+    launcherDraft.speedrunSplits=values[20];
     snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",
              values[17] ? textLanguages[values[17]-1].c_str() : gurumin::GameLanguage);
     snprintf(launcherDraft.voiceLanguage,sizeof(launcherDraft.voiceLanguage),"%s",
@@ -757,7 +778,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=572; t->cy=318;
+  t->cx=572; t->cy=362;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);

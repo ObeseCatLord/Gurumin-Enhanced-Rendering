@@ -1476,6 +1476,7 @@ static bool settingsOverlayBlocksGame();
 static bool settingsOverlayUsesVrChord();
 static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurface9 *hud = nullptr);
 static void settingsOverlayInstall();
+static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel);
 static void aviDecoderInstall();
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device);
 #include "camera.hpp"
@@ -1575,6 +1576,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
     vrBeforePresent(d);
   else
     settingsOverlayBeforePresent(d);
+  speedrunBeforePresent(d, !vrSession);
   autotest::beforePresent(d);
   unicode_text::patchFontRecords();
   HRESULT result = vrSkipPresent(d) ? D3D_OK
@@ -2242,6 +2244,7 @@ static bool verifyExecutable() {
 #include "psp_outfits.hpp"
 #include "vr.hpp"
 #include "settings_overlay.hpp"
+#include "speedrun.hpp"
 #include "avi_decoder.hpp"
 static void padPollFilters(int *state) {
   autotest::applyInput(state);
@@ -2253,6 +2256,9 @@ static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurf
   return settings_overlay::beforePresent(device, hud);
 }
 static void settingsOverlayInstall() { settings_overlay::install(); }
+static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel) {
+  speedrun::beforePresent(device, drawPanel);
+}
 static void aviDecoderInstall() { avi_decoder::install(); }
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device) { avi_decoder::beforePresent(device); }
 static unsigned codeImmediate(uintptr_t rva) {

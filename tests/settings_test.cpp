@@ -220,6 +220,7 @@ static void testTextScripts() {
   assert(spare[188] == 0x8640 && spare[376] == 0x84bf);
 }
 
+static void testSpeedrun();
 int main() {
   auto modes = resolutionChoices({3440, 1440}, {3440, 1440});
   assert(modes.size() == 15);
@@ -742,4 +743,50 @@ int main() {
   testMenuTranslation();
   testItemCaption();
   testTextScripts();
+  testSpeedrun();
+}
+
+static void testSpeedrun() {
+  ModernSettings defaults;
+  assert(defaults.speedrunTimer == SpeedrunTimerOff && defaults.speedrunSplits == SpeedrunSplitsClears);
+  assert(validSpeedrunTimer(2) && !validSpeedrunTimer(3) && !validSpeedrunSplits(-1));
+  // Start: the name entry's state leaves 1/2 for 10 or more, in mode 10 only.
+  assert(nameConfirmed(10, 2, 10) && nameConfirmed(10, 1, 12));
+  assert(!nameConfirmed(10, 10, 11) && !nameConfirmed(1, 2, 10) && !nameConfirmed(10, 2, 2));
+  assert(finalVoiceLine("C:\\Games\\Gurumin\\wav\\d03_056_.itm"));
+  assert(finalVoiceLine("mod/voices/D03_056_.ogg"));
+  assert(!finalVoiceLine("wav\\d03_057_.itm") && !finalVoiceLine("d03_05") && !finalVoiceLine(nullptr));
+
+  SpeedrunRun run;
+  assert(run.state() == SpeedrunRun::State::Idle && run.elapsed(5) == 0);
+  run.split("ignored", 1);
+  run.start(10);
+  run.split("Clear 1", 70.25);
+  assert(run.running() && run.elapsed(100) == 90 && run.splits().size() == 1);
+  run.finish(130);
+  run.finish(140); // only once
+  assert(run.state() == SpeedrunRun::State::Finished && run.elapsed(500) == 120);
+  assert(run.splits().size() == 2 && run.splits()[1].name == "Credits");
+  run.reset(); // a finished run stays
+  assert(run.state() == SpeedrunRun::State::Finished);
+  SpeedrunRun abandoned;
+  abandoned.start(0);
+  abandoned.split("Clear 1", 5);
+  abandoned.reset();
+  assert(abandoned.state() == SpeedrunRun::State::Idle && abandoned.splits().empty());
+
+  assert(speedrunTime(9.55) == "0:09.5" && speedrunTime(3725.25) == "1:02:05.2");
+  assert(speedrunTime(59.99) == "0:59.9" && speedrunTime(-1) == "0:00.0");
+  assert(speedrunDelta(-1.25) == "-1.2" && speedrunDelta(0) == "+0.0" && speedrunDelta(65) == "+1:05.0");
+
+  std::string text = writeSpeedrunSplits(run.splits());
+  auto back = readSpeedrunSplits(text + "garbage line\r\nx\tbad\r\n");
+  assert(back.size() == 2 && back[0].name == "Clear 1" && back[0].time == 60.25 && back[1].time == 120);
+  assert(speedrunBeatsBest(run.splits(), {}));
+  std::vector<SpeedrunSplit> slower = {{"Clear 1", 61}, {"Credits", 121}};
+  std::vector<SpeedrunSplit> unfinished = {{"Clear 1", 10}};
+  assert(speedrunBeatsBest(run.splits(), slower) && !speedrunBeatsBest(slower, run.splits()));
+  assert(speedrunBeatsBest(run.splits(), unfinished) && !speedrunBeatsBest(unfinished, {}));
+  double at;
+  assert(speedrunBestAt(slower, 1, at) && at == 121 && !speedrunBestAt(slower, 2, at));
 }
