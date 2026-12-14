@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.21.0 — 2026-12-13
 
 - **Outfit colours.** *Outfit colours* under *Parin's costumes* in More
   settings: rotate the hues of Parin's costume or make it pastel, vivid, dark
