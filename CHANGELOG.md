@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **FXAA works on Windows.** Windows' Direct3D 9 rejected the FXAA shaders
+  (they were compiled with Wine's built-in compiler), so *Anti-aliasing* fell
+  back to the plain image without a word. The shaders are now compiled with
+  Microsoft's compiler.
+
 ## 1.21.0 — 2026-12-14
 
 - **Shared ghost playback.** Blocks that declare more data than the recording

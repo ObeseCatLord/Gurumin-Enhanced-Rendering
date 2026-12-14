@@ -88,7 +88,7 @@ int main(int argc, char **argv) {
         {"FXAA_BOUNDED_RGB_LUMA", "1"}, {nullptr, nullptr}};
     ID3DBlob *errors = nullptr;
     HRESULT hr = compile(source.data(), source.size(), argv[1], macros, &includes,
-                         entries[i], "ps_3_0", D3DCOMPILE_ENABLE_STRICTNESS,
+                         entries[i], "ps_3_0", D3DCOMPILE_ENABLE_BACKWARDS_COMPATIBILITY,
                          0, &blobs[i], &errors);
     if (FAILED(hr)) {
       if (errors) std::fwrite(errors->GetBufferPointer(), 1, errors->GetBufferSize(), stderr);
