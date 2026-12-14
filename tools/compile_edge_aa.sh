@@ -5,8 +5,10 @@
 # writes bytecode that Windows' Direct3D 9 rejects.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-tool="$root/tools/edge_aa_compile.exe"
-trap 'rm -f "$tool"' EXIT HUP INT TERM
+tool_dir=$(mktemp -d "$root/tools/.edge-aa.XXXXXX")
+tool="$tool_dir/edge_aa_compile.exe"
+trap 'rm -f "$tool"; rmdir "$tool_dir"' EXIT
+trap 'exit 1' HUP INT TERM
 i686-w64-mingw32-g++ -std=c++17 -O2 -Wall -Wextra -static "$root/tools/edge_aa_compile.cpp" \
   -o "$tool"
 case $(uname -s) in

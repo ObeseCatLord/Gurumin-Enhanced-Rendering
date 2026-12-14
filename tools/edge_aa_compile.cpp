@@ -48,9 +48,9 @@ static bool emit(ID3DBlob *blob, const char *name, std::ofstream &out) {
   for (size_t i = 0; i < count; ++i) {
     char item[8];
     std::snprintf(item, sizeof(item), "0x%02X", unsigned(bytes[i]));
-    out << item << (i + 1 == count ? "" : ",");
-    if ((i + 1) % 12 == 0 && i + 1 != count) out << "\n  ";
-    else out << " ";
+    out << item;
+    if (i + 1 != count)
+      out << ((i + 1) % 12 == 0 ? ",\n  " : ", ");
   }
   out << "\n};\ninline constexpr unsigned " << name << "Size = " << count << ";\n\n";
   return bool(out);
@@ -64,7 +64,10 @@ int main(int argc, char **argv) {
   std::ifstream input(argv[1], std::ios::binary);
   const std::string source((std::istreambuf_iterator<char>(input)),
                            std::istreambuf_iterator<char>());
-  if (!input.good() && !input.eof()) return 2;
+  if (source.empty() || input.bad()) {
+    std::fprintf(stderr, "Cannot read shader source: %s\n", argv[1]);
+    return 2;
+  }
   HMODULE compiler = LoadLibraryA("d3dcompiler_43.dll");
   using Compile = HRESULT (WINAPI *)(const void *, SIZE_T, const char *,
       const D3D_SHADER_MACRO *, ID3DInclude *, const char *, const char *, UINT,
@@ -73,7 +76,11 @@ int main(int argc, char **argv) {
   Compile compile = nullptr;
   static_assert(sizeof(compile) == sizeof(rawCompile), "function pointer size");
   std::memcpy(&compile, &rawCompile, sizeof(compile));
-  if (!compile) { if (compiler) FreeLibrary(compiler); return 2; }
+  if (!compile) {
+    std::fprintf(stderr, "Cannot load D3DCompile from Microsoft d3dcompiler_43.dll.\n");
+    if (compiler) FreeLibrary(compiler);
+    return 2;
+  }
   const char *entries[] = {"EdgeAALow", "EdgeAAHigh"};
   const char *names[] = {"low", "high"};
   const char *presets[] = {"12", "39"};
