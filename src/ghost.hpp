@@ -236,7 +236,7 @@ static bool nodeDrawn(const char *node, unsigned mode, const float *world, float
     log("Ghost: node %08x name=%.40s mode=%u tree=%d skinned=%d face=%d at %.0f,%.0f", key, node,
         mode, hangsFromParin(node), skinnedToParin(node), parinFaceMesh(node), horizontal, height);
   }
-  if (recording() && frameNodes.size() < 255) {
+  if (recording() && frameNodes.size() < gurumin::GhostMaxNodes) {
     GhostNode entry;
     entry.key = key;
     entry.world = gurumin::packWorldMatrix(world);

@@ -153,6 +153,26 @@ static void testRecordingPlayback() {
   assert(broken.load(file, nullptr) && broken.endTime() < 4);
 }
 
+static void testOversizedCompressedBlock() {
+  auto file = ghostFileHeader();
+  std::string lastMap;
+  auto block = encodeGhostBlock({sampleAt(0, "mp_0C0", 0)}, lastMap,
+                                [](const auto &) { return std::vector<uint8_t>{0}; });
+  const uint32_t oversized = GhostMaxRawBlockBytes + 1;
+  memcpy(block.data(), &oversized, sizeof(oversized));
+  file.insert(file.end(), block.begin(), block.end());
+
+  GhostRecording recording;
+  bool decompressed = false;
+  bool loaded = recording.load(std::move(file), [&](const auto *, size_t, size_t, auto &) {
+    decompressed = true;
+    return false;
+  });
+  GhostSample pose;
+  assert(!recording.poseAt(0, pose));
+  assert(!loaded && recording.empty() && recording.visits().empty() && !decompressed);
+}
+
 static void testRaceRules() {
   double difference = 0;
   // Whole run: 2 s behind the ghost's entry into this area.
@@ -181,6 +201,7 @@ int main() {
   testSamplesRoundTrip();
   testPoseBetween();
   testRecordingPlayback();
+  testOversizedCompressedBlock();
   testRaceRules();
   testPlaybackTime();
   puts("Ghost recording checks passed");

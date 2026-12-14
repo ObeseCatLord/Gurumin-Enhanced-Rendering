@@ -1,6 +1,9 @@
 # Changelog
 
-## 1.21.0 — 2026-12-13
+## 1.21.0 — 2026-12-14
+
+- **Shared ghost playback.** Blocks that declare more data than the recording
+  format permits are rejected before decompression.
 
 - **Outfit colours.** *Outfit colours* under *Parin's costumes* in More
   settings: rotate the hues of Parin's costume or make it pastel, vivid, dark
