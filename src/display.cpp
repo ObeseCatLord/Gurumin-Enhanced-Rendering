@@ -2403,7 +2403,8 @@ static void applyModernResolution(IDirect3D9 *d) {
   // supersampling a larger back buffer into a borderless one.
   if (vrSession)
     game<int>(0x1de4c40) = 0;
-  if (!vrSession && modernSettings.renderScale > 100 && game<int>(0x1de4c40)) {
+  const bool supersample = gurumin::useDesktopSupersampling(modernSettings.renderScale, vrSession);
+  if (supersample && game<int>(0x1de4c40)) {
     game<int>(0x1de4c40) = 0;
     log("Supersampling: borderless window instead of exclusive fullscreen");
   }
@@ -2437,9 +2438,7 @@ static void applyModernResolution(IDirect3D9 *d) {
     log("Borderless mode exceeds desktop; using visible desktop bounds");
   }
   supersampling::windowWidth = supersampling::windowHeight = 0;
-  if (vrSession && modernSettings.renderScale > 100)
-    log("Supersampling: VR eye scale requested %d%% (subject to VRMaxEyeSize)", modernSettings.renderScale);
-  if (modernSettings.renderScale > 100 && !fullscreen && !vrSession) {
+  if (supersample && !fullscreen) {
     auto scaled = supersampling::renderSize(effective);
     if (std::max(scaled.width, scaled.height) <= std::min(maxEdge, 8192)) {
       supersampling::windowWidth = unsigned(effective.width);

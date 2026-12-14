@@ -267,8 +267,7 @@ static void vrStart() {
   if (started || launcherWindow)
     return;
   started = true;
-  vrSession = supported && !gurumin::commandLineRequestsFlat(GetCommandLineA()) &&
-              (modernSettings.vrEnabled || gurumin::commandLineRequestsVr(GetCommandLineA()));
+  vrSession = supported && gurumin::vrRequested(modernSettings.vrEnabled, GetCommandLineA());
   if (!vrSession)
     return;
   loadVrConfig();
@@ -338,10 +337,7 @@ static void vrStart() {
     height = cachedHeight ? cachedHeight : 2048;
     log("VR runtime size not yet available; using %ux%u", width, height);
   }
-  // A late runtime has not supplied its limits yet. Do not upscale a
-  // cached or default size on that launch.
-  auto size = gurumin::vr::scaledEye({width, height}, recommendedWidth ? modernSettings.renderScale : 100,
-                                     vrConfig.maxEye, runtime);
+  auto size = gurumin::vr::fitEye({width, height}, vrConfig.maxEye, runtime);
   vrEyeWidth = size.width;
   vrEyeHeight = size.height;
   // The side-by-side pass is the game's output; the HUD keeps its 4:3 canvas.

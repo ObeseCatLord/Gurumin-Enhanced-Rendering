@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **VR resolution.** VR follows the eye size recommended by SteamVR or the
+  active OpenXR runtime. The launcher disables desktop supersampling for
+  VR and keeps the saved percentage for flat play.
+
 ## 1.22.0 — 2026-12-14
 
 - **VR speedrun and progress.** Use the timer, Ghost Parin, collection

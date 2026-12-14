@@ -16,12 +16,14 @@ static float det3(const float *m) {
          m[2] * (m[4] * m[9] - m[5] * m[8]);
 }
 int main() {
-  auto scaled = scaledEye({896, 1007}, 150, 3072, {4096, 4096});
-  assert(scaled.width == 1344 && scaled.height == 1510);
-  scaled = scaledEye({1600, 1800}, 200, 3072, {2000, 2600});
-  assert(scaled.width == 2000 && scaled.height == 2250);
-  scaled = scaledEye({1800, 1800}, 200, 3072, {4096, 4096});
-  assert(scaled.width == 3072 && scaled.height == 3072);
+  auto eyeSize = fitEye({1600, 1800}, 3072, {4096, 4096});
+  assert(eyeSize.width == 1600 && eyeSize.height == 1800);
+  eyeSize = fitEye({896, 1007}, 3072, {4096, 4096});
+  assert(eyeSize.width == 896 && eyeSize.height == 1006);
+  eyeSize = fitEye({3200, 3600}, 3072, {2000, 2600});
+  assert(eyeSize.width == 2000 && eyeSize.height == 2250);
+  eyeSize = fitEye({3600, 3600}, 3072, {4096, 4096});
+  assert(eyeSize.width == 3072 && eyeSize.height == 3072);
   Rig rig;
   rig.resetFraming();
   rig.anchor = {1000, -500, 30};

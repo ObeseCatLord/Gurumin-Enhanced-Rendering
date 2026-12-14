@@ -128,11 +128,11 @@ somewhere safe. Settings that need a restart stay in the launcher.
 scales each frame down, which smooths edges, thin lines and shimmering detail
 far better than FXAA. At 200% a 1080p window is rendered at 4K, so it needs a
 fast GPU. It works windowed or borderless; exclusive fullscreen opens as a
-borderless window of the same size instead. In VR the same percentage applies to
-each eye's recommended resolution, capped by `VRMaxEyeSize` and both eyes'
-OpenXR limits. Start the runtime before the game to use supersampling.
-If the runtime responds late, the game uses the cached or default size
-without extra scaling.
+borderless window of the same size instead. In VR, set the rendering resolution in
+SteamVR or your OpenXR runtime. The game uses the runtime's recommended
+eye size at startup, subject to `VRMaxEyeSize` and swapchain limits.
+If the runtime responds late, the game uses the cached or default size.
+Desktop supersampling is ignored in either case.
 INI key: `RenderScale` (100, 150 or 200).
 
 **Shadow edges**: *Soft* and *Softer* blur each character shadow before the
@@ -823,7 +823,7 @@ before or after the game; the mod launches its small OpenXR host
 The HUD floats in front of you and follows your head with a soft lag; menus,
 the title and loading screens appear on a larger virtual screen. Both eyes are
 rendered in a single pass of the game's scene. Advanced options (scale, rig
-distance and height, snap turning, render scale, HUD size) are listed in
+distance and height, snap turning, eye size limit, HUD size) are listed in
 `GuruminModern.ini`.
 
 **Speedrun and progress in VR.** Hold both stick clicks to open settings.

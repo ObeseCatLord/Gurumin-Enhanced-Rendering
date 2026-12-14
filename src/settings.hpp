@@ -294,6 +294,9 @@ inline bool commandLineRequestsFlat(const char *line) {
   static const char *const words[] = {"-novr", "--novr", "/novr", "-flat", "--flat", nullptr};
   return commandLineHasFlag(line, words);
 }
+inline bool vrRequested(bool enabled, const char *line) {
+  return !commandLineRequestsFlat(line) && (enabled || commandLineRequestsVr(line));
+}
 // VR default: an explicit saved choice wins (saved 0/1; -1 when absent);
 // otherwise VR is on only on a Steam Frame.
 inline bool vrEnabledByDefault(int saved, bool steamFrame) {
@@ -340,6 +343,9 @@ inline bool validSharpTextSize(int percent) {
     if (size == percent)
       return true;
   return false;
+}
+inline bool useDesktopSupersampling(int percent, bool vrSession) {
+  return !vrSession && percent > 100;
 }
 inline bool validRenderScale(int percent) {
   return percent == 100 || percent == 150 || percent == 200;

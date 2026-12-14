@@ -9,9 +9,11 @@
 namespace gurumin::vr {
 // Preserve aspect ratio and even dimensions within both eyes' swapchain caps.
 struct EyeSize { unsigned width, height; };
-inline EyeSize scaledEye(EyeSize recommended, unsigned percent, unsigned limit, EyeSize runtime) {
-  float scale = std::min({percent / 100.f, float(std::min(limit, runtime.width)) / recommended.width,
-                          float(std::min(limit, runtime.height)) / recommended.height});
+// The runtime already applies the user's VR resolution setting. Only shrink
+// its recommendation when necessary to fit the game or swapchain limits.
+inline EyeSize fitEye(EyeSize recommended, unsigned limit, EyeSize runtime) {
+  double scale = std::min({1.0, double(std::min(limit, runtime.width)) / recommended.width,
+                           double(std::min(limit, runtime.height)) / recommended.height});
   return {std::max(512u, unsigned(recommended.width * scale) & ~1u),
           std::max(512u, unsigned(recommended.height * scale) & ~1u)};
 }

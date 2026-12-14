@@ -732,10 +732,17 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6121,"Texture packs (default)",1,launcherDraft.textures);
     choice(6121,"Texture packs + export game textures",2,launcherDraft.textures);
     choice(6121,"Off",0,launcherDraft.textures);
-    // Supersampling: render larger than the window and scale down.
-    choice(6122,"Off (default)",100,launcherDraft.renderScale);
-    choice(6122,"150% (needs a fast GPU)",150,launcherDraft.renderScale);
-    choice(6122,"200% (needs a very fast GPU)",200,launcherDraft.renderScale);
+    // Use the live checkbox before the main dialog has committed its draft.
+    // Keep the desktop choice as item data so Apply preserves it in VR.
+    bool vrChecked = SendMessageA(vrCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    if (gurumin::vrRequested(vrChecked, GetCommandLineA())) {
+      choice(6122,"Controlled by OpenXR",launcherDraft.renderScale,launcherDraft.renderScale);
+      EnableWindow(GetDlgItem(window,6122),FALSE);
+    } else {
+      choice(6122,"Off (default)",100,launcherDraft.renderScale);
+      choice(6122,"150% (needs a fast GPU)",150,launcherDraft.renderScale);
+      choice(6122,"200% (needs a very fast GPU)",200,launcherDraft.renderScale);
+    }
     choice(6123,"Sharp (default)",0,launcherDraft.shadowSoftness);
     choice(6123,"Soft",1,launcherDraft.shadowSoftness);
     choice(6123,"Softer",2,launcherDraft.shadowSoftness);
@@ -800,7 +807,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                gurumin::sameNoCase((*names)[i].c_str(),current)?int(i)+1:-1);
     }
     control("STATIC","Costume looks and outfit colours change how Parin looks, not her stats. "
-            "Supersampling works in a window or borderless, not exclusive fullscreen. "
+            "Supersampling is for flat play. Set VR resolution in OpenXR or SteamVR. "
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
             "Speedrun and Ghost Parin: see speedrun\\README.txt. F8 in game shows the "
