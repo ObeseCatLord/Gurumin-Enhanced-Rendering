@@ -166,6 +166,10 @@ static void loadModernSettings() {
   int ghostParin = read("GhostParin", gurumin::GhostOff);
   if (gurumin::validGhostMode(ghostParin))
     modernSettings.ghostParin = ghostParin;
+  int tracker = read("CollectionTracker", gurumin::CollectionOff);
+  if (gurumin::validCollectionTracker(tracker))
+    modernSettings.collectionTracker = tracker;
+  modernSettings.playStatistics = read("PlayStatistics", 0) != 0;
   int parinSize = read("ParinSize", gurumin::ParinSizeNormal);
   if (gurumin::validParinSize(parinSize))
     modernSettings.parinSize = parinSize;
@@ -310,6 +314,8 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("SpeedrunTimer", s.speedrunTimer);
     write("SpeedrunSplits", s.speedrunSplits);
     write("GhostParin", s.ghostParin);
+    write("CollectionTracker", s.collectionTracker);
+    write("PlayStatistics", s.playStatistics);
     write("ParinSize", s.parinSize);
     write("Gravity", s.gravity);
     write("OneHitKills", s.oneHitKills);
@@ -568,7 +574,7 @@ static std::vector<std::string> installedGhosts() {
   return names;
 }
 // More settings: combo rows are 6110 + row, their labels 6140 + row.
-constexpr int MoreSettingsRows = 27, ManageModsButton = 6168, MoreSettingsNotes = 6169,
+constexpr int MoreSettingsRows = 29, ManageModsButton = 6190, MoreSettingsNotes = 6191,
               MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -594,19 +600,19 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "Shadow edges", "Size", "Edge", "Mod files",
                             "Text language", "Voice language", "Timer", "Splits",
                             "Parin's size", "Gravity", "Enemies", "Damage taken",
-                            "Ghost Parin", "Race against"};
+                            "Ghost Parin", "Race against", "Collection", "Play statistics"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
         {"Text", 0, {10, 14, 15}},
         {"Language", 0, {17, 18}},
-        {"Speedrun", 0, {19, 20, 25, 26}},
+        {"Speedrun and progress", 0, {19, 20, 25, 26, 27, 28}},
         {"Parin's costumes", 1, {7, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
         {"Mutators", 1, {21, 22, 23, 24}},
     };
-    constexpr int ColumnWidth = 274, RowHeight = 18;
+    constexpr int ColumnWidth = 274, RowHeight = 17;
     int columnBottom[2] = {6, 6};
     for (size_t g = 0; g < sizeof(groups) / sizeof(groups[0]); ++g) {
       const Group &group = groups[g];
@@ -736,6 +742,11 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     for(size_t i=0;i<otherGhosts.size();++i)
       choice(6136,otherGhosts[i].c_str(),int(i)+1,
              gurumin::sameNoCase(otherGhosts[i].c_str(),launcherDraft.ghostFile)?int(i)+1:-1);
+    choice(6137,"Off (default)",gurumin::CollectionOff,launcherDraft.collectionTracker);
+    choice(6137,"Show at each area entry",gurumin::CollectionAtAreaEntry,launcherDraft.collectionTracker);
+    choice(6137,"Always shown",gurumin::CollectionAlways,launcherDraft.collectionTracker);
+    choice(6138,"Off (default)",0,launcherDraft.playStatistics);
+    choice(6138,"Count (stats folder)",1,launcherDraft.playStatistics);
     choice(6131,"Normal (default)",gurumin::ParinSizeNormal,launcherDraft.parinSize);
     choice(6131,"Tiny",gurumin::ParinSizeTiny,launcherDraft.parinSize);
     choice(6131,"Giant",gurumin::ParinSizeGiant,launcherDraft.parinSize);
@@ -766,11 +777,12 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
-            "Speedrun and Ghost Parin: see speedrun\\README.txt. "
+            "Speedrun and Ghost Parin: see speedrun\\README.txt. F8 in game shows the "
+            "collection and play statistics. "
             "Mutators change the game's rules; they also apply in the F9 menu. "
             "Changes apply when you accept the main settings window.",
-            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,86);
-    int buttons = std::max(columnBottom[0], columnBottom[1] + 90);
+            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,100);
+    int buttons = std::max(columnBottom[0], columnBottom[1] + 104);
     control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
     control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
     return TRUE;
@@ -806,7 +818,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validParinSize(values[21]) || !gurumin::validGravity(values[22]) ||
        values[23]<0 || values[23]>1 || !gurumin::validDamageTaken(values[24]) ||
        !gurumin::validGhostMode(values[25]) ||
-       values[26]<0 || values[26]>int(otherGhosts.size()))
+       values[26]<0 || values[26]>int(otherGhosts.size()) ||
+       !gurumin::validCollectionTracker(values[27]) || values[28]<0 || values[28]>1)
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -832,6 +845,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.oneHitKills=values[23];
     launcherDraft.damageTaken=values[24];
     launcherDraft.ghostParin=values[25];
+    launcherDraft.collectionTracker=values[27];
+    launcherDraft.playStatistics=values[28];
     snprintf(launcherDraft.ghostFile,sizeof(launcherDraft.ghostFile),"%s",
              values[26] ? otherGhosts[values[26]-1].c_str() : "");
     snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",

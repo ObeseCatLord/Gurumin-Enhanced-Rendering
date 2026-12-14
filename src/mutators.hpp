@@ -67,9 +67,15 @@ static void afterActorUpdate(char *actor) {
   giveBackGravity(actor);
 }
 
+// Play statistics (collection.hpp) hear about each hit: health before and after.
+static void (*damageListener)(int healthBefore, int healthAfter);
+
 static int __cdecl takeDamageHook(int damage) {
-  return nativeTakeDamage(
-      gurumin::damageTaken(damage, modernSettings.damageTaken, game<int>(PlayerHealthRva)));
+  int healthBefore = game<int>(PlayerHealthRva);
+  int result = nativeTakeDamage(gurumin::damageTaken(damage, modernSettings.damageTaken, healthBefore));
+  if (damageListener)
+    damageListener(healthBefore, game<int>(PlayerHealthRva));
+  return result;
 }
 
 static bool writeCode(uintptr_t rva, const unsigned char (&bytes)[2]) {
@@ -89,12 +95,22 @@ static bool hookFunction(uintptr_t rva, void *hook, void **native) {
   return MH_CreateHook(target, hook, native) == MH_OK && MH_EnableHook(target) == MH_OK;
 }
 
+// Shared with the play statistics, which can need it with every mutator off.
+static bool installDamageHook() {
+  static bool tried;
+  if (!tried) {
+    tried = true;
+    damageHooked = hookFunction(TakeDamageRva, reinterpret_cast<void *>(takeDamageHook),
+                                reinterpret_cast<void **>(&nativeTakeDamage));
+  }
+  return damageHooked;
+}
+
 static void install() {
   hooksTried = true;
   sizeHooked = hookFunction(SetRotationRva, reinterpret_cast<void *>(setRotationHook),
                             reinterpret_cast<void **>(&nativeSetRotation));
-  damageHooked = hookFunction(TakeDamageRva, reinterpret_cast<void *>(takeDamageHook),
-                              reinterpret_cast<void **>(&nativeTakeDamage));
+  installDamageHook();
   actor_update::afterUpdate = afterActorUpdate;
   updateHooked = actor_update::install();
   // Only patch the expected instruction (both builds have it; anything else

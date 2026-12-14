@@ -10,6 +10,16 @@
 - **Ghost racing.** Race another player's ghost: drop their `.ghost` file in
   `speedrun\ghosts` and pick it under *Race against*. On every area entry a
   panel shows how far ahead or behind the ghost you are.
+- **Collection tracker.** *Collection* under *Speedrun and progress* in More settings and
+  the F9 menu: chests opened in this area and overall, dungeons cleared, S
+  ranks, and your best rank and time in the current dungeon, read from your
+  save. Shown at each area entry or always.
+- **Play statistics.** *Play statistics* under *Speedrun and progress*: lifetime counts of
+  time playing, enemies defeated, chests opened, damage taken, game overs,
+  extra lives, money earned and spent, areas entered and distance walked, in
+  `stats\play statistics.ini`. F8 shows them with the collection in a larger
+  panel. The tracker and the statistics panel are tested on Steam and GOG;
+  the enemy, damage, money and chest counters are not yet seen in play.
 
 ## 1.19.0 — 2026-12-13
 

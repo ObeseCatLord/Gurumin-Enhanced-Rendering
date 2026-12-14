@@ -1496,3 +1496,25 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
 - Steam, delay test (GURUMIN_GHOST_DELAY=1.5, from memory): a see-through
   Parin 1.5 s behind, body and head. GOG: a run recorded about 5 KB/s (LZNT1
   blocks), the next run loaded it and drew the ghost from the file.
+
+## 2026-12-13: Collection tracker and play statistics
+
+- Trigger table: g_game.triggers (0xc97d1c, 0xc8 bytes a row, count at
+  0xd3dd5c) holds every map's #MapEventTrigger rows once loaded (3321 rows on
+  Steam and GOG). Row layout: map, flags[4], event, name[16] at +0x18, values
+  at +0x28; the first try left out the event int and read every name empty.
+- Chests (ABOX): values[6] is the flag; map setup arms it with
+  ((item << 8 | count) << 5) | 1 when it is 0, and opening sets bit 31
+  (gimmick_use). 65 permanent chests after removing the refilling 3600-3949.
+- Dungeon records (flag pairs from 1200): A = enemies/chests/jars, B =
+  minutes/seconds/game overs/rank; the user's save decodes to sensible times
+  (for example 5:59, rank 6 = S++).
+- GOG: the two trigger addresses are only reached through computed
+  addresses, so the table generator flagged them; the g_game block sits 0x2090
+  lower like its script flags (HAND_CHECKED), confirmed by the same 3321 rows
+  and 65 chests on GOG.
+- Crash on GOG at the first frame: std::wstring(statsPath().begin(),
+  statsPath().end()) took iterators of two different temporaries (worked on
+  Steam by luck). Fixed with a named string.
+- Distance counts only outside event scenes: the GOG intro walked Parin 20 m
+  in a cutscene.

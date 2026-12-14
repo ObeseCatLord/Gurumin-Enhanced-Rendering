@@ -37,6 +37,7 @@ version 1.4 from Steam or GOG.
 - [Languages and translations](#languages-and-translations)
 - [Speedrun timer](#speedrun-timer)
 - [Ghost Parin](#ghost-parin)
+- [Collection tracker and play statistics](#collection-tracker-and-play-statistics)
 - [Mutators](#mutators)
 - [VR mode](#vr-mode)
 - [Compatibility and limitations](#compatibility-and-limitations)
@@ -63,6 +64,8 @@ version 1.4 from Steam or GOG.
 - Language packs for text and voices, with drop-in plain-text translations.
 - A speedrun timer with splits and best-run comparison, plus a LiveSplit
   autosplitter, and Ghost Parin: race a see-through replay of your best run.
+- A collection tracker (chests, dungeon clears and ranks) and lifetime play
+  statistics.
 - Mutators: tiny or giant Parin, low or moon gravity, one-hit kills, double
   or one-hit damage.
 - The opening and credits videos show in game, with no codec to install.
@@ -681,6 +684,35 @@ with a pale blue tint and without depth writes. She is drawn in what Parin
 wears now; parts the recorded run did not have (after a costume, helmet or
 drill change) are left out.
 
+## Collection tracker and play statistics
+
+Under *Speedrun and progress* in More settings and in the F9 menu:
+
+- **Collection** (`CollectionTracker`): a small panel on the right with the
+  chests opened in this area and in the whole game, the dungeons cleared, how
+  many have an S rank or better, and in a dungeon your best rank and time
+  there. *Show at each area entry* (`1`) shows it for six seconds after you
+  enter an area (once its event scene ends); *Always shown* (`2`) keeps it up
+  outside event scenes. Chests count the game's permanent chests (65); the
+  ones that refill are left out. The numbers come from your save, so they
+  include what you found before installing the mod.
+- **Play statistics** (`PlayStatistics=1`): counts, for all your play
+  together, time playing, enemies defeated, chests opened, damage taken, game
+  overs, extra lives used, money earned and spent, areas entered and distance
+  walked (outside event scenes, at an estimated 100 units a metre). They are
+  kept in `stats\play statistics.ini`; delete it to start over.
+
+**F8** opens a larger panel in the middle of the screen with both (and this
+save's own play clock) until you press F8 again.
+
+How it works (`src/collection.hpp`, rules in `src/collection_rules.hpp`): the
+game loads every map's object rows at start; a chest row (`ABOX`) names its
+script flag, which the game arms with the chest's item when the map loads and
+marks (bit 31) when Parin opens it. Dungeon clears and records are script
+flags 2260-2292 and 1200-1263. Enemies defeated hook `Enemy_Defeat`; damage
+shares the mutators' hook on `Player_TakeDamage`; money, chests and distance
+are polled each frame.
+
 ## Mutators
 
 *Mutators* in More settings and in the F9 menu (where they change at once)
@@ -855,7 +887,8 @@ The fixture accepts stock executables or verified `.guruminfix-original`
 sidecars, works on temporary copies and never changes the live installation.
 The C++ tests are under `tests/` (build lines at the top of each file):
 `settings_test.cpp` covers the pure rules, `ghost_test.cpp` the ghost
-recording format and playback, `outfits_test.cpp` the `outfit.ini`
+recording format and playback, `collection_test.cpp` the collection
+tracker and play statistics rules, `outfits_test.cpp` the `outfit.ini`
 rules, `native_render_test.cpp` runs the proxy with a fake game image under
 Windows or Wine, and `mod_files_test.cpp` runs the mod files code on real
 folders, PSP voice folders included. `MODLOG.md` has the reverse-engineering and validation notes.

@@ -1492,6 +1492,7 @@ static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurf
 static void settingsOverlayInstall();
 static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel);
 static void ghostFrame(IDirect3DDevice9 *device, bool drawPanels);
+static void collectionFrame(IDirect3DDevice9 *device, bool drawPanels);
 static void mutatorsFrame();
 static void aviDecoderInstall();
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device);
@@ -1594,6 +1595,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
     settingsOverlayBeforePresent(d);
   speedrunBeforePresent(d, !vrSession);
   ghostFrame(d, !vrSession);
+  collectionFrame(d, !vrSession);
   mutatorsFrame();
   autotest::beforePresent(d);
   unicode_text::patchFontRecords();
@@ -2286,6 +2288,7 @@ static bool verifyExecutable() {
 #include "speedrun.hpp"
 #include "ghost.hpp"
 #include "mutators.hpp"
+#include "collection.hpp"
 #include "avi_decoder.hpp"
 static void padPollFilters(int *state) {
   autotest::applyInput(state);
@@ -2303,6 +2306,10 @@ static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel) {
 }
 static void aviDecoderInstall() { avi_decoder::install(); }
 static void ghostFrame(IDirect3DDevice9 *device, bool drawPanels) { ghost::frame(device, drawPanels); }
+static void collectionFrame(IDirect3DDevice9 *device, bool drawPanels) {
+  collection::frame(device, drawPanels);
+}
+static void collectionProcessExit() { collection::processExit(); }
 static bool ghostNodeDrawn(const char *node, unsigned mode, const float *world, float *ghostWorld) {
   return ghost::nodeDrawn(node, mode, world, ghostWorld);
 }
@@ -2526,5 +2533,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, void *) {
     installLauncherBootstrap();
     installModFilesBootstrap();
   }
+  if (why == DLL_PROCESS_DETACH && gameBase)
+    collectionProcessExit();
   return TRUE;
 }

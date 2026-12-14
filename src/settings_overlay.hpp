@@ -135,6 +135,14 @@ static void buildItems() {
     items.push_back(choiceItem("Ghost Parin", "GhostParin", s.ghostParin,
                                C{{gurumin::GhostOff, "Off"}, {gurumin::GhostWholeRun, "Whole run"},
                                  {gurumin::GhostEachArea, "Each area"}}));
+  if (!vrSession) {
+    items.push_back(choiceItem("Collection tracker", "CollectionTracker", s.collectionTracker,
+                               C{{gurumin::CollectionOff, "Off"},
+                                 {gurumin::CollectionAtAreaEntry, "At area entry"},
+                                 {gurumin::CollectionAlways, "Always"}}));
+    items.push_back(choiceItem("Play statistics", "PlayStatistics", s.playStatistics,
+                               C{{0, "Off"}, {1, "Count"}}));
+  }
   items.push_back(choiceItem("Parin's size", "ParinSize", s.parinSize,
                              C{{gurumin::ParinSizeNormal, "Normal"}, {gurumin::ParinSizeTiny, "Tiny"},
                                {gurumin::ParinSizeGiant, "Giant"}}));
