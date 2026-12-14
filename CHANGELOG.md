@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.20.0 — 2026-12-13
 
 - **Ghost Parin.** *Ghost Parin* under *Speedrun* in More settings and the
   F9 menu: a see-through Parin replays your best finished run (or your last
