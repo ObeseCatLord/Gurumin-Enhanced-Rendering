@@ -18,12 +18,11 @@ version 1.4 from Steam or GOG.
 
 1. Install a fresh copy of Gurumin from Steam or GOG.
 2. Install this mod (see [Install](#install)).
-3. Optional: the PSP-only outfits, with
-   [English](https://www.mediafire.com/file/njpt5i7l36fwwnp/Gurumin_PSP_Outfits_ENG.zip/file) or
-   [Japanese](https://www.mediafire.com/file/cfdv3526znwlg8t/Gurumin_PSP_Outfits_JP.zip/file) voices.
+3. Optional: the [PSP-only outfits.](https://www.mediafire.com/file/4zvebsx8z5abf3q/%2521PSP_Outfits_%2528needs_Enhanced_Render_mod%2529.zip/file)
 4. Optional: [Tenome's Gurumin mods](https://github.com/Tenome/Gurumin-Modding/releases):
    script fixes, Japanese voice acting and other enhancements.
-5. Play.
+5. Optional: Install a [language pack](https://www.mediafire.com/folder/rn7i8n2kbhlat/Other+Languages) to play in Japanese, Chinese, Korean, or French (text or dub might not be available).
+6. Play.
 
 ## Contents
 
