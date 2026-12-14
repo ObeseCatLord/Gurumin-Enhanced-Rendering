@@ -1,16 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.21.1 — 2026-12-14
 
 - **FXAA works on Windows.** Windows' Direct3D 9 rejected the FXAA shaders
   (they were compiled with Wine's built-in compiler), so *Anti-aliasing* fell
   back to the plain image without a word. The shaders are now compiled with
   Microsoft's compiler.
-
-## 1.21.0 — 2026-12-14
-
 - **Shared ghost playback.** Blocks that declare more data than the recording
-  format permits are rejected before decompression.
+  format permits are rejected before decompression, so a damaged `.ghost`
+  file can no longer exhaust memory.
+
+## 1.21.0 — 2026-12-13
 
 - **Outfit colours.** *Outfit colours* under *Parin's costumes* in More
   settings: rotate the hues of Parin's costume or make it pastel, vivid, dark
