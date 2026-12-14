@@ -180,6 +180,9 @@ static void loadModernSettings() {
   modernSettings.outfitHue = read("OutfitHue", 0);
   modernSettings.outfitSaturation = read("OutfitSaturation", 100);
   modernSettings.outfitBrightness = read("OutfitBrightness", 100);
+  int rankMeter = read("RankMeter", gurumin::RankMeterOff);
+  if (gurumin::validRankMeter(rankMeter))
+    modernSettings.rankMeter = rankMeter;
   int parinSize = read("ParinSize", gurumin::ParinSizeNormal);
   if (gurumin::validParinSize(parinSize))
     modernSettings.parinSize = parinSize;
@@ -332,6 +335,7 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("OutfitHue", s.outfitHue);
     write("OutfitSaturation", s.outfitSaturation);
     write("OutfitBrightness", s.outfitBrightness);
+    write("RankMeter", s.rankMeter);
     write("ParinSize", s.parinSize);
     write("Gravity", s.gravity);
     write("OneHitKills", s.oneHitKills);
@@ -590,7 +594,7 @@ static std::vector<std::string> installedGhosts() {
   return names;
 }
 // More settings: combo rows are 6110 + row, their labels 6300 + row.
-constexpr int MoreSettingsRows = 31, ManageModsButton = 6190, MoreSettingsNotes = 6191,
+constexpr int MoreSettingsRows = 32, ManageModsButton = 6190, MoreSettingsNotes = 6191,
               MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -616,13 +620,13 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "Shadow edges", "Size", "Edge", "Mod files",
                             "Text language", "Voice language", "Timer", "Splits",
                             "Parin's size", "Gravity", "Enemies", "Damage taken",
-                            "Ghost Parin", "Race against", "Collection", "Play statistics", "Randomizer", "Outfit colours"};
+                            "Ghost Parin", "Race against", "Collection", "Play statistics", "Randomizer", "Outfit colours", "Rank meter"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
         {"Text", 0, {10, 14, 15}},
         {"Language", 0, {17, 18}},
-        {"Speedrun and progress", 0, {19, 20, 25, 26, 27, 28}},
+        {"Speedrun and progress", 0, {19, 20, 25, 26, 27, 28, 31}},
         {"Parin's costumes", 1, {7, 30, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
@@ -767,6 +771,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       choice(6140,preset==0?"Original (default)":gurumin::outfitColourPresets()[preset].name,preset,
              launcherDraft.outfitColours);
     choice(6140,"Custom (OutfitHue... in the INI)",gurumin::OutfitColoursCustom,launcherDraft.outfitColours);
+    choice(6141,"Off (default)",gurumin::RankMeterOff,launcherDraft.rankMeter);
+    choice(6141,"In dungeon time runs",gurumin::RankMeterOn,launcherDraft.rankMeter);
     choice(6139,"Off (default)",gurumin::RandomizerOff,launcherDraft.randomizer);
     choice(6139,"Chests, drops and prices",gurumin::RandomizerOn,launcherDraft.randomizer);
     choice(6131,"Normal (default)",gurumin::ParinSizeNormal,launcherDraft.parinSize);
@@ -840,7 +846,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validGhostMode(values[25]) ||
        values[26]<0 || values[26]>int(otherGhosts.size()) ||
        !gurumin::validCollectionTracker(values[27]) || values[28]<0 || values[28]>1 ||
-       !gurumin::validRandomizer(values[29]) || !gurumin::validOutfitColours(values[30]))
+       !gurumin::validRandomizer(values[29]) || !gurumin::validOutfitColours(values[30]) ||
+       !gurumin::validRankMeter(values[31]))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -870,6 +877,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.playStatistics=values[28];
     launcherDraft.randomizer=values[29];
     launcherDraft.outfitColours=values[30];
+    launcherDraft.rankMeter=values[31];
     snprintf(launcherDraft.ghostFile,sizeof(launcherDraft.ghostFile),"%s",
              values[26] ? otherGhosts[values[26]-1].c_str() : "");
     snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",
@@ -892,7 +900,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=572; t->cy=422;
+  t->cx=572; t->cy=440;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);

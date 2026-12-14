@@ -142,6 +142,8 @@ static void buildItems() {
                                  {gurumin::CollectionAlways, "Always"}}));
     items.push_back(choiceItem("Play statistics", "PlayStatistics", s.playStatistics,
                                C{{0, "Off"}, {1, "Count"}}));
+    items.push_back(choiceItem("Rank meter", "RankMeter", s.rankMeter,
+                               C{{gurumin::RankMeterOff, "Off"}, {gurumin::RankMeterOn, "In dungeon runs"}}));
   }
   items.push_back(choiceItem("Parin's size", "ParinSize", s.parinSize,
                              C{{gurumin::ParinSizeNormal, "Normal"}, {gurumin::ParinSizeTiny, "Tiny"},

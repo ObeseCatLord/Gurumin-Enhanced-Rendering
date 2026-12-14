@@ -6,6 +6,11 @@
   settings: rotate the hues of Parin's costume or make it pastel, vivid, dark
   or grey, or set your own hue, saturation and brightness in the INI. Her
   skin, face and hair keep their colour.
+- **Live rank meter.** *Rank meter* under *Speedrun and progress* in More
+  settings and the F9 menu: during a dungeon's time run, a panel shows the
+  rank you would get now (C to S+++) and which parts earn their point:
+  enemies, chests and jars, game overs, finding everything, time, damage and
+  accuracy, against the dungeon's own goals.
 
 ## 1.20.0 — 2026-12-13
 

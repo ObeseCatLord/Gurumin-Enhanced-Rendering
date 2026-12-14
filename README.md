@@ -729,6 +729,28 @@ flags 2260-2292 and 1200-1263. Enemies defeated hook `Enemy_Defeat`; damage
 shares the mutators' hook on `Player_TakeDamage`; money, chests and distance
 are polled each frame.
 
+### Rank meter
+
+**Rank meter** (*Speedrun and progress* in More settings, and the F9 menu)
+shows a panel on the left during a dungeon's time run: the rank the result
+card would give if the run ended now, and each part of it. Green parts earn
+their point; red ones have missed it.
+
+- **Enemies** and **Chests and jars**: how many you have against the 90 %
+  goal; each goal is worth a point.
+- **Game overs**: any game over gives C.
+- **Find everything**: shown until every enemy, chest and jar of the
+  dungeon's goal is done. Only then do time, damage and accuracy count, one
+  point each.
+- **Time** against the dungeon's goal time, **Damage** against a fifth of
+  Parin's maximum health, **Accuracy** against the dungeon's goal (the game's
+  score: hits per attack, with a bonus for the other attack mode).
+
+The letters run C, B, A, A+, S, S+, S++, S+++, as on the result card. The
+formula is the game's own (`Script_ValueCommand`, result card); the goals
+are each dungeon's own values from `map.itm`. Chests and jars of the room you
+are in are counted the way the game counts them when you leave the room.
+
 ## Mutators
 
 *Mutators* in More settings and in the F9 menu (where they change at once)
@@ -930,7 +952,7 @@ sidecars, works on temporary copies and never changes the live installation.
 The C++ tests are under `tests/` (build lines at the top of each file):
 `settings_test.cpp` covers the pure rules, `ghost_test.cpp` the ghost
 recording format and playback, `randomizer_test.cpp` the randomizer
-rules, `outfit_colour_test.cpp` the outfit colours, `collection_test.cpp` the collection
+rules, `outfit_colour_test.cpp` the outfit colours, `rank_meter_test.cpp` the rank meter, `collection_test.cpp` the collection
 tracker and play statistics rules, `outfits_test.cpp` the `outfit.ini`
 rules, `native_render_test.cpp` runs the proxy with a fake game image under
 Windows or Wine, and `mod_files_test.cpp` runs the mod files code on real

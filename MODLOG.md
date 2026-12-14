@@ -1553,3 +1553,26 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
 - Checked in game (Steam, user's save, peach costume): char02b2/bs/bp
   recoloured at 180 degrees; the pink dress turned pale cyan, the peach ears
   stayed (skin guard), hair unchanged.
+
+2026-12-13 Live rank meter:
+- Formula: decomp value_command.cpp (JP Script_ValueCommand 0x101011b0, case
+  VALUE_SHOW_RESULT) = Steam FUN_005ff130 near 0x60053c. Points: 90 % enemies,
+  90 % chests+jars, game overs <= goal; if everything found: +1, time, damage
+  <= max health / 5, accuracy. Game over -> 0. Letters C B A A+ S S+ S++ S+++.
+- Thresholds: not a fixed table. The 0x92cc10 struct (JP 0x102169c0) is record
+  90 of the map record table (Steam VA 0x927210, JP 0x10210fc0, 0x100 each),
+  filled from the dungeon's "REG 00000090" lines in map.itm (row 0: enemies,
+  chests, jars; row 1: game overs, time m*100+s, -, accuracy). Meter
+  Corridor-type line: 30, 1, 50 / 0, 600, 5, 900.
+- Run values are script flags: 1000-1023 enemy bits, 1024 enemy total,
+  1036-1047 chest bits, 1048 total, 1060-1083 jar bits, 1084 total, 1094 run
+  map, 1096 room, 1097 game overs, 1098 clock start tick, 1099 damage, 1100
+  clock offset, 1103/1104 attacks, 1105 hits, 1107 record flag base; 436 = clock
+  stopped. 31 bits per word. Command 40001 clears 1000-1199 and sets the totals
+  (FUN_006420b0 per map); command 40002 (room exit, before the result) writes
+  the room's chest bits (o_002 gimmicks with their flag set) and jar bits (kind
+  0xb0 slots with AnimModel+0x280 = 0 or 1). The meter repeats 40002 read-only
+  for the current room.
+- Checked: panel and flag reads in town with GURUMIN_RANK_METER_DEMO (Steam
+  and GOG; GOG addresses from the generator, 43/176/107/8 references agree,
+  the model array "weak" by neighbours). Not yet seen in a real dungeon run.

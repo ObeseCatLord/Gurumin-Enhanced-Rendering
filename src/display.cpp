@@ -2292,6 +2292,7 @@ static bool verifyExecutable() {
 #include "mutators.hpp"
 #include "collection.hpp"
 #include "randomizer.hpp"
+#include "rank_meter.hpp"
 #include "avi_decoder.hpp"
 static void padPollFilters(int *state) {
   autotest::applyInput(state);
@@ -2311,6 +2312,7 @@ static void aviDecoderInstall() { avi_decoder::install(); }
 static void ghostFrame(IDirect3DDevice9 *device, bool drawPanels) { ghost::frame(device, drawPanels); }
 static void collectionFrame(IDirect3DDevice9 *device, bool drawPanels) {
   collection::frame(device, drawPanels);
+  rank_meter::frame(device, drawPanels);
 }
 static void collectionProcessExit() { collection::processExit(); }
 static void randomizerFrame() { randomizer::frame(); }
