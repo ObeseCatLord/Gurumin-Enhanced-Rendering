@@ -677,6 +677,19 @@ Runtime evidence (E: test install with the PSP Outfits mod, Leopard save):
   confirmed the sword and the Samurai lines with the Samurai Helm.
 - Test install files restored to their backed-up hashes afterwards.
 
+## 2026-12-10: costume file table, Script Fixes 10.20.2026
+
+- README gained a table of each costume's model, voice files, helmet and file
+  source, and the list of files the PSP features need.
+- Tenome Script Fixes release 10.20.2026 (PSP Outfits zip, map.itm sha1
+  f69b153f): SE rows 0-963 equal the installed Oct 28 map's; rows 964-1053 are
+  pspv1331..pspv1420; rows 1054-1099 are empty. The mod keeps existing pspv rows
+  and adds the 43 Kimono..Swimsuit rows from 1054, so the two do not overlap.
+- The PC wav folder also has vse23/24/25/28/29. In the PSP map these are the
+  PSP outfits' rows (vse28 1331-1345 Vampire, vse24 1356-1360 Samurai, vse25
+  1364-1375 Princess, vse23 1376-1390 Armor, vse29 1394-1405 Witch). They differ
+  from the pspv files (pspv1331 != vse28_00). Not used yet.
+
 ## 2026-12-10: PSP outfit voice setting, Samurai Sword name, locked labels
 
 - Voice language: PSP USA ISO `vag` (English) and `vag_jp` durations: vse28_00
@@ -1120,6 +1133,187 @@ feature. HD movies (2x/4x `.mmv`, gurumin-decomp
 `docs/MOVIES_HD.md`) are a follow-up: `.mmv` files already open through fopen
 (`3ddata\logo.mmv`), but larger frames need the movie decoder's size limits.
 
+2026-12-11: HD movies and the AVI videos
+
+- HD `.mmv` (src/movies.hpp): ported from gurumin-decomp `mod/src/movies.c` to the
+  EN addresses (MmvPlayer::Open 0x7a8f90, DrawToTexture 0x7a8ec0, Close 0x7a9860,
+  VideoSurface::CopyTo 0x7a3f90; memory at player +0x450). Test: `logo.mmv`
+  upscaled to 512x320 with 1-pixel stripes, put in `mod\hdtest`: log "logo.mmv
+  is HD x2", "texture 2048x1024 format 23 pool 2 -> 0"; the logo showed at its
+  usual size with the stripes resolved, and the main menu was normal afterwards.
+- AVIs: `op.avi` is XviD (XVID), `be.avi`/`ed.avi` are FMP4. Windows' Mpeg4s
+  Decoder DMO lists XVID/DX50/MP4S... but not FMP4. A test graph that connects
+  AVI Splitter directly to the DMO decodes all three (2698/3645/3081 frames);
+  frame 1000 against ffmpeg: 48.0 / 41.9 dB PSNR.
+- In game (PlayAVI, script builtin at 0x5ea2a4) with LAV installed: OpenFile
+  succeeds with LAV Video Decoder, but the stream stops after the first frame
+  and the game skips the video. With the DMO added to the graph before OpenFile
+  (src/avi_decoder.hpp, CoCreateInstance import -> IAMMultiMediaStream::OpenFile
+  hook): the video runs for its length and the frames reach the movie texture
+  (sampled pixels lit), but the screen stayed black: the scene-movie draw
+  (0x5d3194, sprite 0x78ae20 for mode 3) is never reached. The user also hears
+  the music but sees no video in their install. The DLL now copies the movie
+  texture (system memory, R5G6B5) into a managed texture and draws it
+  letterboxed before Present while `[0x91f534] == 3` and the stream is open.
+  Tested with a mod\ map.itm that plays `be.avi` and `op.avi` at New Game:
+  credits and the opening showed full screen (`op_sheet.png`).
+
+
+2026-12-11: Language packs (Japanese text and voices)
+- JP vs EN installs: 92 `3ddata\*.itm` (cutscene scripts), `bin\map.itm`,
+  `ddfont8.dat`/`ddfont8s.dat`, `it_107.iti`, `minigm.iti`, `test.dat`, 57 `.mmv`
+  and `op.avi` differ (text set, 156 files); 1162 `wav\*.itm` (voices, same
+  names). `bin\sound.itm` and `bin\gurumin.def` differ but are settings, not
+  language. No two files share a name, so the mod-file loader serves packs.
+- The EN game.exe runs the JP scripts and font unchanged: Japanese subtitles and
+  speaker names in the intro, JP voices (`build\autotest\jp2\sheet.png`). Menus,
+  difficulty help and button prompts are ASCII strings in the EN game.exe
+  (e.g. "Start New Game" at file offset 0x4494c0) and stay English.
+- The JP map gets the English Script Fix by a three-way line merge
+  (`tools/port_script_fixes.py`): of 2054 changes, code changes apply as they
+  are, reworded English lines keep the JP line, and the rest go through
+  `tools/script_fix_japanese.tsv` (translate or drop; the debug-room joke
+  scripts 1442 and 1444 stay JP). Re-encoded with itm_tool, the game accepts it
+  (the encoder reproduces the original JP map.itm byte for byte).
+- The font and map.itm load once, right after the launcher closes (log order),
+  so the launcher's text language applies; the F9 text row only saves it for
+  the next start, while voices switch at once.
+
+- Fix (1.10.1): the first pack copied every differing file, and the title
+  screen broke (logo blown up and cut off). Some 3ddata `.itm` are BMP pictures
+  (trailer type 0), not scripts: `menu3.itm`/`menu3a.itm` (title screen) are
+  twice the size in EN, as are `kb003s.itm`, `it_107.iti`, `minigm.iti`, the
+  boss, gym/home/lake/park and `mosbe` banners and the `part*.mmv` story movies.
+  The EN game.exe cuts them with EN coordinates. make_language_pack.py now
+  leaves out every picture whose size differs from the English one (30 files);
+  the 31 same-size pictures (speech balloons, window parts) stay. Title correct
+  and Japanese dialogue in `build\autotest\jp3`.
+
+2026-12-11: Ready-made language patches (make_language_pack.py --patch)
+- The user's Steam bin\map.itm is already a changed one; the merge needs the
+  original English map, so --english-map names it (with the game's changed map
+  only 6 of 2054 changes merged).
+- Patches checked in game (build\autotest\lang-*):
+  - Korean text (from the Korean release, with its own ddfont8.dat): Hangul
+    subtitles and a Korean title logo made at the English size. Works.
+  - French PSP dub as voices with English text: plays through the intro. Works.
+  - "French text": its map.itm is 94% Japanese lines (3422 of 3653) and its
+    cutscene scripts are the Japanese ones; the game stops at the title with it.
+  - Simplified Chinese text: GBK text, no font; the Shift-JIS font draws other
+    characters (磊・罄).
+- The Japanese text patch (Nov 2 2024) has a spare 3ddata\map.itm next to
+  bin\map.itm; the loader matches by name only, so the tool leaves out files
+  that are not in the folder of the game's file of that name.
+
+2026-12-11: Simplified Chinese (GBK) packs and the kanji width fix
+- The Steam Chinese patch's scripts are GBK; 59 of its 76 scripts also keep
+  Japanese Shift-JIS lines: the cutscene editor's labels (`##0476,---,2,ｸﾛｽﾌｪｰﾄﾞ`,
+  `カメラ揺れ`), which are valid GBK by chance. make_language_pack.py
+  `--encoding gbk` keeps lines the English file has, `##....,---,` labels and
+  lines that read as Shift-JIS with kana, and turns the rest into Shift-JIS.
+  610 characters Shift-JIS lacks get spare codes, written to the pack's
+  `text\characters.tsv` (the mod loads `languages\<text language>\text\
+  characters.tsv` after the game's own). A pack can also use the kanji codes
+  0x889f-0x9ffc its text does not use, for more than the 628 free codes.
+- Drawing them into the 16x17 bitmap font: bold MS PGothic smears its
+  embedded bitmaps (啊 became a blob), and YaHei at the cell height is small
+  (库). Wide characters (>= U+2E80) are now drawn regular at a 16-pixel em
+  (SimSun first, whose bitmaps have 1-pixel strokes, then YaHei, MS PGothic,
+  Malgun Gothic), centred in 15 columns and rows 0-13.
+- Game bug found on the way: the glyph blit 0x7a3720 gives the digit width
+  (+0x2398) to codes whose stored value (trail byte high) is 0x4f82-0x5882,
+  meant for the full-width digits 0x824f-0x8258, but it also takes every
+  character with trail byte 0x50-0x57 (天 0x9356), so those were 10 texels
+  wide and cut off, in Japanese too. Sharp text saw the different width and
+  fell back to the bitmap ("layout mismatch", 5 texels per line). The DLL
+  rewrites the 16-byte test at 0x7a3816 to also want the lead byte 0x82
+  (checked against the original bytes first).
+
+## 2026-12-11: PSP outfits without the DLL, custom outfits
+
+Static evidence (the PSP Outfits dinput8.dll, MinGW with DWARF; its function
+names: helper, equip, reload, voice, resourcePath, nameMap, refreshVoiceProfile,
+voiceTableReady, supported, costumePatches):
+- Exe gate: file size 0x5c0000 and SHA-256 4a27c727... after resetting the five
+  resolution immediates and the "1920 x 1080" label (the stock file passes).
+- Hooks: KaguTest 0x5fd1b0 (99022,n awards outfit 13+n: unlock bit n+10 through
+  the game's 99992, ch[440]=1 "new clothes", no call of the original; after
+  99993, ch[432..436] = unlock bits 10..14 and ch[437] = Santa date), equip
+  0x646bb0 and reload 0x603180 (player 0: 13..17 need bit costume-3, 18 needs
+  SeasonalEvent()==1; otherwise costume=0, anti-tamper copies refreshed by
+  0x5f4650, the loaded-variant byte 0x1488067 set to ~variant so the model
+  reloads; an equipped Santa takes the helmet off), voice 0x6e05d0, resource
+  path 0x7a31f0 and name map 0x7a5ca0 (as already documented).
+- Code patches: nine `cmp dword [costume],6` (7 bytes) become "6 or 14" (the
+  seven scope sites of ScopeChecks and the drill energy rules 0x5aa859,
+  0x5aabb3), the two ch[2501] sites 0x61762e (8 bytes) and 0x618ecf (9 bytes),
+  and the helmet refusal set at 0x5b2cfd gains 18. The game has no costume
+  range check or costume-indexed table; the unlock word is 16 bits (bit 15 free).
+
+Change:
+- outfit_rules.hpp (pure, tests/outfits_test.cpp): the PSP outfit table and
+  outfit.ini parsing (Number 13..63, Name, Model, Unlock, Tool=popon,
+  ToolModel, ToolName, Helmets=no, Voices, VoiceHelmet). outfits.hpp: reads
+  outfit.ini files found by mod_files (first folder wins), model presence,
+  dinput8.dll detection (its "Gurumin PSP Outfits" title).
+- psp_outfits.hpp: without that DLL, hooks KaguTest (99022, 99993 as the DLL)
+  and the model loader (an outfit that is locked, out of season, undefined or
+  missing its model is taken off), patches the eleven Popon checks (visual
+  sites follow the costume shown, the energy rules the equipped costume), and
+  hooks the resource path and name map on the stock functions. The helmet
+  rule reads an outfit with Helmets=no as the Swimsuit, which covers 0x5b2cfd.
+- costume.hpp: voice tables sized for 64 outfits, custom voice sets, outfit
+  models and tool names, any Tool=popon outfit takes the Samurai's paths.
+- Launcher look list: costumes 0..63 that have a name and a model; a look
+  number nothing defines gets its own item, so OK always has a selection.
+- tools/psp_outfits_to_mod.py: copies the PSP Outfits zip's game files into
+  mod\PSP Outfits (no DLL, nothing outside that folder).
+
+Runtime evidence (private game copy, UNLCK save, gameplay.txt):
+- Without dinput8.dll: `PSP outfits: Popon tool checks patched=11/11`,
+  `Samurai look resource hook=0`, `name hook=0`, `model check=0 closet=0 Popon
+  tool=1`; look 13 loaded at the title (`model=13 present=1`); custom outfit 20
+  (Model=char02b5.it3) `model=20 (Uniform copy)`; the field loaded each time.
+- With dinput8.dll: `Outfits: PSP Outfits dinput8.dll=1`, no native hooks,
+  `pspOutfitsMod=1`, custom look 20 loaded, field reached.
+- With this UNLCK save (costume 0) the field keeps the title's player model
+  (the loader skips the reload); unchanged main shows the same. The Samurai
+  look waits on the title maps, so with this save it shows from the next model
+  load in play.
+- Not tested here (needs the closet in play): equipping 13..18 natively,
+  KaguTest 99022/99993, the reload check, Helmets=no, custom voices.
+- Test conditions: the old mod_files test folder (Script Fixes map.itm, music
+  replacements) made the game close cleanly (exit code 0) about 5 s after the
+  save loaded, with every build, including unchanged main; with ModFiles=0 or a folder of outfit.ini files only, it did
+  not. Not investigated further. The fork's main still has the pre-review
+  mod_files.hpp (follows junctions), so the test copy's Loop junction was
+  renamed .Loop for these runs.
+
+PSP voices in both languages (2026-12-12): the pspv files of each PSP Outfits
+download go in "PSP Voices English" / "PSP Voices Japanese" folders (any mod
+folder); PspOutfitVoices=2/3 indexes the chosen one first, 0 uses loose pspv
+files (mod or wav\) and only without them the English, then the Japanese
+folder. The start-up index (before the launcher) now reads PspOutfitVoices too.
+Steam copy, title runs: PspOutfitVoices=3 "90 PSP voice file(s) from the PSP
+Voices Japanese folders", =2 and =0 the English folder; voices ready 13-18=111111.
+2026-12-11: translated menus (text\menus.tsv)
+- The menus, help lines and messages are ASCII strings in game.exe's .rdata,
+  used through absolute addresses. Every use is in .reloc (HIGHLOW), so
+  src/menu_text.hpp indexes the relocation sites in .text whose value points
+  into .rdata, and points the sites of a translated string at the translation
+  (Shift-JIS, or characters.tsv codes for other letters). Re-applying restores
+  the English addresses first. Only for timestamp 0x553e3cc7.
+- ASCII the text drawing (0x7a2790) does not read as one byte (`,` `/` `%` and
+  others) would start a two-byte code, so translations write them full-width.
+- tools/menu_strings.py lists the shown strings (189): relocation targets in
+  .rdata that look like text, up to the JPEG library's copyright, minus file
+  names, formats and log lines.
+- The Japanese release keeps its menu text in bin\APP.dll; tools/
+  menus_japanese.tsv takes its wording (134 lines; names left out, since the
+  game may compare them). Checked in game: main menu, name entry, mouse hints.
+- Windows message boxes get the same bytes, which only Japanese Windows shows.
+
+
 ## 2026-12-11: Mod files review fixes (PR #10)
 
 Review of PR #10 asked for two changes in `src/mod_files.hpp`.
@@ -1156,3 +1350,229 @@ Evidence:
   twice" line. `map.itm`, `char02b0.it3`, `bgm40.de2` and the `char02b1` pack
   texture loaded. `MENU1A.itm` and `bgm08.de2` fell back to the game's files,
   and the game reached the field in 43 s.
+
+## 2026-12-12: Upstream 1.8.0 and 1.9.0 merged
+
+The fork had kept its own copies of the PR commits, so upstream's own changes
+were brought in as patches: 7d10049 (VR in-game settings panel, OpenXR eye
+resolution instead of VRRenderScale, soft-shadow pass under native D3D9 scene
+rules, Unicode test runner fixture), 9e3aa13 (mod files review: linked folders
+and depth 16, atomic mode with re-check under the lock) and cbdbbe0 (redirect
+only read access; no delete-on-close, CRT mode `D` refused). Merged into the
+fork's mod files (language folders, outfit.ini, PSP voice folders):
+`updateSettings(mode, modFolders, languageFolders, pspVoices)`;
+tests/mod_files_test.cpp gained a PSP voice folder test and passes.
+
+2026-12-12: sharp text speed in menus
+- Measured at 1080p (scale 3): each line took about 1 ms to draw (TextOutW per
+  letter about 0.4 ms, the 640-column clear/convert/upload the rest), and the
+  save and main menus rasterized 270-610 lines a second (the font object's 32
+  slots are fewer than the lines a menu shows, so slots are rewritten every
+  frame): up to 0.7 s of every second.
+- src/sharp_text.hpp keeps 128 drawn lines keyed by text, colour, scale and
+  style, least recently used replaced (never one a slot shows). Menus then
+  drew 0-25 new lines a second and reused the rest (958 in the busiest second).
+- Line textures are as wide as the line (32-column steps, 8 columns margin);
+  U is scaled by 640/columns. Letters are drawn in one ExtTextOutW with the
+  advances as distances; against TextOutW per letter, 4 of 40 test strings
+  differed by 1-2 pixels where letters overlap.
+
+2026-12-12: item captions without scrolling, sharp text spacing
+- Item_DrawCaption (EN 0x5cdf70, gurumin-decomp decomp_en/src/item_caption.cpp)
+  shows `backBufferWidth / 2.6 / 9.2` characters of the ability list and
+  scrolls the rest. At 1080p with RenderScale 150 that let 744-780 texel lines
+  through: past the description box (game x 131-477, y 389-444 on the status
+  screen, measured at 1920x1080) and past the 640-texel text texture.
+- src/item_caption.hpp sets the back buffer width (0x908b0c) for the call: huge
+  on the status screen (x 0, width 0), 640 elsewhere (the shop then behaves as
+  at 640x480). DrawText does not read it. On the status screen the description
+  (DrawOutlined 0x790d10 at y 0x18c) is held, the ability list is taken from the
+  game's measuring DrawString (0x7a2c60, colour/x/y 0), and the effect line (y
+  0x1a2) is redrawn wrapped (src/item_caption_layout.hpp): lines start at the
+  prefix's tab code (s042, x 47.7), scale 0.8 down to 0.6 in steps of 0.05.
+- The flicker to the bitmap font: "%" is not one of the rasterizer's single
+  bytes, so "% " was a two-byte code that MultiByteToWideChar rejects and the
+  whole line was left to the bitmap font. Codes with a lead byte < 0x80 are now
+  drawn as that ASCII character.
+- placeSharpGlyphs no longer spreads narrow fonts (k capped at 1, was 1.3) and
+  starts every run at the game's x (later runs were centred in their span).
+
+2026-12-12 Drop-in text scripts (src/text_script_rules.hpp):
+- In a languages\<L>\text root, "<name>.itm.txt" and "<name>.txt" stand for
+  <name>.itm (only names modFileCheckFor treats as Itm; sound.itm is left out).
+  A text script beats an .itm from the same root.
+- updateSettings reads the .itm cipher before indexing; encodeTextScripts then
+  converts each script (BOM, or valid UTF-8 with non-ASCII, means UTF-8; else
+  the bytes are taken as Shift-JIS), encodes it with the trailer {1, sum,
+  0xDE2F ^ xor} and writes it to %TEMP%\Gurumin Enhanced Rendering\<name>.itm,
+  which becomes the replacement. ASCII stays one byte (script syntax).
+- unicode_text::gameBytesFor: cp932 (WC_NO_BEST_FIT_CHARS), then the
+  characters.tsv code, else the next free placeholder in unicode_text.py order
+  (0x85 row, 0x86 row, 0x84bf.., 0x879d.., 0x8840..). Given-out codes are kept in
+  scriptCharacters (re-added after a reload, cleared when the text language
+  changes) and reset patchedRecords so the font is drawn again. menu_text uses it.
+- Checked: test copy, UTF-8 map.itm.txt and 3ddata\open1_1.itm.txt; both
+  encoded, map.itm opened from the cache, 20 new letters drawn into the font;
+  itm_tool decodes the cached files with good checksums and only the edited
+  lines differ. Not seen on screen: autotest pad presses no longer get past the
+  NEW GAME name screen (keyboard screen), and the test copy's saves are gone.
+
+2026-12-12 Balloon names and subtitle commas:
+- Subtitle fields are comma separated, and the English scripts write a comma as
+  '^' (dialogue: full-width space U+3000 and '，' U+FF0C; subtitles: ASCII space).
+  A test line with real commas lost its text; gurumin-decomp's editor now writes
+  language packs with these English rules (english_game_text).
+- Speech balloon 0x5cd4f0 draws the speaker name as four white DrawText calls
+  at +-1 (return RVAs 0x1cd8d5/0x1cd938/0x1cd99e/0x1cda01), then the name twice
+  in 0x603913. Sharp text gave each light copy a black edge. A DrawText hook
+  (0x38fd50) marks those four calls; their lines get no edge and letters grown
+  by scale/2 texels, keyed apart from other white lines. Built, not yet seen on
+  screen (needs a balloon; the test copy has no save).
+
+## 2026-12-13: Speedrun timer and LiveSplit autosplitter
+
+- Signals (from gurumin-decomp and the decoded scripts): start = NameEntry_Update
+  (EN 0x5b9bf0) state 0xa36378 reaching 10 in game mode 10; clear = map.itm event
+  8887 runs #Script:1129, the only sender of KaguTest(20040, 1887), which goes
+  through the value-command dispatcher 0x5ff130 (cdecl int(int id, int arg));
+  end = voice file d03_056_ (Pino, GF_3c frame 3307), seen by the mod_files
+  open observer (fsopen and mmioOpenA).
+- src/speedrun_rules.hpp (pure, tests/settings_test.cpp testSpeedrun),
+  src/speedrun.hpp (hooks, panel, files, LiveSplitBlock), src/overlay_image.hpp
+  (GDI-to-texture quad shared with the F9 menu). GOG: 0x1ff130 -> 0x1fe900,
+  0x636378 -> 0x66bff0 (table regenerated; 7 stale per-element entries dropped,
+  the code reads them as table base + offset).
+- Checked on the E: Steam copy and GOG: "Speedrun: started" at the name confirm,
+  value commands logged (20008, 10202, 30059, ...), panel drawn, hidden mode draws
+  nothing, F9 item shown, launcher group laid out. A ReadProcessMemory reader
+  (scratchpad/speedrun/tools/read_livesplit_block.py) found exactly one signature
+  in the game folder's d3d9.dll and read version 1, state 0 -> 1, run 1, elapsed
+  counting. Not checked: a stage clear split and the end (need a long run), and
+  Gurumin.asl inside LiveSplit (not installed).
+- Test note: on the Steam copy (cloud system save present) the name screen takes
+  only keyboard Enter; autotest pad presses do not confirm it.
+
+## 2026-12-13: Mutators
+
+- Addresses (research in gurumin-decomp, checked with the decompiled code):
+  actor update AnimModel::UpdateFrame 0x73fbd0 (only caller of
+  Matrix4::SetRotationZ 0x77a1a0, which rebuilds the rotation rows of
+  +0x2328); rising speed +0x236c loses 2.8 a frame while +0x238c != 1; the
+  ground probes' reach +0x237c rests at 1 and grows by 0.8 a frame for the
+  player over no ground (MoveWithCollisions 0x739be0, called only from
+  UpdateFrame); Player_TakeDamage 0x5c9c50 cdecl int(int); Parin's health
+  0xf381e4; the hit callback's enemy health store at 0x5c5f62 (sub edx,esi at
+  0x5c5f6a). GOG: 0x378910, 0x1c9a00, 0xb36154, 0x1c5d0a.
+- Size: scaling the matrix around AnimModel::Draw (0x71d240) or after the
+  update shows nothing: the bones are placed inside the update. Scaling right
+  after SetRotationZ works (tiny and giant seen on Steam and GOG, in scenes too).
+- Gravity: after the update, give back 2.8*(1-s) to a positive rising speed and
+  take 0.8*(1-s) from a reach above 1 (never below 1, or the ground probe gets
+  short). Moon: rising falls 0.7 a frame, reach grows 0.2 (log, Steam save).
+- One-hit kills writes `31 d2` (xor edx,edx) over `2b d6` only when those bytes
+  are there; damage taken passes damage*2 or her whole health. Not yet seen
+  against an enemy (the test saves start in town).
+- VR first person's facing hook moved into actor_update.hpp so both can hook
+  0x73fbd0 (MinHook allows one hook per function); VR not retested.
+- Test: B jumps (pad); Continue loads the Steam copy's last save into Tees Town.
+
+## 2026-12-13: Ghost Parin
+
+- Recording: shaderDrawOnce (shader draw 0x780150) sees each node's submitted
+  world matrix; a skinned node's palette is uploaded to vertex constant
+  register 11 by the model draw before its shader draw (not inside it). The
+  palette is in world space (bone 0 sits on Parin), so samples are replayed
+  as they are, with no root transform.
+- Redraw: after her node's own draw, upload the ghost palette, call the
+  native shader draw with the ghost world matrix, put her palette back. The
+  first try substituted the palette inside the draw and only rigid parts
+  (hat, eyes) moved.
+- Blend: SRCBLEND=BLENDFACTOR, DESTBLEND=INVBLENDFACTOR (0x80a0e0), no depth
+  writes, set around each draw call while the ghost draws.
+- Parin's nodes: her model tree, nodes hanging from it, nodes skinned to her
+  bones, and char02/face meshes within 45 units of her feet. Names alone also
+  matched a townsperson built from her model (char02b.lwo far away); her own
+  head node sat 31-32 units off while walking.
+- Steam, delay test (GURUMIN_GHOST_DELAY=1.5, from memory): a see-through
+  Parin 1.5 s behind, body and head. GOG: a run recorded about 5 KB/s (LZNT1
+  blocks), the next run loaded it and drew the ghost from the file.
+
+## 2026-12-13: Collection tracker and play statistics
+
+- Trigger table: g_game.triggers (0xc97d1c, 0xc8 bytes a row, count at
+  0xd3dd5c) holds every map's #MapEventTrigger rows once loaded (3321 rows on
+  Steam and GOG). Row layout: map, flags[4], event, name[16] at +0x18, values
+  at +0x28; the first try left out the event int and read every name empty.
+- Chests (ABOX): values[6] is the flag; map setup arms it with
+  ((item << 8 | count) << 5) | 1 when it is 0, and opening sets bit 31
+  (gimmick_use). 65 permanent chests after removing the refilling 3600-3949.
+- Dungeon records (flag pairs from 1200): A = enemies/chests/jars, B =
+  minutes/seconds/game overs/rank; the user's save decodes to sensible times
+  (for example 5:59, rank 6 = S++).
+- GOG: the two trigger addresses are only reached through computed
+  addresses, so the table generator flagged them; the g_game block sits 0x2090
+  lower like its script flags (HAND_CHECKED), confirmed by the same 3321 rows
+  and 65 chests on GOG.
+- Crash on GOG at the first frame: std::wstring(statsPath().begin(),
+  statsPath().end()) took iterators of two different temporaries (worked on
+  Steam by luck). Fixed with a named string.
+- Distance counts only outside event scenes: the GOG intro walked Parin 20 m
+  in a cutscene.
+
+## 2026-12-13: Randomizer
+
+- Research (scratchpad notes, not in the repo): 110 ABOX rows, 90 chest flags.
+  Items >= 200 are quest-object indexes (set ch[2134 + item]); model-228
+  virtual rows are medal and helmet quest chests revealed by scripts. 50 flags
+  hold only Cookie/Chocolate/Power Oil/Shortcake/Energy Oil and share no flag
+  with a quest row (flag 3754 is shared with the Afro, so it is out).
+- Enemy drops: Game_LoadData copies the StatusTable's AB1-AB3 into
+  g_charRecords[kind] +0xbc/+0xc0/+0xc4 (0xb381e0 + kind * 0x188); placed
+  enemies copy the template; Enemy_Defeat rolls 2% for each. Every ordinary
+  enemy had only a Cookie in AB3; 26 kinds have drops, bosses and people none.
+- Prices: item table entries at 0xb5e3f8 + id * 0xc0 (name at +0, the
+  decomp's g_itemTable type at +0x60, price at +0xa8). Checked in game: item 4
+  reads "Cookie" with price 100, as in map.txt.
+- Timing: the mod waits until the trigger count has been steady for a second
+  and the drop templates are filled, then applies before any map setup.
+  ArmScriptFlag arms a chest flag only while it is 0, so armed unopened chests
+  of a loaded save are re-armed once a second in play. The user's save had 47
+  of the 50 flags still unarmed and 3 opened.
+- GOG: both new tables sit 0x2090 lower like the rest of the block, found by
+  the table generator; the same log line on GOG.
+
+2026-12-13 Outfit colours:
+- Method: TextureObject::Create (createHook) gets a recoloured copy of the RGB
+  pixels while Texture_LoadIti loads one of Parin's costume textures
+  (char02b* without char02b1 hair/skin and char02bf face, char02f..j, char02s).
+  The decomp (texture_create.cpp, mesh_cache.cpp "m_rgb") shows the object
+  keeps its own copy of the source pixels, so a temporary buffer is safe.
+- Not an overlay: Node::tint (0x2ac, vertex shader register 0x5f) multiplies the
+  whole model, so it cannot rotate a hue and would tint skin and hair too.
+- Skin guard: hue 5-45, saturation 0.06-0.5, value >= 0.55 is left alone.
+- Checked in game (Steam, user's save, peach costume): char02b2/bs/bp
+  recoloured at 180 degrees; the pink dress turned pale cyan, the peach ears
+  stayed (skin guard), hair unchanged.
+
+2026-12-13 Live rank meter:
+- Formula: decomp value_command.cpp (JP Script_ValueCommand 0x101011b0, case
+  VALUE_SHOW_RESULT) = Steam FUN_005ff130 near 0x60053c. Points: 90 % enemies,
+  90 % chests+jars, game overs <= goal; if everything found: +1, time, damage
+  <= max health / 5, accuracy. Game over -> 0. Letters C B A A+ S S+ S++ S+++.
+- Thresholds: not a fixed table. The 0x92cc10 struct (JP 0x102169c0) is record
+  90 of the map record table (Steam VA 0x927210, JP 0x10210fc0, 0x100 each),
+  filled from the dungeon's "REG 00000090" lines in map.itm (row 0: enemies,
+  chests, jars; row 1: game overs, time m*100+s, -, accuracy). Meter
+  Corridor-type line: 30, 1, 50 / 0, 600, 5, 900.
+- Run values are script flags: 1000-1023 enemy bits, 1024 enemy total,
+  1036-1047 chest bits, 1048 total, 1060-1083 jar bits, 1084 total, 1094 run
+  map, 1096 room, 1097 game overs, 1098 clock start tick, 1099 damage, 1100
+  clock offset, 1103/1104 attacks, 1105 hits, 1107 record flag base; 436 = clock
+  stopped. 31 bits per word. Command 40001 clears 1000-1199 and sets the totals
+  (FUN_006420b0 per map); command 40002 (room exit, before the result) writes
+  the room's chest bits (o_002 gimmicks with their flag set) and jar bits (kind
+  0xb0 slots with AnimModel+0x280 = 0 or 1). The meter repeats 40002 read-only
+  for the current room.
+- Checked: panel and flag reads in town with GURUMIN_RANK_METER_DEMO (Steam
+  and GOG; GOG addresses from the generator, 43/176/107/8 references agree,
+  the model array "weak" by neighbours). Not yet seen in a real dungeon run.

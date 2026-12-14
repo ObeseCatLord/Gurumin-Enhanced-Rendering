@@ -1,0 +1,137 @@
+# Japanese menus for the English game.exe (make_language_pack.py writes this into languages\Japanese\text\menus.tsv).
+# Lines the Japanese release (bin\APP.dll) has use its own wording; lines only the English release has (mouse
+# hints, its difficulty notes) are translated. Lines left out stay English.
+<Previous Page	＜前頁
+Next Page>	次頁＞
+Left Click to select. Right Click to go back.	左クリックで決定、右クリックで戻ります。
+Select: Left Click or Enter        Back: Right Click or Esc	決定：左クリックかEnter        戻る：右クリックかEsc
+Select: Left Click        Back: Right Click or Esc	決定：左クリック        戻る：右クリックかEsc
+Back: Right Click or Esc	戻る：右クリックかEsc
+Select: Left Click or Enter	決定：左クリックかEnter
+You don't have it yet.	入手していません。
+Item List	アイテム辞典
+Name	名前
+Damage From Traps and Falls: Minimal	トラップや滑落のダメージが小さい。
+Game Over Causes Loss of Half HP After Restart	ＧａｍｅＯｖｅｒ後に半分回復して再スタート。
+Attack Damage Taken: Major	受けるダメージが大きい。
+Damage From Falls: Doubled	滑落のダメージが倍増。
+Enemy Strengths124:s135God Level	敵の強さs124：s135神レベル
+Attack Damage Taken: Huge	受けるダメージがとても大きい。
+Damage From Falls: Double Twice	滑落時のダメージがさらに倍増。
+Enemy Strengths124:s135Hell Level	敵の強さs124：s135地獄レベル
+Attack Damage Taken: Very High	受けるダメージがかなり大きい。
+Damage From Falls: Doubled Twice	滑落時のダメージがさらに倍々増。
+Difficulty	難易度
+Can't use it now.	この状況では使えません。
+Not on a ladder!	ハシゴでは使えません。
+Not in the water!	水中では使えません。
+It doesn't fit.	サイズが合わない。
+Your HP is at MAX.	ＨＰは満タンです。
+Your Drill Energy is at maximum.	ドリルエネルギーが満タンです。
+Yes	はい
+No	いいえ
+Save	セーブする
+Manual	操作マニュアル
+Return to Title	タイトルへ戻る
+Quit Game	ゲーム終了
+Start New Game	新規で始める
+Confirm Name	ネームエントリー
+Are you sure you want to quit?	本当に終了しますか？
+Main Menu	メインメニュー
+Continue	続きから始める
+Sound Settings	サウンド設定
+Music Volume	ＢＧＭ音量
+Play Voice	ボイス再生
+Return to the Title Screen?	本当にタイトルに戻りますか？
+Select a game difficulty to start	難易度を選んでください。
+Empty	Ｅｍｐｔｙ
+Are you sure you want to save?	本当にセーブしますか？
+Are you sure you want to leave?	本当に出ますか？
+You can't upgrade anymore.	改造の限界です。
+You don't have enough Junk.	ガラクタポイントが足りません。
+You don't have enough.	Ｃａｓｈが足りません。
+Can't hold any more.	もう持てません。
+Select a save data slot	セーブデータを選んでください
+Load	ロード
+Are you sure you want to load?	本当にロードしますか？
+Water Damage Restores HP	水ダメージ回復
+Immune to Water Damage	水ダメージ無効
+Water Damage Halved	水ダメージ半減
+Gas Restores HP	ガスダメージ回復
+Immune to Gas Damage	ガスダメージ無効
+Gas Damage Halved	ガスダメージ半減
+Traps Restore HP	トラップダメージ回復
+Immune to Trap Damage	トラップダメージ無効
+Trap Damage Halved	トラップダメージ半減
+Immune to Falling Damage	滑落ダメージ無効
+Falling Damage Halved	滑落ダメージ半減
+Display Chests on Mini-Map	ミニマップに宝箱表示
+All Attacks Restore HP	どんな攻撃でもＨＰ回復
+Critical Attacks Restore HP	クリティカル攻撃でＨＰ回復
+Auto HP Restoration	常にＨＰ回復
+Rest regenerates HP	待機中にＨＰ回復
+Auto DP Restoration	常にＤＰ回復
+Rest regenerates DP	待機中にＤＰ回復
+Critical Amount x3	クリティカル入手３倍
+Critical Amount x2	クリティカル入手２倍
+Elemental Damage x3	属性攻撃３倍
+Elemental Damage x2	属性攻撃２倍
+Elemental Damage x1.5	属性攻撃１．５倍
+Received Money x3	お金入手３倍
+Received Money x2	お金入手２倍
+Received Money x1.5	お金入手１．５倍
+Attack Damage x2	攻撃力２倍
+Attack Damage x1.7	攻撃力１．７倍
+Attack Damage x1.5	攻撃力１．５倍
+Attack Damage x1.2	攻撃力１．２倍
+Mini-game Pause	ミニゲーム中断
+Special Moves	必殺技リスト
+Leave here	ここから脱出
+Quit game	ゲーム終了
+Go to the World Map.	ワールドマップへ抜け出します。
+Save your current progress.	現在の状況をセーブします。
+View game control manual.	基本操作マニュアルを開きます。
+View a list of Special Moves.	必殺技のリストを開きます。
+Return to Title Screen.	タイトル画面に戻ります。
+Quit the game and return to Windows.	ゲームを終了してＷｉｎｄｏｗｓに戻ります。
+Quit Mini-Game.	ミニゲームを終了します。
+Talk	かいわ
+Examine	しらべる
+Time	時間
+Evaluation	総合評価
+Enemies Defeated	倒した敵の数
+Can't use that here.	ここでは使えません。
+Save clear data?	クリアデータをセーブしますか？
+Do you want to save your progress?	ここまでの内容をセーブしますか？
+No special moves yet.	何も覚えていません
+Last page.	最後のページです。
+First page.	最初のページです。
+I'll show you.	見せてあげるよ。
+I'm going home.	もう帰るよ
+I'll leave the rest up to you.	後は任せたぽ
+I'm hungry. I'm going home.	おなかがすいたから帰るよ
+Good luck to you.	頑張ってね
+It's about time to go home.	そろそろ帰らなくちゃ。
+I'm pretty tired.	流石に疲れたな。
+You can do it!	頑張れ
+Time to go home.	帰る時間のようだ。
+I wish you luck.	後は頑張ってください
+I'm all tired out.	ワタクシはもう疲れ果てました。
+I shall return home now.	ワタクシは帰らせていただきます
+It's about time to quit.	そろそろ時間のようです。
+Formation Change!	フォーメーションチェンジだ！
+No you don't!	させてたまるか
+Not so fast!	そんな事はさせないぞ
+It's our turn now.	今度はこっちの攻撃だ
+Pass the ball!	それ、パスだ
+Send it up front!	前線へつなげ
+Pass	パス
+The rest is up to you.	後は頼んだ
+Get it in!	ゴールに入れて
+Shoot it!	シュートだよ
+Go in...	入るかな……
+Super Miracle Ultra Shot!	超ミラクルウルトラシュートだべ
+Hyper Special Shot	ハイパースペシャルシュートだべ
+Remember this!	おぼえてろー
+Neo Galaxy	ネオ・ギャラクシー
+You've trained well.	よく耐えれたな

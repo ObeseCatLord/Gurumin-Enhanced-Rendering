@@ -17,6 +17,10 @@ INTERNAL_EDGE = 0x209996
 TEXTURE_WIDTH_LIMIT = 0x31b81e
 TEXTURE_HEIGHT_LIMIT = 0x31b832
 CORE_FILES = ('game.exe', 'gurumin.exe', 'd3d9.dll')
+# The GOG release is one DRM-free gurumin.exe with the same 1.4 code. The mod
+# runs on it unchanged, so the installer checks it and never writes it.
+GOG_ORIGINAL = '858a21c33fbd9b3440bfd563fa9a28cd6b411c88d66785f54ecd6eb6a1dd63b5'
+GOG_CORE_FILES = ('d3d9.dll',)
 INI = 'GuruminModern.ini'
 NOTICE = 'GuruminModern-FXAA-LICENSE.txt'
 # Optional mod-owned payload: new files beside the game, copied verbatim from
@@ -49,11 +53,25 @@ def modified(original, w, h):
  return bytes(b)
 
 
+def is_gog_manifest(manifest):
+ return manifest.get('build') == 'gog'
+
+
+def core_files(manifest):
+ return GOG_CORE_FILES if is_gog_manifest(manifest) else CORE_FILES
+
+
+def is_gog_folder(root):
+ """A folder without game.exe whose gurumin.exe is the stock GOG 1.4 build."""
+ executable = root / 'gurumin.exe'
+ return not (root / 'game.exe').exists() and executable.is_file() and sha(executable.read_bytes()) == GOG_ORIGINAL
+
+
 def load_manifest(manifest):
  try:
   data = json.loads(manifest.read_text())
   files = data['files']
-  for name in CORE_FILES:
+  for name in core_files(data):
    entry = files[name]
    if not isinstance(entry['existed'], bool) or not isinstance(entry['installed_sha256'], str):
     raise ValueError(f'{name} has invalid fields')
@@ -114,7 +132,7 @@ def owned_payload(manifest):
 
 
 def managed_files(manifest):
- return CORE_FILES + tuple(name for name in (INI,) if name in manifest['files']) + owned_payload(manifest)
+ return core_files(manifest) + tuple(name for name in (INI,) if name in manifest['files']) + owned_payload(manifest)
 
 
 def status(root):
@@ -129,7 +147,15 @@ def status(root):
    print(f'manifest: error: {exc}')
  else:
   print('manifest: missing')
- names = CORE_FILES + tuple(name for name in (INI,) + PAYLOAD
+ gog = is_gog_manifest(manifest) if manifest else not (root / 'game.exe').exists()
+ if gog:
+  executable = root / 'gurumin.exe'
+  if executable.exists():
+   digest = sha(executable.read_bytes())
+   print(f'gurumin.exe: {digest} ' + ('GOG 1.4, unchanged' if digest == GOG_ORIGINAL else 'error: not the GOG 1.4 build'))
+  else:
+   print('gurumin.exe: missing')
+ names = (GOG_CORE_FILES if gog else CORE_FILES) + tuple(name for name in (INI,) + PAYLOAD
      if (root / name).exists() or (manifest and name in manifest['files']))
  for name in names:
   path = root / name
@@ -161,7 +187,7 @@ def restore(root):
  if not manifest_path.exists():
   raise SystemExit('No installation manifest; refusing restore')
  manifest = load_manifest(manifest_path)
- core_names = CORE_FILES + owned_payload(manifest)
+ core_names = core_files(manifest) + owned_payload(manifest)
  restore_names = list(core_names)
  config_preserved = False
  if INI in manifest['files']:
@@ -185,7 +211,8 @@ def restore(root):
    dest.unlink()
  manifest['state'] = 'restored'
  write(manifest_path, json.dumps(manifest, indent=2).encode())
- print('Restored pre-install executables and DLL. Backups retained.')
+ print('Restored the pre-install DLL. Backups retained.' if is_gog_manifest(manifest)
+       else 'Restored pre-install executables and DLL. Backups retained.')
  if config_preserved:
   print(f'{INI} was edited after installation; preserved in place.')
 
@@ -197,9 +224,12 @@ def install(root, width, height, writer=write):
  manifest_path = backup / 'manifest.json'
  prior_manifest = manifest_path.read_bytes() if manifest_path.exists() else None
  manifest = load_manifest(manifest_path) if prior_manifest is not None else None
+ gog = is_gog_manifest(manifest) if manifest else is_gog_folder(root)
+ if gog and not is_gog_folder(root):
+  raise SystemExit('gurumin.exe: not the GOG 1.4 build this install was made for; refusing install')
  candidates = {}
  before = {}
- for name in ('game.exe', 'gurumin.exe'):
+ for name in () if gog else ('game.exe', 'gurumin.exe'):
   try:
    current = (root / name).read_bytes()
   except OSError as exc:
@@ -249,7 +279,7 @@ def install(root, width, height, writer=write):
   path = root / name
   before[name] = path.read_bytes() if path.exists() else None
  if manifest:
-  known_names = CORE_FILES + owned_payload(manifest)
+  known_names = core_files(manifest) + owned_payload(manifest)
   installed_files_match(root, manifest, known_names, verify_backups(backup, manifest, known_names))
   for name in PAYLOAD:
    if name in candidates and name not in manifest['files']:
@@ -281,6 +311,8 @@ def install(root, width, height, writer=write):
     raise SystemExit(f'{INI}: unowned file already exists; refusing install')
    candidates[INI] = before[INI]  # Preserve settings saved after a manual install.
   manifest = {'files': {}}
+  if gog:
+   manifest['build'] = 'gog'
   for name in names:
    existed = before[name] is not None and not (extracted and name in ('d3d9.dll',) + PAYLOAD)
    entry = {'existed': existed}
@@ -343,7 +375,10 @@ def install(root, width, height, writer=write):
     pass # The last persisted manifest still owns both known revisions.
    raise RuntimeError('Rollback incomplete; recovery manifest and backups retained. Close other writers and rerun install or restore. ' + '; '.join(failures)) from exc
   raise
- print(f'Installed {width}x{height} display defaults, internal edge {max(width, height)}. Resolution, frame cap and camera settings are in the launcher Graphics / Audio tab.')
+ if gog:
+  print(f'Installed for GOG 1.4 (gurumin.exe unchanged), {width}x{height} default. Resolution, frame cap and camera settings are in the launcher Graphics / Audio tab.')
+ else:
+  print(f'Installed {width}x{height} display defaults, internal edge {max(width, height)}. Resolution, frame cap and camera settings are in the launcher Graphics / Audio tab.')
 
 
 def main(argv=None):

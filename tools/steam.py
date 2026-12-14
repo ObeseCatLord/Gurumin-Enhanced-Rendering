@@ -308,7 +308,8 @@ def _file_uri_path(value: str) -> Path:
 
 
 def resolve_game(path: Union[str, os.PathLike]) -> Path:
- """Resolve a dropped game directory, game.exe, or gurumin.exe to its root."""
+ """Resolve a dropped game directory, game.exe, or gurumin.exe to its root
+ (a Steam or GOG installation)."""
  value = os.fspath(path).strip()
  original = value
  if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
@@ -333,8 +334,9 @@ def resolve_game(path: Union[str, os.PathLike]) -> Path:
  if not candidate.is_dir():
   raise ValueError("Gurumin directory does not exist")
  game = _path_key(candidate)
- if not all((game / name).is_file() for name in GAME_EXES):
-  raise ValueError("Gurumin directory must contain game.exe and gurumin.exe")
+ # The GOG release has only gurumin.exe; install.py checks which build it is.
+ if not (game / "gurumin.exe").is_file():
+  raise ValueError("Gurumin directory must contain gurumin.exe (and game.exe for Steam)")
  return game
 
 

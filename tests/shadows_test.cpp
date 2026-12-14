@@ -9,8 +9,10 @@
 struct TestSettings { int shadowResolution = 256; };
 static TestSettings modernSettings;
 static uintptr_t gameBase;
+static uintptr_t gameAddress(uintptr_t rva) { return gameBase + rva; }
+static uintptr_t steamRva(uintptr_t address) { return address - gameBase; }
 template <class T> static T &game(uintptr_t rva) {
-  return *reinterpret_cast<T *>(gameBase + rva);
+  return *reinterpret_cast<T *>(gameAddress(rva));
 }
 static void log(const char *, ...) {}
 

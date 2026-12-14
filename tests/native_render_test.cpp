@@ -1422,17 +1422,18 @@ int main() {
     assert(game<float>(vrconst::PlayerTargetYaw) == 1);
     vrConfig.firstPersonStrafe = true;
     // The actor update applies it for Parin only, in first-person gameplay.
-    vrNativeActorUpdate = recordActorUpdate;
+    actor_update::nativeUpdate = recordActorUpdate;
+    actor_update::beforeUpdate = vrBeforeActorUpdate;
     auto *player = reinterpret_cast<char *>(gameBase + vrconst::PlayerActor);
     vrSession = vrFaceGameplay = true;
     game<float>(vrconst::PlayerTargetYaw) = 1;
-    assert(vrActorUpdateHook(player + 0x249c, nullptr, 0, 0, 0, 0, 0) == 7 &&
+    assert(actor_update::updateHook(player + 0x249c, nullptr, 0, 0, 0, 0, 0) == 7 &&
            updated == player + 0x249c && game<float>(vrconst::PlayerTargetYaw) == 1);
-    assert(vrActorUpdateHook(player, nullptr, 0, 0, 0, 0, 0) == 7 && updated == player &&
+    assert(actor_update::updateHook(player, nullptr, 0, 0, 0, 0, 0) == 7 && updated == player &&
            std::abs(game<float>(vrconst::PlayerTargetYaw) - gazeYaw) < 1e-5f);
     vrFaceGameplay = false;
     game<float>(vrconst::PlayerTargetYaw) = 1;
-    vrActorUpdateHook(player, nullptr, 0, 0, 0, 0, 0);
+    actor_update::updateHook(player, nullptr, 0, 0, 0, 0, 0);
     assert(game<float>(vrconst::PlayerTargetYaw) == 1);
     vrSession = false;
     // Gameplay view: HUD drawn and no script, held for a moment either way.

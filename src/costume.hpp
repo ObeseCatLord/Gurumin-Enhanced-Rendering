@@ -1,5 +1,5 @@
-// Costume look (transmog) and costume voices. Included after launcher.hpp
-// (costumeModelPresent).
+// Costume look (transmog) and costume voices. Included after outfits.hpp
+// (the outfit table and model files).
 // The game builds Parin's model file name with one sprintf call in
 // Costume_LoadPlayerModel and one in the field's first frame (the menu
 // preview model). Only those two calls are redirected: the costume id global
@@ -114,9 +114,9 @@ static int lastLogged = -2;
 static int loadedEquipped = -1, loadedModel = -1;
 static bool voiceHookTried, pspOutfitsMod, voicesChecked;
 // SE slot of each costume voice and the file name expected there.
-static short voiceSlot[gurumin::CostumeLast + 1][gurumin::CostumeVoiceCount];
-static char voiceName[gurumin::CostumeLast + 1][gurumin::CostumeVoiceCount][16];
-static bool voicesReady[gurumin::CostumeLast + 1];
+static short voiceSlot[gurumin::CostumeMax + 1][gurumin::CostumeVoiceCount];
+static char voiceName[gurumin::CostumeMax + 1][gurumin::CostumeVoiceCount][16];
+static bool voicesReady[gurumin::CostumeMax + 1];
 using VoiceFn = int(__cdecl *)(int, const void *, float);
 static VoiceFn originalVoice;
 using ResourceFn = int(__cdecl *)(const char *, int);
@@ -130,13 +130,22 @@ static KaguTestFn originalKaguTest;
 static bool kaguTestHookTried;
 using SeasonalEventFn = int(__cdecl *)();
 static SeasonalEventFn originalSeasonalEvent;
+// Player 0's last loaded variant: the model loader skips the load when the
+// variant asked for equals it (0x1488067).
+constexpr uintptr_t LoadedVariant = 0x1088067;
+// psp_outfits.hpp does the PSP Outfits mod's work (that mod is not loaded),
+// and patched the Popon tool checks itself.
+static bool nativePspOutfits, nativePoponTool;
 }
 extern "C" {
 uintptr_t costumeHandItemAddress = 0, costumeScopeJumpTarget = 0;
 }
 
+static bool pspOutfitsActive() {
+  return costume_look::pspOutfitsMod || outfits::pspOutfitsDll || costume_look::nativePspOutfits;
+}
 static char *seEntry(int slot) {
-  return reinterpret_cast<char *>(gameBase + costume_look::SeTable +
+  return reinterpret_cast<char *>(gameAddress(costume_look::SeTable) +
                                   slot * costume_look::SeEntry);
 }
 static bool waveFilePresent(const char *name) {
@@ -221,9 +230,24 @@ static void prepareCostumeVoices() {
   };
   for (int c = 7; c <= 12; ++c)
     voicesReady[c] = prepareSet(c, PspCostumeVoices[c - 7]);
+  int customSets = 0;
+  for (int c = gurumin::OutfitFirstPsp; c <= gurumin::CostumeMax; ++c) {
+    const gurumin::Outfit *outfit = outfits::find(c);
+    if (!outfit || !outfit->hasVoices)
+      continue;
+    const char *names[gurumin::CostumeVoiceCount];
+    for (int k = 0; k < gurumin::CostumeVoiceCount; ++k)
+      names[k] = outfit->voices[k];
+    voicesReady[c] = prepareSet(c, names);
+    customSets += voicesReady[c];
+    if (!voicesReady[c])
+      log("Outfit %d voices not used: a voice file is missing or the sound table is full", c);
+  }
   int englishSets = 0;
   if (modernSettings.pspOutfitVoices == gurumin::PspOutfitVoicesGame)
     for (int c = 13; c <= gurumin::CostumeLast; ++c) {
+      if (outfits::find(c) && outfits::find(c)->hasVoices)
+        continue;
       short slots[gurumin::CostumeVoiceCount];
       char names[gurumin::CostumeVoiceCount][16];
       memcpy(slots, voiceSlot[c], sizeof(slots));
@@ -237,8 +261,9 @@ static void prepareCostumeVoices() {
       }
     }
   log("Costume voices: PSP rows=%d/%d added=%d files=%d, rows added=%d, English PSP outfit "
-      "sets=%d, ready 7-12=%d%d%d%d%d%d 13-18=%d%d%d%d%d%d",
-      pspRows, PspVoiceRows, pspAdded, pspFiles, extraAdded, englishSets, voicesReady[7], voicesReady[8],
+      "sets=%d, outfit sets=%d, ready 7-12=%d%d%d%d%d%d 13-18=%d%d%d%d%d%d",
+      pspRows, PspVoiceRows, pspAdded, pspFiles, extraAdded, englishSets, customSets,
+      voicesReady[7], voicesReady[8],
       voicesReady[9], voicesReady[10], voicesReady[11], voicesReady[12], voicesReady[13],
       voicesReady[14], voicesReady[15], voicesReady[16], voicesReady[17], voicesReady[18]);
 }
@@ -259,7 +284,7 @@ static int costumeShown() {
 // would clear the added rows).
 static bool costumeVoicesReady(int costume) {
   using namespace costume_look;
-  if (costume < 7 || costume > gurumin::CostumeLast || !voicesReady[costume])
+  if (costume < 7 || costume > gurumin::CostumeMax || !voicesReady[costume])
     return false;
   int last = gurumin::CostumeVoiceCount - 1;
   return !_stricmp(seEntry(voiceSlot[costume][last]), voiceName[costume][last]);
@@ -271,7 +296,7 @@ static void setSeasonalOutfitFlags() {
   if (!modernSettings.seasonalOutfitsAllYear)
     return;
   game<int>(KimonoFlag) = 1;
-  if (pspOutfitsMod)
+  if (pspOutfitsActive())
     game<int>(SantaFlag) = 1;
 }
 static void costumeLookFrame() {
@@ -280,10 +305,13 @@ static void costumeLookFrame() {
   if (!voicesChecked)
     return;
   int shown = costumeShown();
-  if (!costumeLookWorn() && (shown < 7 || shown > gurumin::CostumeLast))
+  if (!costumeLookWorn() && (shown < 7 || shown > gurumin::CostumeMax))
     return;
-  game<unsigned char>(VoiceVariant) = (unsigned char)gurumin::costumeVoiceVariant(
-      shown, game<int>(Helmet), costumeVoicesReady(shown));
+  const gurumin::Outfit *outfit = outfits::find(shown);
+  game<unsigned char>(VoiceVariant) = (unsigned char)(
+      outfit && outfit->hasVoices
+          ? gurumin::outfitVoiceVariant(*outfit, game<int>(Helmet), costumeVoicesReady(shown))
+          : gurumin::costumeVoiceVariant(shown, game<int>(Helmet), costumeVoicesReady(shown)));
 }
 
 static int __cdecl costumeLookVoice(int id, const void *position, float volume) {
@@ -302,7 +330,7 @@ static void installCostumeLookVoice() {
   if (voiceHookTried)
     return;
   voiceHookTried = true;
-  auto target = reinterpret_cast<unsigned char *>(gameBase + PlayerVoice);
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(PlayerVoice));
   static const unsigned char stock[] = {0x55, 0x8b, 0xec, 0x80, 0x3d};
   pspOutfitsMod = target[0] == 0xe9;
   if (!pspOutfitsMod && memcmp(target, stock, sizeof(stock))) {
@@ -329,6 +357,14 @@ static void installCostumeLookVoice() {
 static bool installSamuraiLookResource();
 static bool installSamuraiLookChecks();
 static void installSamuraiLookName();
+// A look that holds Popon's tool needs the tool checks to follow the look:
+// re-pointed PSP Outfits mod patches, or psp_outfits.hpp's own.
+static bool poponToolLookReady() {
+  if (costume_look::nativePoponTool)
+    return true;
+  return outfits::pspOutfitsDll && costume_look::pspOutfitsMod && installSamuraiLookResource() &&
+         installSamuraiLookChecks();
+}
 // After the closet's KaguTest(99993) (whose PSP handler clears the Santa flag
 // outside Christmas) the seasonal flags are set again, for closet scripts that
 // read them after the call.
@@ -351,14 +387,14 @@ static bool calledFromPspOutfitsMod(uintptr_t caller) {
 __attribute__((noinline)) static int __cdecl seasonalEventForOutfits() {
   using namespace costume_look;
   auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
-  if (caller == gameBase + SeasonalEventLoaderReturn)
+  if (caller == gameAddress(SeasonalEventLoaderReturn))
     return SeasonalNewYear;
   if (calledFromPspOutfitsMod(caller))
     return SeasonalChristmas;
   return originalSeasonalEvent();
 }
 static MH_STATUS installHook(uintptr_t rva, void *detour, void **original) {
-  auto target = reinterpret_cast<unsigned char *>(gameBase + rva);
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(rva));
   auto init = MH_Initialize();
   auto created = init == MH_OK || init == MH_ERROR_ALREADY_INITIALIZED
       ? MH_CreateHook(target, detour, original)
@@ -375,8 +411,11 @@ static void installSeasonalOutfits() {
   if (kaguTestHookTried || !modernSettings.seasonalOutfitsAllYear)
     return;
   kaguTestHookTried = true;
-  auto closet = installHook(KaguTest, reinterpret_cast<void *>(seasonalKaguTest),
-                            reinterpret_cast<void **>(&originalKaguTest));
+  // Without the PSP Outfits mod, psp_outfits.hpp's KaguTest hook sets the flags.
+  auto closet = nativePspOutfits
+      ? MH_OK
+      : installHook(KaguTest, reinterpret_cast<void *>(seasonalKaguTest),
+                    reinterpret_cast<void **>(&originalKaguTest));
   auto kimono = installHook(SeasonalEvent, reinterpret_cast<void *>(seasonalEventForOutfits),
                             reinterpret_cast<void **>(&originalSeasonalEvent));
   log("Seasonal outfits all year: closet hook=%d date hook=%d pspOutfitsMod=%d",
@@ -405,21 +444,21 @@ static int __cdecl costumeModelName(char *out, const char *format,
   int map = game<int>(CurrentMap);
   installCostumeLookVoice();
   installSeasonalOutfits();
+  bool poponToolLook = look != gurumin::CostumePopon && outfits::holdsPoponTool(look);
   if (look != gurumin::CostumeLookEquipped && base &&
-      !(look == gurumin::CostumeSamurai && gurumin::titleMap(map))) {
-    present = costumeModelPresent(base, look);
+      !(poponToolLook && gurumin::titleMap(map))) {
+    present = outfits::modelPresent(base, look);
     model = gurumin::costumeModel(costume, look, unlocked, present);
-    if (model == gurumin::CostumeSamurai && model != costume &&
-        (!pspOutfitsMod || !installSamuraiLookResource() || !installSamuraiLookChecks()))
+    if (outfits::holdsPoponTool(costume))
+      model = costume;
+    if (poponToolLook && model != costume && !poponToolLookReady())
       model = costume;
   }
-  if (model != costume)
-    format = gurumin::costumeModelFormat(model);
   loadedEquipped = costume;
   loadedModel = model;
-  if (look == gurumin::CostumeSamurai)
+  if (poponToolLook)
     installSamuraiLookName();
-  for (int c = 7; voicesChecked && c <= gurumin::CostumeLast; ++c) {
+  for (int c = 7; voicesChecked && c <= gurumin::CostumeMax; ++c) {
     if (voicesReady[c] && !costumeVoicesReady(c)) {
       prepareCostumeVoices();
       break;
@@ -428,26 +467,37 @@ static int __cdecl costumeModelName(char *out, const char *format,
   if (lastLogged != model * 100 + costume) {
     lastLogged = model * 100 + costume;
     log("Costume look equipped=%d (%s) look=%d (%s) model=%d (%s) unlocked=%x present=%d map=%d",
-        costume, gurumin::costumeDisplayName(costume), look,
-        look == gurumin::CostumeLookEquipped ? "same as equipped" : gurumin::costumeDisplayName(look),
-        model, gurumin::costumeDisplayName(model), unlocked, present, map);
+        costume, outfits::displayName(costume), look,
+        look == gurumin::CostumeLookEquipped ? "same as equipped" : outfits::displayName(look),
+        model, outfits::displayName(model), unlocked, present, map);
   }
   recordCostumeUnlocks(unlocked);
+  if (outfits::find(model))
+    return snprintf(out, 0x100, "%s", outfits::modelFile(base, model).c_str());
+  if (model != costume)
+    format = gurumin::costumeModelFormat(model);
   return snprintf(out, 0x100, format, base, model);
 }
 
 // The tool Parin holds is the Popon/Samurai scope.
 extern "C" int __cdecl costumeScopeShown() {
-  int shown = costumeShown();
-  return shown == gurumin::CostumePopon || shown == gurumin::CostumeSamurai;
+  return outfits::holdsPoponTool(costumeShown());
+}
+// The PSP Outfits mod's hook (a jmp) when it is loaded, else the game's own
+// prologue (push ebp; mov ebp,esp).
+static bool stockOrPspHook(const unsigned char *target) {
+  if (outfits::pspOutfitsDll)
+    return target[0] == 0xe9;
+  return target[0] == 0x55 && target[1] == 0x8b && target[2] == 0xec;
 }
 static int __cdecl costumeResourcePath(const char *name, int flags) {
   using namespace costume_look;
-  uintptr_t caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) - gameBase;
-  if (name && costumeShown() == gurumin::CostumeSamurai && !strcmp(name, "spscop.it3"))
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
+  const gurumin::Outfit *outfit = outfits::find(costumeShown());
+  if (name && outfit && outfit->poponTool && outfit->toolModel[0] && !strcmp(name, "spscop.it3"))
     for (uintptr_t rva : ScopeLoadReturns)
       if (caller == rva)
-        name = "spscop2.it3";
+        name = outfit->toolModel;
   return originalResourcePath(name, flags);
 }
 static bool installSamuraiLookResource() {
@@ -456,9 +506,9 @@ static bool installSamuraiLookResource() {
   if (resourceHookTried)
     return ready;
   resourceHookTried = true;
-  auto target = reinterpret_cast<unsigned char *>(gameBase + ResourcePath);
-  if (target[0] != 0xe9) {
-    log("Samurai look resource hook skipped: PSP Outfits mod hook not found");
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(ResourcePath));
+  if (!stockOrPspHook(target)) {
+    log("Samurai look resource hook skipped: unknown code");
     return false;
   }
   auto init = MH_Initialize();
@@ -477,13 +527,16 @@ static bool installSamuraiLookResource() {
 // equipped costume. Calls from here pass through the PSP hook unchanged.
 static int __cdecl costumeNameMap(int slot, const char *from, const char *to) {
   using namespace costume_look;
-  uintptr_t caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) - gameBase;
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
   if (caller != NameMapReturn || slot != 1)
     return originalNameMap(slot, from, to);
-  if (loadedModel == gurumin::CostumeSamurai) {
-    originalNameMap(2, "Drill", "Samurai\x81@Sword");
-    originalNameMap(3, from, "Samurai\x81@Sword");
-    return originalNameMap(1, "drill", "samurai\x81@sword");
+  const gurumin::Outfit *outfit = outfits::find(loadedModel);
+  if (outfit && outfit->poponTool && outfit->toolName[0]) {
+    std::string name = gurumin::outfitGameText(outfit->toolName, false);
+    std::string lower = gurumin::outfitGameText(outfit->toolName, true);
+    originalNameMap(2, "Drill", name.c_str());
+    originalNameMap(3, from, name.c_str());
+    return originalNameMap(1, "drill", lower.c_str());
   }
   originalNameMap(2, "", "");
   originalNameMap(3, "", "");
@@ -494,9 +547,9 @@ static void installSamuraiLookName() {
   if (nameMapHookTried)
     return;
   nameMapHookTried = true;
-  auto target = reinterpret_cast<unsigned char *>(gameBase + NameMap);
-  if (target[0] != 0xe9) {
-    log("Samurai look name hook skipped: PSP Outfits mod hook not found");
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(NameMap));
+  if (!stockOrPspHook(target)) {
+    log("Samurai look name hook skipped: unknown code");
     return;
   }
   auto init = MH_Initialize();
@@ -510,11 +563,16 @@ static void installSamuraiLookName() {
     MH_RemoveHook(target);
 }
 
+// An outfit that refuses helmets is read as the Swimsuit (12), which does.
+static int helmetRuleFor(int helmet) {
+  int shown = costumeShown();
+  return outfits::refusesHelmets(shown) ? 12 : gurumin::helmetRuleCostume(shown, helmet);
+}
 extern "C" int __cdecl costumeHelmetRuleForItem(int itemOffset) {
-  return gurumin::helmetRuleCostume(costumeShown(), itemOffset / costume_look::ItemStride);
+  return helmetRuleFor(itemOffset / costume_look::ItemStride);
 }
 extern "C" int __cdecl costumeHelmetRuleForLoad() {
-  return gurumin::helmetRuleCostume(costumeShown(), game<int>(costume_look::Helmet));
+  return helmetRuleFor(game<int>(costume_look::Helmet));
 }
 extern "C" void costumeHelmetItemStub();
 extern "C" void costumeHelmetLoadStub();
@@ -601,7 +659,7 @@ _costumeHelmetLoadStub:
 )");
 
 static bool patchCode(uintptr_t rva, const unsigned char *code, size_t size) {
-  auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
+  auto site = reinterpret_cast<unsigned char *>(gameAddress(rva));
   DWORD old;
   if (!VirtualProtect(site, size, PAGE_EXECUTE_READWRITE, &old))
     return false;
@@ -616,14 +674,14 @@ static bool patchCode(uintptr_t rva, const unsigned char *code, size_t size) {
 static void installHelmetCheck(uintptr_t rva, const unsigned char *opcode, size_t opcodeSize,
                                void (*stub)()) {
   using namespace costume_look;
-  auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
-  uint32_t address = uint32_t(gameBase + CostumeId);
+  auto site = reinterpret_cast<unsigned char *>(gameAddress(rva));
+  uint32_t address = uint32_t(gameAddress(CostumeId));
   if (memcmp(site, opcode, opcodeSize) || memcmp(site + opcodeSize, &address, 4)) {
     log("Costume helmet check RVA=%lx not stock; skipped", (unsigned long)rva);
     return;
   }
   unsigned char code[8] = {0xe8, 0, 0, 0, 0, 0x90, 0x90, 0x90};
-  int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameBase + rva + 5));
+  int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameAddress(rva) + 5));
   memcpy(code + 1, &relative, 4);
   log("Costume helmet check RVA=%lx patched=%d", (unsigned long)rva,
       patchCode(rva, code, opcodeSize + 4));
@@ -638,7 +696,7 @@ static bool installSamuraiLookChecks() {
     return ready;
   tried = true;
   auto compatible = [](uintptr_t rva) {
-    auto site = reinterpret_cast<const unsigned char *>(gameBase + rva);
+    auto site = reinterpret_cast<const unsigned char *>(gameAddress(rva));
     return site[0] == 0xe8 && site[5] == 0x90;
   };
   if (!std::all_of(std::begin(ScopeChecks), std::end(ScopeChecks), compatible) ||
@@ -646,13 +704,13 @@ static bool installSamuraiLookChecks() {
     log("Samurai look scope checks skipped: PSP Outfits patches not found");
     return false;
   }
-  costumeHandItemAddress = gameBase + HandItem;
-  costumeScopeJumpTarget = gameBase + ScopeJumpTarget;
+  costumeHandItemAddress = gameAddress(HandItem);
+  costumeScopeJumpTarget = gameAddress(ScopeJumpTarget);
   int patched = 0, total = 0;
   auto repoint = [&](uintptr_t rva, void (*stub)()) {
     ++total;
     unsigned char code[5] = {0xe8};
-    int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameBase + rva + 5));
+    int32_t relative = int32_t(reinterpret_cast<uintptr_t>(stub) - (gameAddress(rva) + 5));
     memcpy(code + 1, &relative, 4);
     patched += patchCode(rva, code, sizeof(code));
   };
@@ -668,21 +726,24 @@ static bool installSamuraiLookChecks() {
 // Swap the rel32 of each verified call. A call that does not hold the stock
 // target (another mod patched it) is left alone. The calls are redirected even
 // without a look: the first model load prepares the costume voices.
+static void installPspOutfits();
 static void installCostumeLook() {
   using namespace costume_look;
   if (!supported)
     return;
+  outfits::load();
+  installPspOutfits();
   for (uintptr_t rva : Calls) {
-    auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
+    auto site = reinterpret_cast<unsigned char *>(gameAddress(rva));
     int32_t relative;
     memcpy(&relative, site + 1, 4);
-    if (site[0] != 0xe8 || gameBase + rva + 5 + relative != gameBase + Sprintf) {
+    if (site[0] != 0xe8 || gameAddress(rva) + 5 + relative != gameAddress(Sprintf)) {
       log("Costume look call RVA=%lx not stock; skipped", (unsigned long)rva);
       continue;
     }
     unsigned char code[5] = {0xe8};
     int32_t replacement = int32_t(reinterpret_cast<uintptr_t>(&costumeModelName) -
-                                  (gameBase + rva + 5));
+                                  (gameAddress(rva) + 5));
     memcpy(code + 1, &replacement, 4);
     log("Costume look call RVA=%lx redirected=%d look=%d", (unsigned long)rva,
         patchCode(rva, code, sizeof(code)), modernSettings.costumeLook);
@@ -691,18 +752,18 @@ static void installCostumeLook() {
   installHelmetCheck(HelmetItemCheck, movEcx, sizeof(movEcx), costumeHelmetItemStub);
   installHelmetCheck(HelmetLoadCheck, movEax, sizeof(movEax), costumeHelmetLoadStub);
   for (uintptr_t rva : HelmetEquipCalls) {
-    auto site = reinterpret_cast<unsigned char *>(gameBase + rva);
+    auto site = reinterpret_cast<unsigned char *>(gameAddress(rva));
     int32_t relative;
     memcpy(&relative, site + 1, 4);
     static const unsigned char pushGlobal[] = {0x68, 0xc5, 0x09, 0x00, 0x00};
-    if (site[0] != 0xe8 || gameBase + rva + 5 + relative != gameBase + ScriptGlobalGet ||
+    if (site[0] != 0xe8 || gameAddress(rva) + 5 + relative != gameAddress(ScriptGlobalGet) ||
         memcmp(site - 10, pushGlobal, sizeof(pushGlobal))) {
       log("Costume helmet equip call RVA=%lx not stock; skipped", (unsigned long)rva);
       continue;
     }
     unsigned char code[5] = {0xe8};
     int32_t replacement = int32_t(reinterpret_cast<uintptr_t>(&costumeHelmetEquipStub) -
-                                  (gameBase + rva + 5));
+                                  (gameAddress(rva) + 5));
     memcpy(code + 1, &replacement, 4);
     log("Costume helmet equip call RVA=%lx patched=%d", (unsigned long)rva,
         patchCode(rva, code, sizeof(code)));

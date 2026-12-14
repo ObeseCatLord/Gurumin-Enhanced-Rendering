@@ -12,6 +12,12 @@
   and shipped as `GuruminVR/OpenXR-LICENSE.txt`. Source:
   [KhronosGroup/OpenXR-SDK](https://github.com/KhronosGroup/OpenXR-SDK) at
   `75c53b6e853dc12c7b3c771edc9c9c841b15faaa`.
+- **stb_vorbis 1.25** (Ogg Vorbis decoder), Sean Barrett, in
+  [vendor/stb/stb_vorbis.c](vendor/stb/stb_vorbis.c), and **dr_flac 0.13.5**
+  (FLAC decoder), David Reid, in [vendor/dr_libs/dr_flac.h](vendor/dr_libs/dr_flac.h).
+  Both are public domain (with MIT and MIT-0 as alternatives; the texts are at
+  the end of each file). Sources: [nothings/stb](https://github.com/nothings/stb)
+  and [mackron/dr_libs](https://github.com/mackron/dr_libs).
 - The VR host and IPC structure are adapted from the author's own SS2VR project
   (MIT).
 - The release's Windows binaries link the MinGW-w64 runtime and libstdc++

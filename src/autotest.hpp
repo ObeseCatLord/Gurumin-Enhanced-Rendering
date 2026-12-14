@@ -121,8 +121,8 @@ static void beforePresent(IDirect3DDevice9 *device) {
     log("Autotest: game mode %d at %.1f s", mode, now - runStart);
     lastMode = mode;
   }
-  std::string map(reinterpret_cast<const char *>(gameBase + MapName), 0,
-                  strnlen(reinterpret_cast<const char *>(gameBase + MapName), 31));
+  std::string map(reinterpret_cast<const char *>(gameAddress(MapName)), 0,
+                  strnlen(reinterpret_cast<const char *>(gameAddress(MapName)), 31));
   if (map != lastMap) {
     log("Autotest: map \"%s\" at %.1f s", map.c_str(), now - runStart);
     lastMap = map;
@@ -157,7 +157,7 @@ static void beforePresent(IDirect3DDevice9 *device) {
                               {0x4496f8, "Item List", "\x85\x41" "ber \x85\x42"}};
       bool ok = true;
       for (const auto &label : labels) {
-        auto *target = reinterpret_cast<char *>(gameBase + label.offset);
+        auto *target = reinterpret_cast<char *>(gameAddress(label.offset));
         size_t length = strlen(label.example) + 1;
         DWORD previous = 0;
         if (memcmp(target, label.original, strlen(label.original) + 1) != 0 ||

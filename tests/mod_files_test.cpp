@@ -3,7 +3,7 @@
 // changes. Build after ./build.sh, from the repository folder:
 //   i686-w64-mingw32-g++ -std=c++17 -O1 -static -Ivendor/minhook/include
 //     tests/mod_files_test.cpp dist/buffer.o dist/hook.o dist/trampoline.o
-//     dist/hde32.o -o build/mod_files_test.exe -ladvapi32 -lgdi32 -lole32
+//     dist/hde32.o dist/audio_decoders.o -o build/mod_files_test.exe -ladvapi32 -lgdi32 -lole32
 //     -lwindowscodecs
 #include "../src/display.cpp"
 #include <cassert>
@@ -65,6 +65,16 @@ static std::string testFolder() {
   return folder;
 }
 
+static void updateModFiles(int mode, const char *folder,
+                           gurumin::PspVoiceFolder voices = gurumin::PspVoiceFolder::None,
+                           const char *modOrder = "", const char *modsOff = "") {
+  mod_files::updateSettings(mode, folder, modOrder, modsOff, "", voices);
+}
+static std::string replacementPath(const char *name) {
+  auto found = mod_files::replacements.find(name);
+  return found == mod_files::replacements.end() ? "" : found->second.path;
+}
+
 static void testFolderScan(const std::string &root) {
   std::string mod = root + "\\scan";
   CreateDirectoryA(mod.c_str(), nullptr);
@@ -81,14 +91,74 @@ static void testFolderScan(const std::string &root) {
   assert(makeJunction(mod + "\\loop", mod));
   assert(makeJunction(mod + "\\elsewhere", outside));
 
-  mod_files::updateSettings(gurumin::ModFilesOn, mod.c_str());
+  updateModFiles(gurumin::ModFilesOn, mod.c_str());
   assert(mod_files::hasReplacement("top.dat"));
   assert(mod_files::hasReplacement("level1.dat"));
   assert(mod_files::hasReplacement("level16.dat"));
   assert(!mod_files::hasReplacement("level17.dat"));
   assert(!mod_files::hasReplacement("linked.dat"));
-  mod_files::updateSettings(gurumin::ModFilesOff, mod.c_str());
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
   assert(!mod_files::hasReplacement("top.dat"));
+}
+
+// Only the chosen PSP voice folder is used; without a choice the English one.
+static void testPspVoiceFolders(const std::string &root) {
+  std::string mod = root + "\\voices";
+  for (const char *language : {"English", "Japanese"}) {
+    std::string folder = mod + "\\PSP Outfits\\PSP Voices " + language;
+    CreateDirectoryA((mod).c_str(), nullptr);
+    CreateDirectoryA((mod + "\\PSP Outfits").c_str(), nullptr);
+    CreateDirectoryA(folder.c_str(), nullptr);
+    writeText(folder + "\\pspv1331.itm", language);
+  }
+  writeText(mod + "\\PSP Outfits\\char02b13.it3", "model");
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::Japanese);
+  assert(replacementPath("pspv1331.itm").find("PSP Voices Japanese") != std::string::npos);
+  assert(mod_files::hasReplacement("char02b13.it3"));
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::English);
+  assert(replacementPath("pspv1331.itm").find("PSP Voices English") != std::string::npos);
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::None);
+  assert(replacementPath("pspv1331.itm").find("PSP Voices English") != std::string::npos);
+  writeText(mod + "\\pspv1331.itm", "loose");
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::None);
+  assert(replacementPath("pspv1331.itm") == mod + "\\pspv1331.itm");
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
+}
+
+// Mod manager: loose files win, then mods in ModOrder, then the rest by name;
+// a switched-off mod gives no files, outfits or PSP voices.
+static void testModOrder(const std::string &root) {
+  std::string mod = root + "\\ordered";
+  CreateDirectoryA(mod.c_str(), nullptr);
+  for (const char *name : {"Alpha", "Beta", "Gamma", "Gamma\\PSP Voices English"})
+    CreateDirectoryA((mod + "\\" + name).c_str(), nullptr);
+  writeText(mod + "\\Alpha\\shared.dat", "alpha");
+  writeText(mod + "\\Beta\\shared.dat", "beta");
+  writeText(mod + "\\Beta\\loose.dat", "beta");
+  writeText(mod + "\\loose.dat", "loose");
+  writeText(mod + "\\Gamma\\outfit.ini", "[Outfit]");
+  writeText(mod + "\\Gamma\\PSP Voices English\\pspv1331.itm", "voice");
+  updateModFiles(gurumin::ModFilesOn, mod.c_str());
+  assert(replacementPath("shared.dat") == mod + "\\Alpha\\shared.dat");
+  assert(replacementPath("loose.dat") == mod + "\\loose.dat");
+  assert(mod_files::outfitDefinitions().size() == 1);
+  assert(mod_files::hasReplacement("pspv1331.itm"));
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::None, "beta|Missing");
+  assert(replacementPath("shared.dat") == mod + "\\Beta\\shared.dat");
+  assert(replacementPath("loose.dat") == mod + "\\loose.dat");
+  auto searched = mod_files::folders();
+  assert(searched.size() == 4 && !searched[0].withSubFolders && searched[1].path == mod + "\\Beta" &&
+         searched[2].path == mod + "\\Alpha" && searched[3].path == mod + "\\Gamma");
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::None, "Beta", "BETA|gamma");
+  assert(replacementPath("shared.dat") == mod + "\\Alpha\\shared.dat");
+  assert(mod_files::outfitDefinitions().empty());
+  assert(!mod_files::hasReplacement("pspv1331.itm"));
+  assert(mod_files::folders().size() == 2);
+  auto listed = mod_files::modsForManager(mod.c_str(), "Gamma");
+  assert(listed.size() == 3 && listed[0].name == "Gamma" && listed[1].name == "Alpha" &&
+         listed[2].name == "Beta" && listed[1].path == mod + "\\Alpha");
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
 }
 
 // A replacement that cannot be opened falls back to the game's file.
@@ -98,13 +168,13 @@ static void testUnreadableReplacement(const std::string &root) {
   CreateDirectoryA(mod.c_str(), nullptr);
   writeText(game + "\\gone.bin", "game");
   writeText(mod + "\\gone.bin", "mod");
-  mod_files::updateSettings(gurumin::ModFilesOn, mod.c_str());
+  updateModFiles(gurumin::ModFilesOn, mod.c_str());
   DeleteFileA((mod + "\\gone.bin").c_str());
   FILE *file = mod_files::fsopenHook((game + "\\gone.bin").c_str(), "rb", _SH_DENYNO);
   assert(file);
   assert(readText(file) == "game");
   fclose(file);
-  mod_files::updateSettings(gurumin::ModFilesOff, mod.c_str());
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
 }
 
 static void testReadOnlyRedirect(const std::string &root) {
@@ -115,7 +185,7 @@ static void testReadOnlyRedirect(const std::string &root) {
   auto originalWide = mod_files::widePath(original);
   mod_files::gameFolder = game + "\\";
   writeText(replacement, "mod");
-  mod_files::updateSettings(gurumin::ModFilesOn, mod.c_str());
+  updateModFiles(gurumin::ModFilesOn, mod.c_str());
 
   assert(mod_files::createReadsOnly(0, OPEN_EXISTING, 0));
   assert(mod_files::createReadsOnly(FILE_GENERIC_READ, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN));
@@ -148,7 +218,7 @@ static void testReadOnlyRedirect(const std::string &root) {
     assert(GetFileAttributesA(original.c_str()) == INVALID_FILE_ATTRIBUTES);
     assert(GetFileAttributesA(replacement.c_str()) != INVALID_FILE_ATTRIBUTES);
   }
-  mod_files::updateSettings(gurumin::ModFilesOff, mod.c_str());
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
 }
 
 // Readers on several threads open a game file while the setting is switched
@@ -208,13 +278,13 @@ static void testSettingChangesDuringReads(const std::string &root) {
                        gurumin::ModFilesOn};
   for (int round = 0; round < 400; ++round) {
     const std::string &folder = round % 2 ? first : second;
-    mod_files::updateSettings(modes[round % 4], folder.c_str());
+    updateModFiles(modes[round % 4], folder.c_str());
     Sleep(round % 3);
   }
   stop = true;
   for (std::thread &reader : readers)
     reader.join();
-  mod_files::updateSettings(gurumin::ModFilesOff, first.c_str());
+  updateModFiles(gurumin::ModFilesOff, first.c_str());
   printf("mod files: %d game reads, %d replacement reads, %d failures\n", gameReads.load(),
          modReads.load(), failures.load());
   assert(failures == 0);
@@ -227,6 +297,8 @@ int main() {
   mod_files::createFileW = CreateFileW;
   std::string root = testFolder();
   testFolderScan(root);
+  testPspVoiceFolders(root);
+  testModOrder(root);
   testUnreadableReplacement(root);
   testReadOnlyRedirect(root);
   testSettingChangesDuringReads(root);

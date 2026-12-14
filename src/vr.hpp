@@ -3,6 +3,7 @@
 // both eyes in one scene traversal into a side-by-side pass target, captures
 // the HUD separately and exchanges images, poses and controller state with
 // the host through vr_ipc.hpp. All offsets are RVAs of the verified build.
+#include "actor_update.hpp"
 #include "vr_ipc.hpp"
 #include "vr_math.hpp"
 #include <cstdlib>
@@ -521,14 +522,14 @@ static bool vrClaim() {
 }
 
 static bool vrSceneMatrix(const float *m) {
-  return m && (m == reinterpret_cast<const float *>(gameBase + vrconst::MainVP) ||
-               m == reinterpret_cast<const float *>(gameBase + vrconst::AltVP) ||
-               !memcmp(m, reinterpret_cast<void *>(gameBase + vrconst::MainVP), 64) ||
-               !memcmp(m, reinterpret_cast<void *>(gameBase + vrconst::AltVP), 64));
+  return m && (m == reinterpret_cast<const float *>(gameAddress(vrconst::MainVP)) ||
+               m == reinterpret_cast<const float *>(gameAddress(vrconst::AltVP)) ||
+               !memcmp(m, reinterpret_cast<void *>(gameAddress(vrconst::MainVP)), 64) ||
+               !memcmp(m, reinterpret_cast<void *>(gameAddress(vrconst::AltVP)), 64));
 }
 static bool vrAlternateMatrix(const float *m) {
-  auto main = reinterpret_cast<const void *>(gameBase + vrconst::MainVP);
-  auto alt = reinterpret_cast<const void *>(gameBase + vrconst::AltVP);
+  auto main = reinterpret_cast<const void *>(gameAddress(vrconst::MainVP));
+  auto alt = reinterpret_cast<const void *>(gameAddress(vrconst::AltVP));
   return m && !memcmp(m, alt, 64) && memcmp(m, main, 64);
 }
 static const float *vrRegionMatrix(int region, const float *nativeMatrix) {
@@ -564,7 +565,7 @@ template <class F> static unsigned vrEachRegion(F draw) {
 }
 
 static gurumin::vr::Vec3 vrGameVector(uintptr_t rva) {
-  auto p = reinterpret_cast<const float *>(gameBase + rva);
+  auto p = reinterpret_cast<const float *>(gameAddress(rva));
   return {p[0], p[1], p[2]};
 }
 static void vrOrientFromNativeCamera() {
@@ -627,7 +628,7 @@ static bool vrGameplayView(double now) {
 // First person: Parin faces where you look, through the game's own target
 // yaw (her update eases her toward it). Walking moves her along the stick
 // direction, so while walking this turns sideways input into a strafe.
-// Applied at the start of her update (vrActorUpdateHook), after the movement
+// Applied at the start of her update (vrBeforeActorUpdate), after the movement
 // code has aimed the target yaw along the walk.
 static bool vrFaceGameplay; // First person gameplay this frame.
 // Gameplay HUD split onto the head panel and a palm (first person, no menu).
@@ -677,17 +678,12 @@ static void vrFacePlayerToGaze(double now) {
   if (vrRig.gaze(vrLastHead, gx, gy))
     game<float>(vrconst::PlayerTargetYaw) = std::atan2(-gx, -gy);
 }
-// Actor update (RVA 0x33fbd0, thiscall, 5 arguments): eases the displayed
-// yaw +0x247c toward the target +0x2480 and builds the actor's matrix.
-using VrActorUpdateFn = uintptr_t(__thiscall *)(char *, uintptr_t, uintptr_t, uintptr_t,
-                                                uintptr_t, uintptr_t);
-static VrActorUpdateFn vrNativeActorUpdate;
-static uintptr_t __fastcall vrActorUpdateHook(char *actor, void *, uintptr_t a, uintptr_t b,
-                                              uintptr_t c, uintptr_t d, uintptr_t e) {
+// Before the actor update (actor_update.hpp), which eases the displayed yaw
+// +0x247c toward the target +0x2480 and builds the actor's matrix.
+static void vrBeforeActorUpdate(char *actor) {
   if (vrSession && vrFaceGameplay &&
-      actor == reinterpret_cast<char *>(gameBase + vrconst::PlayerActor))
+      actor == reinterpret_cast<char *>(gameAddress(vrconst::PlayerActor)))
     vrFacePlayerToGaze(nowSeconds());
-  return vrNativeActorUpdate(actor, a, b, c, d, e);
 }
 
 // Once per frame: recenter, stick steering and anchor following.
@@ -741,7 +737,7 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
   }
   int scene = game<int>(vrconst::Scene);
   char map[64]{};
-  const char *nativeMap = reinterpret_cast<const char *>(gameBase + vrconst::MapName);
+  const char *nativeMap = reinterpret_cast<const char *>(gameAddress(vrconst::MapName));
   for (unsigned i = 0; i < sizeof(map) - 1 && nativeMap[i]; ++i)
     map[i] = nativeMap[i];
   if (scene != vrRigScene || memcmp(map, vrRigMap, sizeof(map))) {
@@ -819,8 +815,8 @@ static void vrUpdateRig(const gurumin::vr::Input &input) {
 }
 
 static bool vrComputeRegions(const gurumin::vr::Request &request) {
-  auto main = reinterpret_cast<const float *>(gameBase + vrconst::MainProjection);
-  auto alt = reinterpret_cast<const float *>(gameBase + vrconst::AltProjection);
+  auto main = reinterpret_cast<const float *>(gameAddress(vrconst::MainProjection));
+  auto alt = reinterpret_cast<const float *>(gameAddress(vrconst::AltProjection));
   if (main[11] != 1.f || main[15] != 0.f)
     return false;
   bool altValid = alt[11] == 1.f && alt[15] == 0.f && std::isfinite(alt[10]) &&
@@ -858,9 +854,9 @@ static bool vrComputeRegions(const gurumin::vr::Request &request) {
   // Billboard axes follow the eye only if the native view uses our layout.
   float factored[16];
   vrAxesCompatible = factorPerspectiveView(
-      reinterpret_cast<const float *>(gameBase + vrconst::MainVP), main, factored);
+      reinterpret_cast<const float *>(gameAddress(vrconst::MainVP)), main, factored);
   if (vrAxesCompatible) {
-    auto nativeView = reinterpret_cast<const float *>(gameBase + vrconst::NativeView);
+    auto nativeView = reinterpret_cast<const float *>(gameAddress(vrconst::NativeView));
     for (int i = 0; i < 16 && vrAxesCompatible; ++i)
       vrAxesCompatible = std::abs(factored[i] - nativeView[i]) <=
                          .01f * std::max(1.f, std::abs(nativeView[i]));
@@ -878,7 +874,7 @@ static float vrCullEye[4], vrCullTarget[4];
 static bool vrCullPoseValid;
 static void vrRestoreProjection() {
   auto restore = [](uintptr_t rva, bool &widened, const float *wide, const float *native) {
-    auto m = reinterpret_cast<float *>(gameBase + rva);
+    auto m = reinterpret_cast<float *>(gameAddress(rva));
     if (widened && !memcmp(m, wide, 64))
       memcpy(m, native, 64);
     widened = false;
@@ -893,7 +889,7 @@ static void vrWidenProjection(const gurumin::vr::Fov (&fov)[2]) {
                         std::min(std::max(fov[0].up, fov[1].up) + margin, limit),
                         std::max(std::min(fov[0].down, fov[1].down) - margin, -limit)};
   auto widen = [&](uintptr_t rva, bool &widened, float *out, float *native) {
-    auto m = reinterpret_cast<float *>(gameBase + rva);
+    auto m = reinterpret_cast<float *>(gameAddress(rva));
     // Capture the native projection unless it is still our own widening.
     if (!widened || memcmp(m, out, 64))
       memcpy(native, m, 64);
@@ -969,10 +965,10 @@ static bool vrSceneRoot(void(__cdecl *native)()) {
   game<int>(vrconst::SceneShrinkY) = 0;
   unsigned unscoped = vrUnscopedDraws;
   // Draw-time distance and zone tests read the camera position globals.
-  auto cameraEye = reinterpret_cast<float *>(gameBase + vrconst::CameraEye);
-  auto cameraTarget = reinterpret_cast<float *>(gameBase + vrconst::CameraTarget);
-  auto frameEye = reinterpret_cast<float *>(gameBase + vrconst::FrameEye);
-  auto frameTarget = reinterpret_cast<float *>(gameBase + vrconst::FrameTarget);
+  auto cameraEye = reinterpret_cast<float *>(gameAddress(vrconst::CameraEye));
+  auto cameraTarget = reinterpret_cast<float *>(gameAddress(vrconst::CameraTarget));
+  auto frameEye = reinterpret_cast<float *>(gameAddress(vrconst::FrameEye));
+  auto frameTarget = reinterpret_cast<float *>(gameAddress(vrconst::FrameTarget));
   float savedEye[4], savedTarget[4], savedFrameEye[4], savedFrameTarget[4];
   bool swapped = vrCullPoseValid;
   if (swapped) {
@@ -1041,7 +1037,7 @@ static bool vrBlit(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, UINT count, const
   // Only the verified scene texture of the current parity (as for FXAA).
   unsigned parity = game<unsigned>(0x1de8d4c);
   bool texture = base->GetType() == D3DRTYPE_TEXTURE && parity <= 1 &&
-                 base == game<IDirect3DBaseTexture9 *>(0x1da35d8 + parity * 4);
+                 base == game<IDirect3DBaseTexture9 *>(0x1da35d8, parity * 4);
   if (!texture && rejected++ < 8)
     log("VR blit texture %p parity=%u expected %p/%p", static_cast<void *>(base), parity,
         static_cast<void *>(game<IDirect3DBaseTexture9 *>(0x1da35d8)),
@@ -1170,7 +1166,7 @@ static void vrPopupFlush(IDirect3DDevice9 *d);
 // camera's matrix, never the eyes', so only its address identifies it; the
 // point projected with it is a world point either way.
 static bool vrOverlayMatrix(const float *m) {
-  return m && (m == reinterpret_cast<const float *>(gameBase + 0x11e99d0) || vrSceneMatrix(m));
+  return m && (m == reinterpret_cast<const float *>(gameAddress(0x11e99d0)) || vrSceneMatrix(m));
 }
 // From the projector hook (0x37a4a0, display.cpp): true when it answered.
 static bool vrMarkerProjection(float *out, const float *point, const float *matrix,
@@ -2174,7 +2170,7 @@ static int __cdecl vrCullHook(const float *center, const float *vp, float radius
   // The per-node cull of the three model draws (0x350a50, 0x351530,
   // 0x3528b0) tests the node being drawn: report Parin's nodes as outside the
   // view, the same native path as when she is off screen.
-  uintptr_t caller = uintptr_t(__builtin_return_address(0)) - gameBase;
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
   if ((caller == 0x350e78 || caller == 0x351a7f || caller == 0x352cfc) && vrHidesPlayer() &&
       vrHiddenPlayerNode(modelOwner))
     return 0;
@@ -2201,12 +2197,12 @@ struct VrPatch {
 // Byte-verified code patches: all or nothing per group.
 template <size_t N> static bool vrApplyPatches(const VrPatch (&patches)[N], const char *name) {
   for (const auto &p : patches)
-    if (memcmp(reinterpret_cast<void *>(gameBase + p.rva), p.original, p.length)) {
+    if (memcmp(reinterpret_cast<void *>(gameAddress(p.rva)), p.original, p.length)) {
       log("VR %s patch RVA=%lx unexpected; left native", name, (unsigned long)p.rva);
       return false;
     }
   for (const auto &p : patches) {
-    auto target = reinterpret_cast<void *>(gameBase + p.rva);
+    auto target = reinterpret_cast<void *>(gameAddress(p.rva));
     DWORD old;
     if (!VirtualProtect(target, p.length, PAGE_EXECUTE_READWRITE, &old))
       continue;
@@ -2244,17 +2240,17 @@ static float vrCellConeCosine = -2;
 static bool vrPatchCone(const uintptr_t (&sites)[3], const char *name) {
   const unsigned char opcode[4] = {0xf3, 0x0f, 0x10, 0x05}; // movss xmm0, [imm32]
   for (uintptr_t rva : sites) {
-    auto at = reinterpret_cast<unsigned char *>(gameBase + rva);
+    auto at = reinterpret_cast<unsigned char *>(gameAddress(rva));
     uint32_t address;
     memcpy(&address, at + 4, 4);
-    if (memcmp(at, opcode, 4) || address != uint32_t(gameBase + 0x44dbdc)) {
+    if (memcmp(at, opcode, 4) || address != uint32_t(gameAddress(0x44dbdc))) {
       log("VR %s cone RVA=%lx unexpected; left native", name, (unsigned long)rva);
       return false;
     }
   }
   uint32_t ours = uint32_t(reinterpret_cast<uintptr_t>(&vrCellConeCosine));
   for (uintptr_t rva : sites) {
-    auto at = reinterpret_cast<unsigned char *>(gameBase + rva) + 4;
+    auto at = reinterpret_cast<unsigned char *>(gameAddress(rva)) + 4;
     DWORD old;
     if (!VirtualProtect(at, 4, PAGE_EXECUTE_READWRITE, &old))
       continue;
@@ -2332,44 +2328,44 @@ static void vrInstallHooks() {
   if (installed || !supported || !nativeHooksInstalled)
     return;
   installed = true;
-  auto target = reinterpret_cast<void *>(gameBase + 0x375320);
+  auto target = reinterpret_cast<void *>(gameAddress(0x375320));
   auto status = MH_CreateHook(target, reinterpret_cast<void *>(vrCullHook),
                               reinterpret_cast<void **>(&vrNativeCull));
   if (status == MH_OK)
     status = MH_EnableHook(target);
   log("VR cull hook status=%d", status);
   if (vrConfig.rig.firstPerson) {
-    auto update = reinterpret_cast<void *>(gameBase + 0x33fbd0);
-    status = MH_CreateHook(update, reinterpret_cast<void *>(vrActorUpdateHook),
-                           reinterpret_cast<void **>(&vrNativeActorUpdate));
-    if (status == MH_OK)
-      status = MH_EnableHook(update);
-    log("VR first-person facing hook status=%d", status);
+    actor_update::beforeUpdate = vrBeforeActorUpdate;
+    log("VR first-person facing hook: %s", actor_update::install() ? "on" : "failed");
   }
   if (vrConfig.drawAllZones) {
     vrPatchZones();
     vrPatchCellCone();
   }
-  auto chunks = reinterpret_cast<void *>(gameBase + 0x399880);
+  auto chunks = reinterpret_cast<void *>(gameAddress(0x399880));
   status = MH_CreateHook(chunks, reinterpret_cast<void *>(vrChunkDrawHook),
                          reinterpret_cast<void **>(&vrNativeChunkDraw));
   if (status == MH_OK)
     status = MH_EnableHook(chunks);
   log("VR map chunk draw hook status=%d", status);
-  auto text = reinterpret_cast<void *>(gameBase + 0x246a90);
-  status = MH_CreateHook(text, reinterpret_cast<void *>(vrTextInputHook),
-                         reinterpret_cast<void **>(&vrNativeTextInput));
-  if (status == MH_OK)
-    status = MH_EnableHook(text);
-  log("VR Steam keyboard hook status=%d", status);
-  // Before opening the keyboard the name screen and the password prompt spin
-  // without drawing until the pad reports nothing held (0x22e5a6..0x22e5be,
-  // 0x1eafc0..0x1eafd8), which the VR pad may never do. Ask once instead.
-  static const VrPatch nameWait[] = {{0x22e5be, {0x75, 0xe6}, {0x90, 0x90}, 2},
-                                     {0x1eafd8, {0x75, 0xe6}, {0x90, 0x90}, 2}};
-  log("VR name screen wait %s",
-      vrApplyPatches(nameWait, "name screen wait") ? "removed" : "left native");
-  auto reflection = reinterpret_cast<void *>(gameBase + 0x1dcea0);
+  // The Steam on-screen keyboard and the waits before it exist only in the
+  // Steam build.
+  if (game_build::steam()) {
+    auto text = reinterpret_cast<void *>(gameAddress(0x246a90));
+    status = MH_CreateHook(text, reinterpret_cast<void *>(vrTextInputHook),
+                           reinterpret_cast<void **>(&vrNativeTextInput));
+    if (status == MH_OK)
+      status = MH_EnableHook(text);
+    log("VR Steam keyboard hook status=%d", status);
+    // Before opening the keyboard the name screen and the password prompt spin
+    // without drawing until the pad reports nothing held (0x22e5a6..0x22e5be,
+    // 0x1eafc0..0x1eafd8), which the VR pad may never do. Ask once instead.
+    static const VrPatch nameWait[] = {{0x22e5be, {0x75, 0xe6}, {0x90, 0x90}, 2},
+                                       {0x1eafd8, {0x75, 0xe6}, {0x90, 0x90}, 2}};
+    log("VR name screen wait %s",
+        vrApplyPatches(nameWait, "name screen wait") ? "removed" : "left native");
+  }
+  auto reflection = reinterpret_cast<void *>(gameAddress(0x1dcea0));
   status = MH_CreateHook(reflection, reinterpret_cast<void *>(vrReflectionHook),
                          reinterpret_cast<void **>(&vrNativeReflection));
   if (status == MH_OK)

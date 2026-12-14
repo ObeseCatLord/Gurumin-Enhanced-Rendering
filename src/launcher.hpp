@@ -25,6 +25,66 @@ static void readModFileSettings(gurumin::ModernSettings &s, const char *ini) {
   char folders[sizeof(s.modFolders)] = {};
   GetPrivateProfileStringA("GuruminModern", "ModFolders", "mod", folders, sizeof(folders), ini);
   snprintf(s.modFolders, sizeof(s.modFolders), "%s", folders);
+  GetPrivateProfileStringA("GuruminModern", "ModOrder", "", s.modOrder, sizeof(s.modOrder), ini);
+  GetPrivateProfileStringA("GuruminModern", "ModsOff", "", s.modsOff, sizeof(s.modsOff), ini);
+  int voices = int(GetPrivateProfileIntA("GuruminModern", "PspOutfitVoices",
+                                         gurumin::PspOutfitVoicesMod, ini));
+  s.pspOutfitVoices = gurumin::validPspOutfitVoices(voices) ? voices : gurumin::PspOutfitVoicesMod;
+  auto readLanguage = [&](const char *key, char (&language)[32]) {
+    char name[32] = {};
+    GetPrivateProfileStringA("GuruminModern", key, gurumin::GameLanguage, name, sizeof(name), ini);
+    snprintf(language, sizeof(language), "%s",
+             gurumin::isGameLanguage(name) ? gurumin::GameLanguage : name);
+  };
+  readLanguage("TextLanguage", s.textLanguage);
+  readLanguage("VoiceLanguage", s.voiceLanguage);
+  char ghostFile[sizeof(s.ghostFile)] = {};
+  GetPrivateProfileStringA("GuruminModern", "GhostFile", "", ghostFile, sizeof(ghostFile), ini);
+  snprintf(s.ghostFile, sizeof(s.ghostFile), "%s",
+           gurumin::validGhostFileName(ghostFile) ? ghostFile : "");
+}
+// The game reads its map script and font once, early, so the text language
+// only changes before the game has started (the launcher) or after a restart;
+// voices change at once.
+static char runningTextLanguage[32];
+static gurumin::PspVoiceFolder chosenPspVoiceFolder(int pspOutfitVoices) {
+  if (pspOutfitVoices == gurumin::PspOutfitVoicesEnglishFolder)
+    return gurumin::PspVoiceFolder::English;
+  if (pspOutfitVoices == gurumin::PspOutfitVoicesJapaneseFolder)
+    return gurumin::PspVoiceFolder::Japanese;
+  return gurumin::PspVoiceFolder::None;
+}
+static void applyReplacementFiles(const gurumin::ModernSettings &s, bool textLanguageToo) {
+  if (textLanguageToo || !runningTextLanguage[0])
+    snprintf(runningTextLanguage, sizeof(runningTextLanguage), "%s", s.textLanguage);
+  unicode_text::useTextLanguage(runningTextLanguage);
+  mod_files::apply(s.modFiles, s.modFolders, s.modOrder, s.modsOff,
+                   gurumin::languageFolders(runningTextLanguage, s.voiceLanguage),
+                   chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches());
+  if (textLanguageToo)
+    menu_text::apply(runningTextLanguage);
+}
+// Language packs in languages\ that have a text (or voices) folder, by name.
+static std::vector<std::string> installedLanguages(const char *part) {
+  std::vector<std::string> names;
+  if (!modernIniPath())
+    return names;
+  std::string game(modernIni, strrchr(modernIni, '\\') + 1);
+  WIN32_FIND_DATAA found;
+  HANDLE search = FindFirstFileA((game + "languages\\*").c_str(), &found);
+  if (search == INVALID_HANDLE_VALUE)
+    return names;
+  do {
+    std::string folder = game + "languages\\" + found.cFileName + "\\" + part;
+    DWORD attributes = GetFileAttributesA(folder.c_str());
+    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        gurumin::validLanguageName(found.cFileName) && !gurumin::isGameLanguage(found.cFileName) &&
+        attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+      names.push_back(found.cFileName);
+  } while (FindNextFileA(search, &found));
+  FindClose(search);
+  std::sort(names.begin(), names.end());
+  return names;
 }
 static void loadModernSettings() {
   modernSettings = {};
@@ -97,6 +157,42 @@ static void loadModernSettings() {
   int unlocks = read("KnownCostumeUnlocks", -1);
   knownCostumeUnlocks = unlocks >= 0 ? unlocks : -1;
   modernSettings.seasonalOutfitsAllYear = read("SeasonalOutfitsAllYear", 0) != 0;
+  int speedrunTimer = read("SpeedrunTimer", gurumin::SpeedrunTimerOff);
+  if (gurumin::validSpeedrunTimer(speedrunTimer))
+    modernSettings.speedrunTimer = speedrunTimer;
+  int speedrunSplits = read("SpeedrunSplits", gurumin::SpeedrunSplitsClears);
+  if (gurumin::validSpeedrunSplits(speedrunSplits))
+    modernSettings.speedrunSplits = speedrunSplits;
+  int ghostParin = read("GhostParin", gurumin::GhostOff);
+  if (gurumin::validGhostMode(ghostParin))
+    modernSettings.ghostParin = ghostParin;
+  int tracker = read("CollectionTracker", gurumin::CollectionOff);
+  if (gurumin::validCollectionTracker(tracker))
+    modernSettings.collectionTracker = tracker;
+  modernSettings.playStatistics = read("PlayStatistics", 0) != 0;
+  int randomizer = read("Randomizer", gurumin::RandomizerOff);
+  if (gurumin::validRandomizer(randomizer))
+    modernSettings.randomizer = randomizer;
+  modernSettings.randomizerSeed = std::max(0, read("RandomizerSeed", 0));
+  int outfitColours = read("OutfitColours", gurumin::OutfitColoursOriginal);
+  if (gurumin::validOutfitColours(outfitColours))
+    modernSettings.outfitColours = outfitColours;
+  modernSettings.outfitHue = read("OutfitHue", 0);
+  modernSettings.outfitSaturation = read("OutfitSaturation", 100);
+  modernSettings.outfitBrightness = read("OutfitBrightness", 100);
+  int rankMeter = read("RankMeter", gurumin::RankMeterOff);
+  if (gurumin::validRankMeter(rankMeter))
+    modernSettings.rankMeter = rankMeter;
+  int parinSize = read("ParinSize", gurumin::ParinSizeNormal);
+  if (gurumin::validParinSize(parinSize))
+    modernSettings.parinSize = parinSize;
+  int gravity = read("Gravity", gurumin::GravityNormal);
+  if (gurumin::validGravity(gravity))
+    modernSettings.gravity = gravity;
+  modernSettings.oneHitKills = read("OneHitKills", 0) != 0;
+  int damageTaken = read("DamageTaken", gurumin::DamageTakenNormal);
+  if (gurumin::validDamageTaken(damageTaken))
+    modernSettings.damageTaken = damageTaken;
   modernSettings.sharpText = read("SharpText", 0) != 0;
   modernSettings.sharpTextBold = read("SharpTextBold", 0) != 0;
   int textSize = read("SharpTextSize", 100);
@@ -116,25 +212,6 @@ static void loadModernSettings() {
   if (packs[0])
     strcpy(modernSettings.texturePacks, packs);
   readModFileSettings(modernSettings, modernIni);
-}
-// Whether the game folder has the model of a costume (base name char02b, the
-// player's in the Steam build). PSP outfits exist only with the PSP mod.
-static bool costumeModelPresent(const char *base, int costume) {
-  char path[MAX_PATH], name[64];
-  DWORD n = GetModuleFileNameA(nullptr, path, MAX_PATH);
-  char *slash = n && n < MAX_PATH ? strrchr(path, '\\') : nullptr;
-  if (!slash || !base)
-    return false;
-  snprintf(name, sizeof(name), gurumin::costumeModelFormat(costume), base, costume);
-  if (size_t(slash - path) + 9 + strlen(name) >= MAX_PATH)
-    return false;
-  if (mod_files::hasReplacement(name))
-    return true;
-  strcpy(slash + 1, "3ddata\\");
-  strcat(slash + 1, name);
-  DWORD attributes = GetFileAttributesA(path);
-  return attributes != INVALID_FILE_ATTRIBUTES &&
-         !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 // Proton (Wine): Linux PCs, Steam Deck and Steam Frame.
 static bool runningUnderWine() {
@@ -247,6 +324,32 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("SharpTextEdge", s.sharpTextEdge);
     write("Textures", s.textures);
     write("ModFiles", s.modFiles);
+    write("SpeedrunTimer", s.speedrunTimer);
+    write("SpeedrunSplits", s.speedrunSplits);
+    write("GhostParin", s.ghostParin);
+    write("CollectionTracker", s.collectionTracker);
+    write("PlayStatistics", s.playStatistics);
+    write("Randomizer", s.randomizer);
+    write("RandomizerSeed", s.randomizerSeed);
+    write("OutfitColours", s.outfitColours);
+    write("OutfitHue", s.outfitHue);
+    write("OutfitSaturation", s.outfitSaturation);
+    write("OutfitBrightness", s.outfitBrightness);
+    write("RankMeter", s.rankMeter);
+    write("ParinSize", s.parinSize);
+    write("Gravity", s.gravity);
+    write("OneHitKills", s.oneHitKills);
+    write("DamageTaken", s.damageTaken);
+    for (auto [key, language] : {std::pair{"TextLanguage", s.textLanguage},
+                                  std::pair{"VoiceLanguage", s.voiceLanguage},
+                                  std::pair{"ModOrder", s.modOrder},
+                                  std::pair{"ModsOff", s.modsOff},
+                                  std::pair{"GhostFile", s.ghostFile}})
+      if (ok) {
+        ok = WritePrivateProfileStringA("GuruminModern", key, language, temp) != FALSE;
+        if (!ok)
+          log("Settings save key=%s error=%lu", key, (unsigned long)GetLastError());
+      }
     if (ok && gurumin::validSharpTextFont(s.sharpTextFont)) {
       ok = WritePrivateProfileStringA("GuruminModern", "SharpTextFont", s.sharpTextFont, temp) != FALSE;
       if (!ok)
@@ -306,6 +409,193 @@ static void listSharpTextFonts(const char *saved) {
   }
   sharpTextFonts = gurumin::orderSharpTextFonts(scalableFonts(""), preferred, saved, aliases);
 }
+// Mod manager: the sub-folders of the mod folders, switched on or off and put
+// in order (the top one wins when two mods have the same file). It edits
+// modManagerOrder / modManagerOff; the More settings dialog keeps them on Apply.
+static std::string modManagerOrder, modManagerOff;
+static std::vector<mod_files::ModFolderEntry> managedMods;
+static std::vector<bool> managedModOn;
+// A mod's description.txt or readme, for the manager.
+static std::wstring modDescription(const std::string &folder) {
+  for (const char *name : {"description.txt", "readme.txt", "readme.md", "read me.txt"}) {
+    HANDLE file = CreateFileA((folder + "\\" + name).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+      continue;
+    char text[4096] = {};
+    DWORD read = 0;
+    ReadFile(file, text, sizeof(text) - 1, &read, nullptr);
+    CloseHandle(file);
+    const char *start = read >= 3 && !memcmp(text, "\xef\xbb\xbf", 3) ? text + 3 : text;
+    UINT codePage =
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, start, -1, nullptr, 0) ? CP_UTF8 : CP_ACP;
+    int n = MultiByteToWideChar(codePage, 0, start, -1, nullptr, 0);
+    std::wstring wide(size_t(n > 0 ? n : 1), L'\0');
+    MultiByteToWideChar(codePage, 0, start, -1, &wide[0], n);
+    wide.resize(wcslen(wide.c_str()));
+    std::wstring lines; // the edit control needs \r\n
+    for (wchar_t c : wide) {
+      if (c == L'\n' && (lines.empty() || lines.back() != L'\r'))
+        lines += L'\r';
+      lines += c;
+    }
+    return lines;
+  }
+  return L"(This mod has no description.txt or readme.txt.)";
+}
+static void showManagedMods(HWND window, int selected) {
+  HWND list = GetDlgItem(window, 6201);
+  SendMessageA(list, LB_RESETCONTENT, 0, 0);
+  for (size_t i = 0; i < managedMods.size(); ++i) {
+    std::string label = (managedModOn[i] ? "[on]    " : "[off]    ") + managedMods[i].name;
+    SendMessageA(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+  }
+  bool any = selected >= 0 && size_t(selected) < managedMods.size();
+  if (any)
+    SendMessageA(list, LB_SETCURSEL, selected, 0);
+  SendMessageA(GetDlgItem(window, 6202), BM_SETCHECK,
+               any && managedModOn[selected] ? BST_CHECKED : BST_UNCHECKED, 0);
+  EnableWindow(GetDlgItem(window, 6202), any);
+  EnableWindow(GetDlgItem(window, 6205), any);
+  EnableWindow(GetDlgItem(window, 6203), any && selected > 0);
+  EnableWindow(GetDlgItem(window, 6204), any && size_t(selected) + 1 < managedMods.size());
+  SetWindowTextW(GetDlgItem(window, 6206),
+                 any                   ? modDescription(managedMods[selected].path).c_str()
+                 : managedMods.empty() ? L"There are no mods yet. Put each mod in its own folder "
+                                         L"inside the mod folder next to gurumin.exe."
+                                       : L"");
+}
+// Mods missing now keep their place and their switch, for when they return.
+static void keepManagerChoices() {
+  std::vector<std::string> order, off, present;
+  for (size_t i = 0; i < managedMods.size(); ++i) {
+    order.push_back(managedMods[i].name);
+    present.push_back(managedMods[i].name);
+    if (!managedModOn[i])
+      off.push_back(managedMods[i].name);
+  }
+  for (const std::string &name : gurumin::modNameList(modManagerOrder.c_str()))
+    if (!gurumin::modNameListed(name, order))
+      order.push_back(name);
+  for (const std::string &name : gurumin::modNameList(modManagerOff.c_str()))
+    if (!gurumin::modNameListed(name, present) && !gurumin::modNameListed(name, off))
+      off.push_back(name);
+  modManagerOrder = gurumin::joinModNames(order);
+  modManagerOff = gurumin::joinModNames(off);
+}
+static INT_PTR CALLBACK modManagerProc(HWND window, UINT message, WPARAM wParam, LPARAM) {
+  if (message == WM_INITDIALOG) {
+    HFONT font = reinterpret_cast<HFONT>(SendMessageA(resolutionCombo, WM_GETFONT, 0, 0));
+    auto control = [&](const char *cls, const char *text, DWORD style, int id, int x, int y, int w,
+                       int h, DWORD extended = 0) {
+      RECT r{x, y, x + w, y + h};
+      MapDialogRect(window, &r);
+      HWND c = CreateWindowExA(extended, cls, text, WS_CHILD | WS_VISIBLE | style, r.left, r.top,
+                               r.right - r.left, r.bottom - r.top, window,
+                               reinterpret_cast<HMENU>(uintptr_t(id)), GetModuleHandleA(nullptr), nullptr);
+      if (c)
+        SendMessageA(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+      return c;
+    };
+    control("STATIC", "Each folder inside the mod folder is a mod. When two mods have the same file, "
+            "the one higher in the list wins; files lying directly in the mod folder win over all "
+            "mods. Double-click a mod to switch it on or off.",
+            0, 6200, 8, 6, 380, 26);
+    control("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, 6201, 8, 36,
+            220, 168, WS_EX_CLIENTEDGE);
+    control("BUTTON", "Use this mod", WS_TABSTOP | BS_AUTOCHECKBOX, 6202, 236, 36, 150, 12);
+    control("BUTTON", "Move up", WS_TABSTOP, 6203, 236, 54, 72, 16);
+    control("BUTTON", "Move down", WS_TABSTOP, 6204, 314, 54, 72, 16);
+    control("BUTTON", "Open folder", WS_TABSTOP, 6205, 236, 76, 72, 16);
+    control("EDIT", "", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 6206, 236, 98, 150,
+            106, WS_EX_CLIENTEDGE);
+    control("BUTTON", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 244, 212, 68, 16);
+    control("BUTTON", "Cancel", WS_TABSTOP, IDCANCEL, 318, 212, 68, 16);
+    managedMods = mod_files::modsForManager(launcherDraft.modFolders, modManagerOrder.c_str());
+    auto off = gurumin::modNameList(modManagerOff.c_str());
+    managedModOn.assign(managedMods.size(), true);
+    for (size_t i = 0; i < managedMods.size(); ++i)
+      managedModOn[i] = !gurumin::modNameListed(managedMods[i].name, off);
+    showManagedMods(window, managedMods.empty() ? -1 : 0);
+    return TRUE;
+  }
+  if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(wParam) == IDCANCEL)) {
+    EndDialog(window, IDCANCEL);
+    return TRUE;
+  }
+  if (message != WM_COMMAND)
+    return FALSE;
+  int selected = int(SendMessageA(GetDlgItem(window, 6201), LB_GETCURSEL, 0, 0));
+  bool valid = selected >= 0 && size_t(selected) < managedMods.size();
+  switch (LOWORD(wParam)) {
+  case IDOK:
+    keepManagerChoices();
+    EndDialog(window, IDOK);
+    return TRUE;
+  case 6201:
+    if (HIWORD(wParam) == LBN_DBLCLK && valid)
+      managedModOn[selected] = !managedModOn[selected];
+    if (HIWORD(wParam) == LBN_SELCHANGE || HIWORD(wParam) == LBN_DBLCLK)
+      showManagedMods(window, selected);
+    return TRUE;
+  case 6202:
+    if (valid) {
+      managedModOn[selected] = SendMessageA(GetDlgItem(window, 6202), BM_GETCHECK, 0, 0) == BST_CHECKED;
+      showManagedMods(window, selected);
+    }
+    return TRUE;
+  case 6203:
+  case 6204: {
+    int other = selected + (LOWORD(wParam) == 6203 ? -1 : 1);
+    if (valid && other >= 0 && size_t(other) < managedMods.size()) {
+      std::swap(managedMods[selected], managedMods[other]);
+      bool on = managedModOn[selected];
+      managedModOn[selected] = managedModOn[other];
+      managedModOn[other] = on;
+      showManagedMods(window, other);
+    }
+    return TRUE;
+  }
+  case 6205:
+    if (valid)
+      ShellExecuteA(window, "open", managedMods[selected].path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return TRUE;
+  }
+  return FALSE;
+}
+static void openModManager(HWND owner) {
+  const wchar_t title[] = L"Gurumin Enhanced Rendering - Mods";
+  std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE) + 4 + sizeof(title), 0);
+  auto t = reinterpret_cast<DLGTEMPLATE *>(bytes.data());
+  t->style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
+  t->cx = 394;
+  t->cy = 236;
+  memcpy(bytes.data() + sizeof(DLGTEMPLATE) + 4, title, sizeof(title));
+  DialogBoxIndirectParamA(GetModuleHandleA(nullptr), t, owner, modManagerProc, 0);
+}
+static std::vector<std::string> textLanguages, voiceLanguages, otherGhosts;
+// Other players' ghosts: *.ghost files in speedrun\ghosts next to the game.
+static std::vector<std::string> installedGhosts() {
+  std::vector<std::string> names;
+  if (!modernIniPath())
+    return names;
+  std::string game(modernIni, strrchr(modernIni, '\\') + 1);
+  WIN32_FIND_DATAA found;
+  HANDLE search = FindFirstFileA((game + "speedrun\\ghosts\\*.ghost").c_str(), &found);
+  if (search == INVALID_HANDLE_VALUE)
+    return names;
+  do {
+    if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        gurumin::validGhostFileName(found.cFileName))
+      names.push_back(found.cFileName);
+  } while (FindNextFileA(search, &found));
+  FindClose(search);
+  std::sort(names.begin(), names.end());
+  return names;
+}
+// More settings: combo rows are 6110 + row, their labels 6300 + row.
+constexpr int MoreSettingsRows = 32, ManageModsButton = 6190, MoreSettingsNotes = 6191,
+              MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
   if (message == WM_INITDIALOG) {
@@ -327,33 +617,45 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "World textures", "Turning", "Smooth turn speed",
                             "Wrist HUD", "Costume look", "PSP outfit voices",
                             "Seasonal outfits", "Font", "HD textures", "Supersampling",
-                            "Shadow edges", "Size", "Edge", "Mod files"};
+                            "Shadow edges", "Size", "Edge", "Mod files",
+                            "Text language", "Voice language", "Timer", "Splits",
+                            "Parin's size", "Gravity", "Enemies", "Damage taken",
+                            "Ghost Parin", "Race against", "Collection", "Play statistics", "Randomizer", "Outfit colours", "Rank meter"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
         {"Text", 0, {10, 14, 15}},
-        {"Parin's costumes", 1, {7, 8, 9}},
+        {"Language", 0, {17, 18}},
+        {"Speedrun and progress", 0, {19, 20, 25, 26, 27, 28, 31}},
+        {"Parin's costumes", 1, {7, 30, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
+        {"Mutators", 1, {21, 22, 23, 24, 29}},
     };
-    constexpr int ColumnWidth = 274, RowHeight = 18;
+    constexpr int ColumnWidth = 274, RowHeight = 17;
     int columnBottom[2] = {6, 6};
     for (size_t g = 0; g < sizeof(groups) / sizeof(groups[0]); ++g) {
       const Group &group = groups[g];
       int x = 8 + group.column * (ColumnWidth + 8), top = columnBottom[group.column];
       int y = top + 12;
       for (int row : group.rows) {
-        control("STATIC",labels[row],0,6140+row,x+8,y+2,96,10);
+        control("STATIC",labels[row],0,6300+row,x+8,y+2,96,10);
         if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
                     6110+row,x+108,y,ColumnWidth-116,150)) {
           EndDialog(window,IDCANCEL); return TRUE;
         }
         y += RowHeight;
       }
+      if (!strcmp(group.title, "Mods")) {
+        control("BUTTON","Manage mods...",WS_TABSTOP,ManageModsButton,x+108,y,ColumnWidth-116,14);
+        y += RowHeight;
+      }
       // After its rows, so the frame stays behind them.
-      control("BUTTON",group.title,BS_GROUPBOX,6160+int(g),x,top,ColumnWidth,y-top+2);
+      control("BUTTON",group.title,BS_GROUPBOX,MoreSettingsFirstGroup+int(g),x,top,ColumnWidth,y-top+2);
       columnBottom[group.column] = y + 8;
     }
+    modManagerOrder=launcherDraft.modOrder;
+    modManagerOff=launcherDraft.modsOff;
     auto choice = [&](int id,const char *text,int value,int selected) {
       HWND c = GetDlgItem(window,id);
       LRESULT index=SendMessageA(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text));
@@ -387,17 +689,30 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     // Costume look: only the model changes; stats follow the equipped costume.
     choice(6117,"Same as equipped (default)",gurumin::CostumeLookEquipped,
            launcherDraft.costumeLook);
-    for(auto costume : gurumin::CostumeNames)
-      if(costume.id<13 || costumeModelPresent("char02b",costume.id) ||
-         costume.id==launcherDraft.costumeLook) {
-        char label[64];
-        snprintf(label,sizeof(label),"%s%s",costume.name,
-                 gurumin::costumeKnownLocked(costume.id,knownCostumeUnlocks)?" (locked)":"");
-        choice(6117,label,costume.id,launcherDraft.costumeLook);
-      }
+    bool lookListed=launcherDraft.costumeLook==gurumin::CostumeLookEquipped;
+    for(int id=0;id<=gurumin::CostumeMax;++id) {
+      bool named=id<13 ? id!=gurumin::CostumePopon : outfits::find(id)!=nullptr;
+      if(!named || (id>=13 && !outfits::modelPresent("char02b",id) &&
+                    id!=launcherDraft.costumeLook))
+        continue;
+      char label[64];
+      snprintf(label,sizeof(label),"%s%s",outfits::displayName(id),
+               gurumin::costumeKnownLocked(id,knownCostumeUnlocks)?" (locked)":"");
+      choice(6117,label,id,launcherDraft.costumeLook);
+      lookListed=lookListed || id==launcherDraft.costumeLook;
+    }
+    if(!lookListed) {
+      char label[64];
+      snprintf(label,sizeof(label),"Outfit %d (no outfit.ini)",launcherDraft.costumeLook);
+      choice(6117,label,launcherDraft.costumeLook,launcherDraft.costumeLook);
+    }
     choice(6118,"PSP Outfits mod files (default)",gurumin::PspOutfitVoicesMod,
            launcherDraft.pspOutfitVoices);
     choice(6118,"English (game files)",gurumin::PspOutfitVoicesGame,
+           launcherDraft.pspOutfitVoices);
+    choice(6118,"English PSP (PSP Voices English folder)",gurumin::PspOutfitVoicesEnglishFolder,
+           launcherDraft.pspOutfitVoices);
+    choice(6118,"Japanese PSP (PSP Voices Japanese folder)",gurumin::PspOutfitVoicesJapaneseFolder,
            launcherDraft.pspOutfitVoices);
     choice(6119,"On their dates (default)",0,launcherDraft.seasonalOutfitsAllYear);
     choice(6119,"In the closet all year",1,launcherDraft.seasonalOutfitsAllYear);
@@ -434,17 +749,66 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6125,"Outline",gurumin::SharpTextOutline,launcherDraft.sharpTextEdge);
     choice(6125,"Drop shadow",gurumin::SharpTextShadow,launcherDraft.sharpTextEdge);
     // Mod files: files in mod\\ replace the game's files of the same name.
+    choice(6129,"Off (default)",gurumin::SpeedrunTimerOff,launcherDraft.speedrunTimer);
+    choice(6129,"On screen",gurumin::SpeedrunTimerShown,launcherDraft.speedrunTimer);
+    choice(6129,"Hidden (LiveSplit only)",gurumin::SpeedrunTimerHidden,launcherDraft.speedrunTimer);
+    choice(6130,"Stage clears (default)",gurumin::SpeedrunSplitsClears,launcherDraft.speedrunSplits);
+    choice(6130,"Every area change",gurumin::SpeedrunSplitsAreas,launcherDraft.speedrunSplits);
+    choice(6135,"Off (default)",gurumin::GhostOff,launcherDraft.ghostParin);
+    choice(6135,"Race the whole run",gurumin::GhostWholeRun,launcherDraft.ghostParin);
+    choice(6135,"Race each area",gurumin::GhostEachArea,launcherDraft.ghostParin);
+    otherGhosts=installedGhosts();
+    choice(6136,"Your best or last run (default)",0,0);
+    for(size_t i=0;i<otherGhosts.size();++i)
+      choice(6136,otherGhosts[i].c_str(),int(i)+1,
+             gurumin::sameNoCase(otherGhosts[i].c_str(),launcherDraft.ghostFile)?int(i)+1:-1);
+    choice(6137,"Off (default)",gurumin::CollectionOff,launcherDraft.collectionTracker);
+    choice(6137,"Show at each area entry",gurumin::CollectionAtAreaEntry,launcherDraft.collectionTracker);
+    choice(6137,"Always shown",gurumin::CollectionAlways,launcherDraft.collectionTracker);
+    choice(6138,"Off (default)",0,launcherDraft.playStatistics);
+    choice(6138,"Count (stats folder)",1,launcherDraft.playStatistics);
+    for(int preset=gurumin::OutfitColoursOriginal;preset<gurumin::OutfitColoursCustom;++preset)
+      choice(6140,preset==0?"Original (default)":gurumin::outfitColourPresets()[preset].name,preset,
+             launcherDraft.outfitColours);
+    choice(6140,"Custom (OutfitHue... in the INI)",gurumin::OutfitColoursCustom,launcherDraft.outfitColours);
+    choice(6141,"Off (default)",gurumin::RankMeterOff,launcherDraft.rankMeter);
+    choice(6141,"In dungeon time runs",gurumin::RankMeterOn,launcherDraft.rankMeter);
+    choice(6139,"Off (default)",gurumin::RandomizerOff,launcherDraft.randomizer);
+    choice(6139,"Chests, drops and prices",gurumin::RandomizerOn,launcherDraft.randomizer);
+    choice(6131,"Normal (default)",gurumin::ParinSizeNormal,launcherDraft.parinSize);
+    choice(6131,"Tiny",gurumin::ParinSizeTiny,launcherDraft.parinSize);
+    choice(6131,"Giant",gurumin::ParinSizeGiant,launcherDraft.parinSize);
+    choice(6132,"Normal (default)",gurumin::GravityNormal,launcherDraft.gravity);
+    choice(6132,"Low",gurumin::GravityLow,launcherDraft.gravity);
+    choice(6132,"Moon",gurumin::GravityMoon,launcherDraft.gravity);
+    choice(6133,"Normal health (default)",0,launcherDraft.oneHitKills);
+    choice(6133,"One-hit kills",1,launcherDraft.oneHitKills);
+    choice(6134,"Normal (default)",gurumin::DamageTakenNormal,launcherDraft.damageTaken);
+    choice(6134,"Double",gurumin::DamageTakenDouble,launcherDraft.damageTaken);
+    choice(6134,"One hit and Parin is out",gurumin::DamageTakenOneHit,launcherDraft.damageTaken);
     choice(6126,"mod folder (default)",gurumin::ModFilesOn,launcherDraft.modFiles);
     choice(6126,"mod folder + log opened files",gurumin::ModFilesLog,launcherDraft.modFiles);
     choice(6126,"Off (game files only)",gurumin::ModFilesOff,launcherDraft.modFiles);
-    control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
-            "stats and abilities stay those of the equipped costume. Locked costumes show "
-            "the equipped one. HD textures: see textures\\README.txt next to the game. "
+    // Language packs in languages\<name>\: item data is the index in the list, 0 = English.
+    textLanguages=installedLanguages("text");
+    voiceLanguages=installedLanguages("voices");
+    for(auto [id,names,current] : {std::tuple{6127,&textLanguages,launcherDraft.textLanguage},
+                                   std::tuple{6128,&voiceLanguages,launcherDraft.voiceLanguage}}) {
+      choice(id,"English (game files)",0,0);
+      for(size_t i=0;i<names->size();++i)
+        choice(id,(*names)[i].c_str(),int(i)+1,
+               gurumin::sameNoCase((*names)[i].c_str(),current)?int(i)+1:-1);
+    }
+    control("STATIC","Costume looks and outfit colours change how Parin looks, not her stats. "
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
+            "Languages: packs in languages\\ (see languages\\README.txt). "
+            "Speedrun and Ghost Parin: see speedrun\\README.txt. F8 in game shows the "
+            "collection and play statistics. "
+            "Mutators and the randomizer (RandomizerSeed in the INI) also apply in the F9 menu. "
             "Changes apply when you accept the main settings window.",
-            0,6130,290,columnBottom[1]+2,ColumnWidth,58);
-    int buttons = std::max(columnBottom[0], columnBottom[1] + 62);
+            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,76);
+    int buttons = std::max(columnBottom[0], columnBottom[1] + 80);
     control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
     control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
     return TRUE;
@@ -453,9 +817,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
   if(message==WM_COMMAND && LOWORD(wParam)==IDCANCEL) {
     EndDialog(window,IDCANCEL); return TRUE;
   }
+  if(message==WM_COMMAND && LOWORD(wParam)==ManageModsButton) { openModManager(window); return TRUE; }
   if(message==WM_COMMAND && LOWORD(wParam)==IDOK) {
-    int values[17];
-    for(int row=0;row<17;++row) {
+    int values[MoreSettingsRows];
+    for(int row=0;row<MoreSettingsRows;++row) {
       HWND c=GetDlgItem(window,6110+row);
       LRESULT i=SendMessageA(c,CB_GETCURSEL,0,0);
       if(i==CB_ERR) return TRUE;
@@ -472,7 +837,17 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        values[10]>int(sharpTextFonts.size()) || values[11]<0 || values[11]>2 ||
        !gurumin::validRenderScale(values[12]) || values[13]<0 || values[13]>2 ||
        !gurumin::validSharpTextSize(values[14]) || !gurumin::validSharpTextEdge(values[15]) ||
-       !gurumin::validModFiles(values[16]))
+       !gurumin::validModFiles(values[16]) ||
+       values[17]<0 || values[17]>int(textLanguages.size()) ||
+       values[18]<0 || values[18]>int(voiceLanguages.size()) ||
+       !gurumin::validSpeedrunTimer(values[19]) || !gurumin::validSpeedrunSplits(values[20]) ||
+       !gurumin::validParinSize(values[21]) || !gurumin::validGravity(values[22]) ||
+       values[23]<0 || values[23]>1 || !gurumin::validDamageTaken(values[24]) ||
+       !gurumin::validGhostMode(values[25]) ||
+       values[26]<0 || values[26]>int(otherGhosts.size()) ||
+       !gurumin::validCollectionTracker(values[27]) || values[28]<0 || values[28]>1 ||
+       !gurumin::validRandomizer(values[29]) || !gurumin::validOutfitColours(values[30]) ||
+       !gurumin::validRankMeter(values[31]))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -491,6 +866,26 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.sharpTextSize=values[14];
     launcherDraft.sharpTextEdge=values[15];
     launcherDraft.modFiles=values[16];
+    launcherDraft.speedrunTimer=values[19];
+    launcherDraft.speedrunSplits=values[20];
+    launcherDraft.parinSize=values[21];
+    launcherDraft.gravity=values[22];
+    launcherDraft.oneHitKills=values[23];
+    launcherDraft.damageTaken=values[24];
+    launcherDraft.ghostParin=values[25];
+    launcherDraft.collectionTracker=values[27];
+    launcherDraft.playStatistics=values[28];
+    launcherDraft.randomizer=values[29];
+    launcherDraft.outfitColours=values[30];
+    launcherDraft.rankMeter=values[31];
+    snprintf(launcherDraft.ghostFile,sizeof(launcherDraft.ghostFile),"%s",
+             values[26] ? otherGhosts[values[26]-1].c_str() : "");
+    snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",
+             values[17] ? textLanguages[values[17]-1].c_str() : gurumin::GameLanguage);
+    snprintf(launcherDraft.voiceLanguage,sizeof(launcherDraft.voiceLanguage),"%s",
+             values[18] ? voiceLanguages[values[18]-1].c_str() : gurumin::GameLanguage);
+    snprintf(launcherDraft.modOrder,sizeof(launcherDraft.modOrder),"%s",modManagerOrder.c_str());
+    snprintf(launcherDraft.modsOff,sizeof(launcherDraft.modsOff),"%s",modManagerOff.c_str());
     if(values[10]>0)
       snprintf(launcherDraft.sharpTextFont,sizeof(launcherDraft.sharpTextFont),"%s",
                sharpTextFonts[values[10]-1].c_str());
@@ -505,7 +900,7 @@ static void openMoreGraphics() {
   std::vector<unsigned char> bytes(sizeof(DLGTEMPLATE)+4+sizeof(title),0);
   auto t=reinterpret_cast<DLGTEMPLATE*>(bytes.data());
   t->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
-  t->cx=572; t->cy=280;
+  t->cx=572; t->cy=440;
   memcpy(bytes.data()+sizeof(DLGTEMPLATE)+4,title,sizeof(title));
   DialogBoxIndirectParamA(GetModuleHandleA(nullptr),t,launcherWindow,
                           moreGraphicsProc,0);
@@ -536,7 +931,7 @@ static void **importSlot(uintptr_t base, const char *name,
   auto nt = reinterpret_cast<IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
   if (nt->Signature != IMAGE_NT_SIGNATURE ||
       nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
-      nt->FileHeader.TimeDateStamp != 0x553e3cc7)
+      !game_build::buildWithTimestamp(nt->FileHeader.TimeDateStamp))
     return nullptr;
   size_t size = nt->OptionalHeader.SizeOfImage;
   auto valid = [&](size_t offset, size_t count) {
@@ -591,15 +986,14 @@ static BOOL WINAPI launcherEndDialog(HWND window, INT_PTR result) {
   // result for MFC's independently managed modal loop.
   bool commit = window == launcherWindow && pendingAcceptance &&
                 result == IDOK &&
-                uintptr_t(__builtin_return_address(0)) - gameBase == 0x17ed;
+                steamRva(uintptr_t(__builtin_return_address(0))) == 0x17ed;
   BOOL nativeResult = originalEndDialog(window, result);
   if (commit) {
     acceptedSettings = true;
     pendingAcceptance = false;
     modernSettings = launcherDraft;
     bool saved = saveModernSettings(modernSettings);
-    mod_files::apply(modernSettings.modFiles, modernSettings.modFolders,
-                     mod_files::executableMatches());
+    applyReplacementFiles(modernSettings, true);
     log("Launcher accepted resolution=%dx%d cap=%d freeCamera=%d vr=%d vrScale=%d costumeLook=%d saved=%d",
         modernSettings.resolution.width, modernSettings.resolution.height,
         modernSettings.frameCap, modernSettings.freeCamera,

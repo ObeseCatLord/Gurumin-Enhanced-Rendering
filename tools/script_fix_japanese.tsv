@@ -1,0 +1,59 @@
+# Japanese for the lines the English Script Fix adds, used by port_script_fixes.py --table.
+# Columns: the line as the merge leaves it (code part, spaces normalised) <TAB> the Japanese line. An empty second
+# column drops the line (the Japanese script already says it in its own lines).
+# "script N<TAB>keep" keeps the Japanese script N as it is (the debug-room jokes the English fix rewrote).
+script 1442	keep
+script 1444	keep
+Message(3,"Can I help you?","","","");
+SelText("Lassi",3);	SelText("ラッシー",3);
+SelText("Beginner",1);	SelText("ビギナー",1);
+SelText("Normal",2);	SelText("ノーマル",2);
+SelText("Hard",3);	SelText("ハード",3);
+SelText("Happy",4);	SelText("ハッピー",4);
+SelText("Crazy",5);	SelText("クレイジー",5);
+Message(18,"準備はできてましゅか？","","","");	Message(18,"難易度はどうしましゅか？","","","");
+Message(2,"It's been decades since","a human visited me.","","");
+Message(2,"Besides, if I refuse a digging request,","I'd be a failure as a mole.","","");
+Message(5,"Just put all","of them up for me.","Thanks again!","","");	Message(5,"一枚残らず、街の中に","貼ってきちゃってよ","","");
+Message(20,"I thought this might happen...","","","");	Message(20,"こんな事もあろうかと…","","","");
+Message(20,"So I put new clothes","in your Dresser.","","");	Message(20,"お前さんのクローゼットに","新しい服を入れておいたのじゃ","","");
+Message(0,"Hey!!","You can't just open that!!","","");	Message(0,"ちょっと！！","勝手に開けないでよ！！","","");
+SelText("Fighting Lassi",23);
+Message(0,"What should I wear?","","","");	Message(0,"何に着替えようかな？","","","");
+else SelText("Change into Vampire Outfit",14);	else SelText("吸血娘に着替える",14);
+else SelText("Change into ????",55);	else SelText("？？？？に着替える",55);
+else SelText("Change into Samurai Outfit",15);	else SelText("平家の鎧に着替える",15);
+else SelText("Change into Princess Dress",16);	else SelText("プリンセスドレスに着替える",16);
+else SelText("Change into Armor",17);	else SelText("防護服に着替える",17);
+else SelText("Change into Witch Outfit",18);	else SelText("魔女っ娘に着替える",18);
+else SelText("Change into Santa Outfit",19);	else SelText("サンタ服に着替える",19);
+Message(0,"...Pretty boring actually.","","","");	Message(0,"…正直、退屈ね","","","");
+Message(0,"Too bad all of them","are so boring...","","");	Message(0,"どれも退屈な本ばかりなのが","残念よね…","","");
+Message(0,"Dad took all these photos.","","","");	Message(0,"パパが撮った写真ね","","","");
+Message(0,"Scenery from around the world...","Too bad they're all blurry.","","");	Message(0,"世界中の景色…","でも全部ピンボケなのよね","","");
+Message(0,"「壁紙を全て集めたようだな。","合言葉を答えよ。」？","","");	Message(0,"「入りたければ、","合言葉を答えよ。」？","","");
+Message(0,"“You've got all the pictures, eh?","Speak the password.”?","","");	Message(0,"「壁紙を全て集めたようだな。","合言葉を答えよ。」？","","");
+if (strcmp(txt,"legendary") == 0 || strcmp(txt,"Legendary") == 0 || strcmp(txt,"LEGENDARY") == 0)	if (strcmp(txt,"やるしかないわね") == 0)
+str = "You dodged " + ch[2145] + " lasers.";
+str = "You only dodged " + ch[2145] + " lasers.";
+Message(19,str,"Our team wins.","","");	Message(19,str,"","","");
+Message(19,"That's too bad...",str,"Our team wins.","");
+Message(19,"Quite impressive.","The Motoro Astrals are aiming to be the world champions.",str,"");
+Message(0,"Aren't you guys a bit weak","to be aiming that high?","","");
+Message(19,"Quite impressive.",str,"Your team wins.","");
+Message(0,"He seems angry for some reason.","","","");	Message(0,"何だか怒ってるわね","","","");
+Message(0,"I have some leftover cake!","","","");	Message(0,"今は食べたい気分じゃないわ","","","");
+if (strcmp(type,"shadowgrotto") == 0 || strcmp(type,"ShadowGrotto") == 0 || strcmp(type,"SHADOWGROTTO") == 0)	if (strcmp(type,"くらやみくうどう") == 0)
+Message(0,"That's strange...","You couldn't talk in the original PC version.","Maybe the collision detection is different...","");	Message(0,"変ねぇ…","PC版では話せなかったのに","当たり判定が変わったのかしら…","");
+Message(62,"Giga giga...","","","");	Message(62,"ギガギガ…","","","");
+Message(0,"Poor thing.","You can only talk in one place,","and that's all you get to say...","");	Message(0,"かわいそうに","話せるのは一か所だけで","言えるのもそれだけなのね…","");
+Message(62,"You called,master?","","","");	Message(62,"お呼びでしょうか、ご主人様？","","","");
+Message(0,"That was your line,right?","","","");	Message(0,"それが言いたかっただけでしょ？","","","");
+Message(64,"Giga giga....","","","");	Message(64,"ギガギガ…。","","","");
+Message(64,"Crazy mode...","Very hard...","","");	Message(64,"クレイジーモード…","とっても難しい…","","");
+Message(0,"Debugging's not easy...","","","");	Message(0,"デバッグも大変なのね…","","","");
+"As a reward for all your hard work,",	"頑張ったご褒美に",
+"you've unlocked some new stuff.",	"新しいおまけが見られるようになったよ",
+SelText("Cutscene Viewer", 1);	SelText("ムービー鑑賞", 1);
+SelText("Cast Interviews", 2);	SelText("キャストインタビュー", 2);
+SelText("Leave", 0);	SelText("やめる", 0);

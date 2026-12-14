@@ -67,14 +67,14 @@ static bool orbitCameraOwned() {
           "block=%d control=%d scene=%d map=%.32s", frames, game<int>(0x126441c),
           game<int>(0x12646ac), game<int>(0x1264688), game<int>(0x1264a30),
           game<int>(0x1264fd0), game<int>(0x791ec0),game<int>(0xf32c78),
-          reinterpret_cast<const char*>(gameBase+0x527110));
+          reinterpret_cast<const char*>(gameAddress(0x527110)));
     }
   }
   if (modernSettings.cameraOutOfTownOnly &&
       gurumin::cameraTown(game<int>(0xf32c78),
-          reinterpret_cast<const char*>(gameBase+0x527110),64)) return false;
+          reinterpret_cast<const char*>(gameAddress(0x527110)),64)) return false;
   if (game<int>(0x1264a34) != 0 || manualBookActive()) return false;
-  return reinterpret_cast<ManualCameraBlockerFn>(gameBase + 0x335670)() == 0 ||
+  return reinterpret_cast<ManualCameraBlockerFn>(gameAddress(0x335670))() == 0 ||
          (fixedGameplayOrbit() && (establishedOrbit ||
            (hudSeen && frames - lastHudFrame <= 10)));
 
@@ -199,7 +199,7 @@ static unsigned __cdecl cameraUpdateHook(float *eyeOut, float *targetOut) {
   orbitRenderPose={};
   int scene=game<int>(0xf32c78);
   char mapName[64]{};
-  const char *nativeMap=reinterpret_cast<const char*>(gameBase+0x527110);
+  const char *nativeMap=reinterpret_cast<const char*>(gameAddress(0x527110));
   for(unsigned i=0;i<sizeof(mapName)-1 && nativeMap[i];++i) mapName[i]=nativeMap[i];
   if(orbitScene!=scene || memcmp(orbitMapName,mapName,sizeof(mapName))) {
     orbitScene=scene;
@@ -247,8 +247,8 @@ static unsigned __cdecl cameraUpdateHook(float *eyeOut, float *targetOut) {
     constexpr float fullTurn=6.283185307179586f;
     fixedOrbitYaw=std::remainder(fixedOrbitYaw+yaw,fullTurn);
   } else if(eligible && fresh) {
-    auto eye=reinterpret_cast<float*>(gameBase+0x1d7b5b0);
-    auto target=reinterpret_cast<float*>(gameBase+0x1ae4900);
+    auto eye=reinterpret_cast<float*>(gameAddress(0x1d7b5b0));
+    auto target=reinterpret_cast<float*>(gameAddress(0x1ae4900));
     if(yaw!=0) gurumin::orbitYaw(eye,target,yaw);
     if(cameraSample.stick.x!=0 || cameraSample.stick.y!=0)
       game<int>(0x1264454)=2;
@@ -302,7 +302,7 @@ static unsigned __cdecl cameraUpdateHook(float *eyeOut, float *targetOut) {
 }
 static float *__cdecl cameraViewHook(float *out,CameraVector eye,
     CameraVector target,float *axes,float roll) {
-  uintptr_t caller=uintptr_t(__builtin_return_address(0))-gameBase;
+  uintptr_t caller=steamRva(uintptr_t(__builtin_return_address(0)));
   bool use=caller==0x1a992a && orbitRenderPose.prepared && orbitCameraOwned() &&
       orbitRenderPose.scene==game<int>(0xf32c78) &&
       orbitRenderPose.tick==game<unsigned>(0x1de47f4) &&
@@ -350,20 +350,20 @@ static float *__cdecl cameraViewHook(float *out,CameraVector eye,
 static void __cdecl cameraWorldHook() {
   // Scene root: VR renders its eye views here when a session is live.
   if(vrSceneRoot(nativeCameraWorld)) return;
-  auto eye=reinterpret_cast<float*>(gameBase+0x1cf17a0);
-  auto target=reinterpret_cast<float*>(gameBase+0x198f690);
+  auto eye=reinterpret_cast<float*>(gameAddress(0x1cf17a0));
+  auto target=reinterpret_cast<float*>(gameAddress(0x198f690));
   bool use=orbitRenderPose.built && orbitCameraOwned() &&
       orbitRenderPose.scene==game<int>(0xf32c78) &&
       !memcmp(eye,orbitRenderPose.nativeEye.v,16) &&
       !memcmp(target,orbitRenderPose.nativeTarget.v,16) &&
-      !memcmp(reinterpret_cast<void*>(gameBase+0x9a9b00),orbitRenderPose.view,64);
+      !memcmp(reinterpret_cast<void*>(gameAddress(0x9a9b00)),orbitRenderPose.view,64);
   if(!use) { nativeCameraWorld(); return; }
   CameraVector savedEye,savedTarget,savedFrameEye,savedFrameTarget;
   // Map draws pick their cells from per-frame copies made after the view
   // build (eye 0x1dffed8, target 0x1e00ee8). A zoomed camera moves far enough
   // to need cells from where it really is; plain orbit keeps the native copies.
-  auto frameEye=reinterpret_cast<float*>(gameBase+0x1dffed8);
-  auto frameTarget=reinterpret_cast<float*>(gameBase+0x1e00ee8);
+  auto frameEye=reinterpret_cast<float*>(gameAddress(0x1dffed8));
+  auto frameTarget=reinterpret_cast<float*>(gameAddress(0x1e00ee8));
   const auto &drawnEye=orbitRenderPose.renderEye;
   bool zoomed=orbitRenderPose.zoomed;
   memcpy(savedEye.v,eye,16);memcpy(savedTarget.v,target,16);
@@ -394,7 +394,7 @@ static bool cameraMovementOutputsIndependent(float *x,float *y) {
 }
 static unsigned __cdecl cameraMovementHook(float *outX,float *outY,
                                            float stickX,float stickY) {
-  uintptr_t caller=uintptr_t(__builtin_return_address(0))-gameBase;
+  uintptr_t caller=steamRva(uintptr_t(__builtin_return_address(0)));
   // Run native anchor bookkeeping, input recording and carry updates first.
   // Replace its blended direction only for an established freecam pose.
   unsigned result=nativeCameraMovement(outX,outY,stickX,stickY);
@@ -406,14 +406,14 @@ static unsigned __cdecl cameraMovementHook(float *outX,float *outY,
       unsigned(game<unsigned>(0x1de47f4)-orbitRenderPose.tick)>1 ||
       !cameraMovementOutputsIndependent(outX,outY) ||
       (stickX==0 && stickY==0)) return result;
-  const char *map=reinterpret_cast<const char*>(gameBase+0x527110);
+  const char *map=reinterpret_cast<const char*>(gameAddress(0x527110));
   // Use the latest built simulation pose, including the preceding tick when
   // movement runs before the next camera build. Reject resource/scene switches.
   if(strncmp(map,orbitMapName,sizeof(orbitMapName)) ||
       orbitMapName[0]==0 ||
-      memcmp(reinterpret_cast<void*>(gameBase+0x1cf17a0),orbitRenderPose.nativeEye.v,16) ||
-      memcmp(reinterpret_cast<void*>(gameBase+0x198f690),orbitRenderPose.nativeTarget.v,16) ||
-      memcmp(reinterpret_cast<void*>(gameBase+0x9a9b00),orbitRenderPose.view,64))
+      memcmp(reinterpret_cast<void*>(gameAddress(0x1cf17a0)),orbitRenderPose.nativeEye.v,16) ||
+      memcmp(reinterpret_cast<void*>(gameAddress(0x198f690)),orbitRenderPose.nativeTarget.v,16) ||
+      memcmp(reinterpret_cast<void*>(gameAddress(0x9a9b00)),orbitRenderPose.view,64))
     return result;
   float x,y;
   if(!gurumin::cameraRelativeMovement(orbitRenderPose.eye.v,
@@ -430,7 +430,7 @@ static unsigned __cdecl cameraMovementHook(float *outX,float *outY,
 }
 static void __fastcall cameraPitchHook(float *vector, void *,
                                        float nativeAngle) {
-  uintptr_t caller = uintptr_t(__builtin_return_address(0)) - gameBase;
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
   if (cameraPitchScope && orbitControls.pitch != 0 &&
       gurumin::cameraPitchCall(caller))
     nativeAngle = gurumin::cameraPitchAngle(vector[1], vector[2], nativeAngle,
@@ -472,12 +472,12 @@ static void installCameraWheel() {
 static void installCameraHooks() {
   if (!supported || !(modernSettings.freeCamera || vrSession) || cameraHooksActive)
     return;
-  void *targets[] = {reinterpret_cast<void *>(gameBase + 0x3ae330),
-                     reinterpret_cast<void *>(gameBase + 0x312f90),
-                     reinterpret_cast<void *>(gameBase + 0x379200),
-                     reinterpret_cast<void *>(gameBase + 0x37aea0),
-                     reinterpret_cast<void *>(gameBase + 0x1d3360),
-                     reinterpret_cast<void *>(gameBase + 0x32cb60)};
+  void *targets[] = {reinterpret_cast<void *>(gameAddress(0x3ae330)),
+                     reinterpret_cast<void *>(gameAddress(0x312f90)),
+                     reinterpret_cast<void *>(gameAddress(0x379200)),
+                     reinterpret_cast<void *>(gameAddress(0x37aea0)),
+                     reinterpret_cast<void *>(gameAddress(0x1d3360)),
+                     reinterpret_cast<void *>(gameAddress(0x32cb60))};
   void *detours[] = {reinterpret_cast<void *>(cameraInputHook),
                      reinterpret_cast<void *>(cameraUpdateHook),
                      reinterpret_cast<void *>(cameraPitchHook),
@@ -516,7 +516,7 @@ static void installCameraHooks() {
     log("Optional camera unavailable; existing display hooks retained");
     return;
   }
-  cameraSegment = reinterpret_cast<CameraSegmentFn>(gameBase + 0x361d30);
+  cameraSegment = reinterpret_cast<CameraSegmentFn>(gameAddress(0x361d30));
   cameraZoom.reset(modernSettings.cameraDistance);
   installCameraWheel();
   cameraHooksActive = true;
@@ -536,7 +536,7 @@ static bool hookPadPoll() {
   static bool hooked;
   if (cameraHooksActive || hooked)
     return true;
-  auto target = reinterpret_cast<void *>(gameBase + 0x3ae330);
+  auto target = reinterpret_cast<void *>(gameAddress(0x3ae330));
   if (MH_CreateHook(target, reinterpret_cast<void *>(padPollHook),
                     reinterpret_cast<void **>(&nativeInput)) != MH_OK)
     return false;

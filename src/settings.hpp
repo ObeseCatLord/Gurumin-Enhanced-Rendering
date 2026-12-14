@@ -3,6 +3,13 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "speedrun_rules.hpp"
+#include "mutator_rules.hpp"
+#include "ghost_rules.hpp"
+#include "collection_rules.hpp"
+#include "randomizer_rules.hpp"
+#include "outfit_colour_rules.hpp"
+#include "rank_meter_rules.hpp"
 
 namespace gurumin {
 struct Resolution {
@@ -98,14 +105,42 @@ struct ModernSettings {
   // the same name. 0 off, 1 on, 2 on and log every file the game opens.
   int modFiles = 1;
   char modFolders[128] = "mod";
+  // Mod manager: sub-folders of the mod folders, first wins / switched off
+  // ('|'-separated names, mod_file_rules.hpp). Unlisted mods follow alphabetically.
+  char modOrder[1024] = "", modsOff[1024] = "";
+  // Language packs in languages\<name>\ (mod_file_rules.hpp); "English" is the
+  // game's own text and voices.
+  char textLanguage[32] = "English", voiceLanguage[32] = "English";
+  // Speedrun timer (speedrun_rules.hpp): off, on screen, or hidden (LiveSplit
+  // only); splits at stage clear points or at every area change.
+  int speedrunTimer = SpeedrunTimerOff, speedrunSplits = SpeedrunSplitsClears;
+  int ghostParin = GhostOff;
+  char ghostFile[64] = ""; // another player's ghost in speedrun\\ghosts; empty: your own runs
+  // Collection tracker panel (collection_rules.hpp) and play statistics in stats\\.
+  int collectionTracker = CollectionOff, playStatistics = 0;
+  // Seeded randomizer (randomizer_rules.hpp); seed 0 = the day's seed.
+  int randomizer = RandomizerOff, randomizerSeed = 0;
+  // Outfit colours (outfit_colour_rules.hpp): a preset, or 10 = the custom values.
+  int outfitColours = OutfitColoursOriginal, outfitHue = 0, outfitSaturation = 100, outfitBrightness = 100;
+  // Live rank meter in dungeon time runs (rank_meter_rules.hpp).
+  int rankMeter = RankMeterOff;
+  // Mutators (mutator_rules.hpp); oneHitKills is 0 or 1.
+  int parinSize = ParinSizeNormal, gravity = GravityNormal, oneHitKills = 0,
+      damageTaken = DamageTakenNormal;
 };
 // Costume ids as the game numbers them (script global 2501). 13..18 are the
-// PSP outfits, present only when the separate PSP Outfits mod is installed.
+// PSP outfits, present when their files are installed; 19..63 are custom
+// outfits from outfit.ini files (outfit_rules.hpp).
 constexpr int CostumeLookEquipped = -1, CostumePopon = 6, CostumeSamurai = 14,
-              CostumeLast = 18;
+              CostumeLast = 18, CostumeMax = 63;
 struct CostumeName { int id; const char *name; };
-constexpr int PspOutfitVoicesMod = 0, PspOutfitVoicesGame = 1;
-inline bool validPspOutfitVoices(int v) { return v == PspOutfitVoicesMod || v == PspOutfitVoicesGame; }
+// PSP outfit voices: the PSP files as installed (or, without them, a voice
+// folder), the game's English files, or one language's voice folder.
+constexpr int PspOutfitVoicesMod = 0, PspOutfitVoicesGame = 1, PspOutfitVoicesEnglishFolder = 2,
+              PspOutfitVoicesJapaneseFolder = 3;
+inline bool validPspOutfitVoices(int v) {
+  return v >= PspOutfitVoicesMod && v <= PspOutfitVoicesJapaneseFolder;
+}
 constexpr CostumeName CostumeNames[] = {
     {0, "Normal Clothes"}, {1, "Monkey Suit"}, {2, "Pajamas"},
     {3, "Chinese Dress"}, {4, "Gothic Lolita Maid"}, {5, "School Uniform"},
@@ -130,7 +165,7 @@ inline bool costumeStructural(int costume) {
 }
 inline bool validCostumeLook(int look) {
   return look == CostumeLookEquipped ||
-         (look >= 0 && look <= CostumeLast && look != CostumePopon);
+         (look >= 0 && look <= CostumeMax && look != CostumePopon);
 }
 // The unlock bits of a costume: Costume_LoadPlayerModel's table for 1..12 and
 // the PSP Outfits mod's bits 10..14 for 13..17 (0 = no bit: costume 0 and the
@@ -160,7 +195,7 @@ inline const char *costumeModelFormat(int costume) {
 // whether the look's model exists.
 inline int costumeModel(int equipped, int look, unsigned unlocked, bool fileExists) {
   if (look == CostumeLookEquipped || !validCostumeLook(look) || look == equipped ||
-      equipped < 0 || equipped > CostumeLast || costumeStructural(equipped) ||
+      equipped < 0 || equipped > CostumeMax || costumeStructural(equipped) ||
       !fileExists)
     return equipped;
   unsigned bit = costumeUnlockBit(look);

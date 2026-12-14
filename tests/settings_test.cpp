@@ -6,6 +6,9 @@
 #include "../src/unicode_text_map.hpp"
 #include "../src/settings_overlay_menu.hpp"
 #include "../src/mod_file_rules.hpp"
+#include "../src/menu_text_rules.hpp"
+#include "../src/item_caption_layout.hpp"
+#include "../src/text_script_rules.hpp"
 #include <cassert>
 #include <string>
 #include <limits>
@@ -48,6 +51,27 @@ static void testModFiles() {
   assert(folders.size() == 3 && folders[0] == "mod" && folders[1] == "extra" &&
          folders[2] == "D:\\Mods");
   assert(modFolderList("").empty() && modFolderList(nullptr).empty());
+  assert(!strcmp(defaults.textLanguage, "English") && !strcmp(defaults.voiceLanguage, "English"));
+  assert(validLanguageName("Japanese") && validLanguageName("Portugues (BR)") &&
+         !validLanguageName("") && !validLanguageName("..\\x") && !validLanguageName("a,b") &&
+         !validLanguageName(" x") && !validLanguageName(nullptr));
+  assert(isGameLanguage("english") && isGameLanguage("bad/name") && !isGameLanguage("Japanese"));
+  assert(languageFolders("English", "ENGLISH").empty());
+  assert(languageFolders("Japanese", "English") == "languages\\Japanese\\text");
+  assert(languageFolders("English", "Japanese") == "languages\\Japanese\\voices");
+  auto both = modFolderList(languageFolders("Japanese", "Japanese").c_str());
+  assert(both.size() == 2 && both[0] == "languages\\Japanese\\text" &&
+         both[1] == "languages\\Japanese\\voices");
+  assert(!defaults.modOrder[0] && !defaults.modsOff[0]);
+  auto names = modNameList(" Script Fix |PSP Music||Outfits, extra ");
+  assert(names.size() == 3 && names[0] == "Script Fix" && names[1] == "PSP Music" &&
+         names[2] == "Outfits, extra");
+  assert(modNameList(nullptr).empty() && joinModNames(names) == "Script Fix|PSP Music|Outfits, extra");
+  assert(modNameListed("script fix", names) && !modNameListed("Script", names));
+  auto ordered = orderMods({"zeta", "Beta", "alpha", "Gamma"}, {"gamma", "Missing", "ZETA"});
+  assert(ordered.size() == 4 && ordered[0] == "Gamma" && ordered[1] == "zeta" &&
+         ordered[2] == "alpha" && ordered[3] == "Beta");
+  assert(orderMods({}, {"x"}).empty());
   assert(modFolderAbsolute("D:\\Mods") && modFolderAbsolute("\\\\server\\x") &&
          !modFolderAbsolute("mod"));
   for (const char *ignored : {"readme.txt", "NOTES.MD", "x.ini", ".cache", "char02b2.png", "a.JPG",
@@ -112,6 +136,92 @@ static void testModFiles() {
   assert(std::string(round.begin(), round.end()) == text);
   assert(!itmChecksumsMatch(file.data(), 11, "map.itm", cipher));
 }
+static void testMenuTranslation() {
+  std::string error;
+  auto table = parseMenuTable("\xef\xbb\xbf# comment\r\nNew Game\tNueva partida\r\n\nQuit Game\t\nno tab here\n", error);
+  assert(table.size() == 1 && table[0].english == "New Game" && table[0].translation == "Nueva partida");
+  assert(error == "line 5: no tab here");
+  auto code = [](wchar_t c) -> unsigned {
+    if (c == 0xe1) return 0x8540;   // á from characters.tsv
+    if (c == 0xff0c) return 0x8143; // full-width comma
+    return 0;
+  };
+  std::wstring missing;
+  assert(menuGameText("Atr\xc3\xa1s, Esc_[01", code, missing) == "Atr\x85\x40s\x81\x43 Esc_[01");
+  assert(missing.empty());
+  assert(menuGameText("a\xc3\xb1", code, missing) == "a" && missing == L"\xf1");
+}
+static void testItemCaption() {
+  auto abilities = splitAbilities("Immune\x81\x45Money x3\x81\x45\x82\x60" "B");
+  assert(abilities.size() == 3 && abilities[1] == "Money x3" && abilities[2] == "\x82\x60" "B");
+  assert(splitAbilities("One").size() == 1);
+  assert(prefixUpToTab("\x82k\x82\x96\x81" "D2s042Effect:") == "\x82k\x82\x96\x81" "D2s042");
+  assert(prefixUpToTab("Effect:").empty());
+  // Every byte is 10 px at scale 1; the box leaves 200 px after the line's start.
+  auto width = [](const std::string &text, float scale) { return int(text.size() * 10 * scale); };
+  CaptionBox box{389, 444, 200, 17, 0.8f, 0.6f, 0.05f};
+  auto one = layoutCaption("Lv:", {"AAAA", "BBBB"}, box, 396, 418, width);
+  assert(one.fits && one.scale == 0.8f && one.effectLines.size() == 1 &&
+         one.effectLines[0] == "Lv:AAAA\x81\x45" "BBBB" && one.descriptionY == 396 && one.firstEffectY == 418);
+  auto two = layoutCaption("Lv:", {"AAAAAAAAAAAA", "BBBBBBBBBBBB"}, box, 396, 418, width);
+  assert(two.fits && two.scale == 0.8f && two.effectLines.size() == 2 &&
+         two.effectLines[1] == "BBBBBBBBBBBB" && two.descriptionY < 396 &&
+         two.firstEffectY > two.descriptionY);
+  auto many = layoutCaption("Lv:", {std::string(40, 'A'), "B"}, box, 396, 418, width);
+  assert(!many.fits && many.scale < 0.61f);
+}
+static void testTextScripts() {
+  assert(textScriptGameName("map.itm.txt") == "map.itm");
+  assert(textScriptGameName("MAP.txt") == "map.itm");
+  assert(textScriptGameName("ev_01.ITM.TXT") == "ev_01.itm");
+  assert(textScriptGameName("sound.itm.txt").empty()); // another format
+  assert(textScriptGameName("readme.md").empty() && textScriptGameName(".txt").empty());
+  assert(languageTextFolder("C:\\Game\\languages\\Spanish\\text"));
+  assert(languageTextFolder("C:/Game/Languages/Spanish/Text"));
+  assert(!languageTextFolder("C:\\Game\\languages\\Spanish\\voices"));
+  assert(!languageTextFolder("C:\\Game\\mod\\text"));
+  assert(!languageTextFolder("C:\\Game\\otherlanguages\\Spanish\\text"));
+
+  assert(validUtf8("plain") && validUtf8("\xc3\xb1") && validUtf8("\xf0\x9f\x98\x80"));
+  assert(!validUtf8("\x82\xa0") && !validUtf8("\xc3") && !validUtf8("\xc0\x80"));
+
+  // Characters Shift-JIS has keep their codes; others get spare ones.
+  auto gameBytes = [](wchar_t c) -> std::string {
+    if (c == 0x3042) return "\x82\xa0";     // hiragana a
+    if (c == 0x00f1) return "\x85\x40";     // n with tilde: a spare code
+    return {};
+  };
+  ScriptText utf8 = scriptTextToGame("\xef\xbb\xbf" "a\xc3\xb1\xe3\x81\x82\r\nb", gameBytes);
+  assert(utf8.fromUtf8 && utf8.bytes == "a\x85\x40\x82\xa0\r\nb" && utf8.missing.empty());
+  ScriptText noBom = scriptTextToGame("\xc3\xb1", gameBytes);
+  assert(noBom.fromUtf8 && noBom.bytes == "\x85\x40");
+  ScriptText shiftJis = scriptTextToGame("\x82\xa0\x82\xa2", gameBytes); // not UTF-8
+  assert(!shiftJis.fromUtf8 && shiftJis.bytes == "\x82\xa0\x82\xa2");
+  ScriptText ascii = scriptTextToGame("hello", gameBytes);
+  assert(!ascii.fromUtf8 && ascii.bytes == "hello");
+  ScriptText missing = scriptTextToGame("\xef\xbb\xbf" "x\xc3\xa9\xf0\x9f\x98\x80y", gameBytes);
+  assert(missing.bytes == "xy" && missing.missing == L"\x00e9?");
+
+  ItmCipher cipher;
+  for (int i = 0; i < 15; ++i)
+    cipher.key[i] = uint8_t(i * 11 + 1);
+  for (int i = 0; i < 64; ++i)
+    cipher.table[i] = uint8_t(i * 5 + 9);
+  std::string plain = "#VERSION 1\r\n" "\x82\xa0 hola\r\n";
+  std::vector<uint8_t> file = itmEncode(plain, "map.itm", cipher);
+  assert(file.size() == plain.size() + 12 && readU32(&file[plain.size()]) == 1);
+  assert(itmChecksumsMatch(file.data(), file.size(), "map.itm", cipher));
+  file.resize(plain.size());
+  itmScramble(file.data(), file.size(), "map.itm", cipher);
+  assert(std::string(file.begin(), file.end()) == plain);
+
+  std::vector<unsigned> spare = placeholderCodesInOrder();
+  assert(spare.size() == 628 && spare[0] == 0x8540 && spare.back() == 0x889e);
+  assert(spare[188] == 0x8640 && spare[376] == 0x84bf);
+}
+
+static void testSpeedrun();
+static void testMutators();
 int main() {
   auto modes = resolutionChoices({3440, 1440}, {3440, 1440});
   assert(modes.size() == 15);
@@ -336,7 +446,8 @@ int main() {
   // Costume look: only an unlocked, present, non-structural look replaces the model.
   assert(validCostumeLook(-1) && validCostumeLook(0) && validCostumeLook(18));
   assert(validCostumeLook(14) && costumeModel(0, 14, 0x800, true) == 14);
-  assert(!validCostumeLook(6) && !validCostumeLook(19) &&
+  assert(validCostumeLook(19) && validCostumeLook(63) && costumeModel(0, 19, 0, true) == 19);
+  assert(!validCostumeLook(6) && !validCostumeLook(64) &&
          !validCostumeLook(-2));
   assert(costumeModel(0, -1, ~0u, true) == 0);
   assert(costumeModel(0, 12, 0x200, true) == 12);
@@ -372,7 +483,12 @@ int main() {
          !costumeKnownLocked(17, 0x51ff) && !costumeKnownLocked(7, 0) && !costumeKnownLocked(18, 0) &&
          costumeKnownLocked(1, 0) && !costumeKnownLocked(1, 1));
   assert(titleMap(0) && titleMap(1) && !titleMap(12));
-  assert(validPspOutfitVoices(0) && validPspOutfitVoices(1) && !validPspOutfitVoices(2));
+  assert(validPspOutfitVoices(0) && validPspOutfitVoices(1) && validPspOutfitVoices(3) &&
+         !validPspOutfitVoices(4) && !validPspOutfitVoices(-1));
+  assert(pspVoiceFolder("psp voices english") == PspVoiceFolder::English &&
+         pspVoiceFolder("PSP Voices Japanese") == PspVoiceFolder::Japanese &&
+         pspVoiceFolder("PSP Voices") == PspVoiceFolder::None &&
+         pspVoiceFolder("wav") == PspVoiceFolder::None);
   // Sharp text replays the rasterizer's layout (0x7a2790 / 0x7a3720).
   auto stored = [](unsigned code) { return code == 0x8261 ? 7 : 10; };
   auto ab = layoutGameText("\x82\x60\x82\x61", 0x0fff, 9, stored);
@@ -424,6 +540,9 @@ int main() {
       placeholders += unicodePlaceholderCode(code);
     assert(placeholders == 628 && unicodePlaceholderCode(0x8540) && !unicodePlaceholderCode(0x857f) &&
            !unicodePlaceholderCode(0x84be) && !unicodePlaceholderCode(0x889f));
+    assert(languageCharacterCode(0x8540) && languageCharacterCode(0x889f) &&
+           languageCharacterCode(0x9ffc) && !languageCharacterCode(0x84be) &&
+           !languageCharacterCode(0xe040) && !languageCharacterCode(0x8260));
     std::string error;
     auto map = parseUnicodeCharacters("\xef\xbb\xbf# test\r\n8540\t\xc3\xb1\r\n\n86A0\t\xe1\xba\xa1\n"
                                       "8260\tA\n8541\tab\n", error);
@@ -465,21 +584,21 @@ int main() {
   }
   assert(sharpTextCharacter(0xff21, true) == 0xff21);
   // Two touching boxes of 10+1 texels at scale 2 (span 44 px): natural
-  // advances 20+20 are spread by 1.1 and centred; a separate word starts anew.
+  // advances 20+20 stay as they are; a separate word starts at its own box.
   std::vector<TextGlyph> runGlyphs = {{0, 10, 0x8260, 0}, {11, 10, 0x8261, 0}, {40, 10, 0x8262, 0}};
   auto placed = placeSharpGlyphs(runGlyphs, {20, 20, 22}, 2);
-  assert(placed[0] == 1 && placed[1] == 23 && placed[2] == 80);
-  auto tight = placeSharpGlyphs({{4, 10, 0x8260, 0}}, {60}, 2); // too wide: k 0.8, centred
-  assert(tight[0] == -11);
-  auto narrowStart = placeSharpGlyphs({{0, 10, 0x8260, 0}}, {10}, 2); // k 1.3, left edge kept
-  assert(narrowStart[0] == 2);
+  assert(placed[0] == 0 && placed[1] == 20 && placed[2] == 80);
+  auto tight = placeSharpGlyphs({{4, 10, 0x8260, 0}}, {60}, 2); // too wide: k 0.8 from the box
+  assert(tight[0] == 2);
+  auto narrowStart = placeSharpGlyphs({{0, 10, 0x8260, 0}}, {10}, 2); // narrow: not spread
+  assert(narrowStart[0] == 0);
   // Across a 6-texel space (12 px natural): boxes 0..10, 11..21, 28..38 span
-  // 78 px; natural 20+20+12+20 = 72, spread by 78/72.
+  // 78 px; natural 20+20+12+20 = 72 keeps its spacing.
   std::vector<TextGlyph> spaced = {{0, 10, 0x8260, 0}, {11, 10, 0x8261, 0}, {28, 10, 0x8262, 0}};
   auto merged = placeSharpGlyphs(spaced, {20, 20, 20}, 2, 12);
-  assert(merged[0] == 1 && merged[1] == 22 && merged[2] == 57);
+  assert(merged[0] == 0 && merged[1] == 20 && merged[2] == 52);
   auto separate = placeSharpGlyphs(spaced, {20, 20, 20}, 2);
-  assert(separate[2] == 57 && separate[1] == 23);
+  assert(separate[2] == 56 && separate[1] == 20);
   ModernSettings textDefaults;
   assert(!textDefaults.sharpText && !strcmp(textDefaults.sharpTextFont, "MS PGothic"));
   {
@@ -622,4 +741,75 @@ int main() {
   ModernSettings textureDefaults;
   assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));
   testModFiles();
+  testMenuTranslation();
+  testItemCaption();
+  testTextScripts();
+  testSpeedrun();
+  testMutators();
+}
+
+static void testSpeedrun() {
+  ModernSettings defaults;
+  assert(defaults.speedrunTimer == SpeedrunTimerOff && defaults.speedrunSplits == SpeedrunSplitsClears);
+  assert(validSpeedrunTimer(2) && !validSpeedrunTimer(3) && !validSpeedrunSplits(-1));
+  // Start: the name entry's state leaves 1/2 for 10 or more, in mode 10 only.
+  assert(nameConfirmed(10, 2, 10) && nameConfirmed(10, 1, 12));
+  assert(!nameConfirmed(10, 10, 11) && !nameConfirmed(1, 2, 10) && !nameConfirmed(10, 2, 2));
+  assert(finalVoiceLine("C:\\Games\\Gurumin\\wav\\d03_056_.itm"));
+  assert(finalVoiceLine("mod/voices/D03_056_.ogg"));
+  assert(!finalVoiceLine("wav\\d03_057_.itm") && !finalVoiceLine("d03_05") && !finalVoiceLine(nullptr));
+
+  SpeedrunRun run;
+  assert(run.state() == SpeedrunRun::State::Idle && run.elapsed(5) == 0);
+  run.split("ignored", 1);
+  run.start(10);
+  run.split("Clear 1", 70.25);
+  assert(run.running() && run.elapsed(100) == 90 && run.splits().size() == 1);
+  run.finish(130);
+  run.finish(140); // only once
+  assert(run.state() == SpeedrunRun::State::Finished && run.elapsed(500) == 120);
+  assert(run.splits().size() == 2 && run.splits()[1].name == "Credits");
+  run.reset(); // a finished run stays
+  assert(run.state() == SpeedrunRun::State::Finished);
+  SpeedrunRun abandoned;
+  abandoned.start(0);
+  abandoned.split("Clear 1", 5);
+  abandoned.reset();
+  assert(abandoned.state() == SpeedrunRun::State::Idle && abandoned.splits().empty());
+
+  assert(speedrunTime(9.55) == "0:09.5" && speedrunTime(3725.25) == "1:02:05.2");
+  assert(speedrunTime(59.99) == "0:59.9" && speedrunTime(-1) == "0:00.0");
+  assert(speedrunDelta(-1.25) == "-1.2" && speedrunDelta(0) == "+0.0" && speedrunDelta(65) == "+1:05.0");
+
+  std::string text = writeSpeedrunSplits(run.splits());
+  auto back = readSpeedrunSplits(text + "garbage line\r\nx\tbad\r\n");
+  assert(back.size() == 2 && back[0].name == "Clear 1" && back[0].time == 60.25 && back[1].time == 120);
+  assert(speedrunBeatsBest(run.splits(), {}));
+  std::vector<SpeedrunSplit> slower = {{"Clear 1", 61}, {"Credits", 121}};
+  std::vector<SpeedrunSplit> unfinished = {{"Clear 1", 10}};
+  assert(speedrunBeatsBest(run.splits(), slower) && !speedrunBeatsBest(slower, run.splits()));
+  assert(speedrunBeatsBest(run.splits(), unfinished) && !speedrunBeatsBest(unfinished, {}));
+  double at;
+  assert(speedrunBestAt(slower, 1, at) && at == 121 && !speedrunBestAt(slower, 2, at));
+}
+
+static void testMutators() {
+  ModernSettings defaults;
+  assert(defaults.parinSize == ParinSizeNormal && defaults.gravity == GravityNormal &&
+         defaults.oneHitKills == 0 && defaults.damageTaken == DamageTakenNormal);
+  assert(validParinSize(2) && !validParinSize(3) && !validGravity(-1) && validDamageTaken(2));
+  assert(parinSizeScale(ParinSizeNormal) == 1 && parinSizeScale(ParinSizeTiny) < 1 &&
+         parinSizeScale(ParinSizeGiant) > 1 && gravityScale(GravityNormal) == 1);
+  // Normal gravity changes nothing.
+  assert(risingSpeedWithGravity(10, 1) == 10 && fallingSpeedWithGravity(3, 1) == 3);
+  // Half gravity gives back half of this frame's 2.8 while rising, nothing at the top.
+  assert(std::fabs(risingSpeedWithGravity(10, .5f) - 11.4f) < 1e-4f);
+  assert(risingSpeedWithGravity(0, .5f) == 0);
+  // The ground reach rests at 1 and grows by 0.8 a frame in the air; at half
+  // gravity by 0.4, never below the resting 1.
+  assert(std::fabs(fallingSpeedWithGravity(1.8f, .5f) - 1.4f) < 1e-4f);
+  assert(fallingSpeedWithGravity(1.2f, .25f) == 1 && fallingSpeedWithGravity(1, .25f) == 1);
+  assert(damageTaken(3, DamageTakenNormal, 20) == 3 && damageTaken(3, DamageTakenDouble, 20) == 6);
+  assert(damageTaken(3, DamageTakenOneHit, 20) == 20 && damageTaken(30, DamageTakenOneHit, 20) == 30);
+  assert(damageTaken(0, DamageTakenOneHit, 20) == 0 && damageTaken(-1, DamageTakenDouble, 20) == -1);
 }

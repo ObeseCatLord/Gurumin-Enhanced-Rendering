@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import install
 import steam
@@ -16,6 +17,7 @@ import steam_launch
 
 PROJECT = 'Gurumin Enhanced Rendering'
 ROOT = Path(__file__).resolve().parents[1]
+GOG_PRODUCT_ID = '1427103890'
 
 
 def payload_check():
@@ -58,6 +60,23 @@ def game_in_use(root):
     return False
 
 
+def gog_copies():
+    """GOG Galaxy and the offline GOG installer record the game folder in the registry."""
+    if os.name != 'nt':
+        return []
+    import winreg
+    copies = []
+    for key_path in (rf'SOFTWARE\WOW6432Node\GOG.com\Games\{GOG_PRODUCT_ID}', rf'SOFTWARE\GOG.com\Games\{GOG_PRODUCT_ID}'):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
+                folder = Path(winreg.QueryValueEx(key, 'path')[0])
+        except OSError:
+            continue
+        if (folder / 'gurumin.exe').is_file() and all(folder.resolve() != entry.game.resolve() for entry in copies):
+            copies.append(SimpleNamespace(game=folder))
+    return copies
+
+
 def desktop_resolution():
     if os.name == 'nt':
         ctypes.windll.user32.SetProcessDPIAware()
@@ -83,7 +102,7 @@ def choose(copies, specified, interactive):
     if len(copies) == 1:
         return copies[0].game
     if copies:
-        print('Multiple Steam copies found:')
+        print('Multiple copies found:')
         for index, entry in enumerate(copies, 1):
             print(f'  {index}: {entry.game}')
         if not interactive:
@@ -92,7 +111,7 @@ def choose(copies, specified, interactive):
         if answer.isdecimal() and 1 <= int(answer) <= len(copies):
             return copies[int(answer)-1].game
     else:
-        print('No installed Steam copy found.')
+        print('No installed Steam or GOG copy found.')
         if not interactive:
             raise ValueError('Drop the game folder or game.exe onto the patch, or use --game PATH')
         answer = input('Paste/drop the game folder or game.exe here (blank cancels): ').strip()
@@ -117,7 +136,8 @@ def main(argv=None):
     try:
         if sys.version_info < (3, 9):
             raise ValueError('Python 3.9 or newer is required')
-        copies = steam.discover(args.steam_root)
+        steam_copies = steam.discover(args.steam_root)
+        copies = steam_copies + gog_copies()
         if args.list:
             for entry in copies:
                 print(entry.game)
@@ -137,8 +157,9 @@ def main(argv=None):
             return 0
         payload_check()
         prepared = None
-        if os.name != 'nt' and not args.no_steam_settings:
-            match = next((entry for entry in copies if entry.game.resolve() == root), None)
+        gog = install.is_gog_folder(root)
+        if os.name != 'nt' and not args.no_steam_settings and not gog:
+            match = next((entry for entry in steam_copies if entry.game.resolve() == root), None)
             if not match:
                 raise ValueError('Steam account settings could not be linked to this folder. Use --steam-root PATH, or --no-steam-settings and configure launch options manually.')
             prepared = steam_launch.prepare(match, backup, args.steam_user)
@@ -158,10 +179,13 @@ def main(argv=None):
                 print('Game files installed, but Steam launch settings could not be saved:', exc, file=sys.stderr)
                 print('Set Steam launch options to: WINEDLLOVERRIDES="d3d9=n,b" %command%', file=sys.stderr)
                 return 1
+        elif os.name != 'nt' and gog:
+            print('Run gurumin.exe under Wine with the native D3D9: WINEDLLOVERRIDES="d3d9=n,b"')
         elif os.name != 'nt':
             print('Steam launch settings left unchanged. Configure this launch option before playing:')
             print('WINEDLLOVERRIDES="d3d9=n,b" %command%')
-        print('Installation complete. Start Gurumin through Steam and select Graphics / Audio to configure the mod.')
+        print('Installation complete. Start Gurumin ' + ('(gurumin.exe)' if gog else 'through Steam') +
+              ' and select Graphics / Audio to configure the mod.')
         return 0
     except KeyboardInterrupt:
         print('Cancelled. Run status to inspect the installation; backups remain available.', file=sys.stderr)

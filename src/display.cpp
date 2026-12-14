@@ -16,6 +16,7 @@
 #include <vector>
 #include <wincrypt.h>
 #include <windows.h>
+#include <shellapi.h>
 static FILE *logFile;
 static bool interpolateMotion = true, smoothRhythm = true, borderless = true,
             diagnostics = false;
@@ -69,6 +70,33 @@ static DWORD maxAnisotropy = 1;
 static bool supported;
 static unsigned frames, draws, transforms, consts;
 static uintptr_t gameBase;
+#include "game_build.hpp"
+// The running game's RVA for a Steam RVA (the sources' convention).
+static uintptr_t gameRva(uintptr_t steamRva) {
+  if (!game_build::gog())
+    return steamRva;
+  uint32_t rva = game_build::gogRva(uint32_t(steamRva));
+  if (rva != game_build::NoAddress)
+    return rva;
+  static uintptr_t lastMissing;
+  if (lastMissing != steamRva) {
+    lastMissing = steamRva;
+    log("GOG build: no address for Steam RVA %lx (tools/gog/make_address_table.py)",
+        (unsigned long)steamRva);
+  }
+  return steamRva;
+}
+static uintptr_t gameAddress(uintptr_t steamRva) { return gameBase + gameRva(steamRva); }
+// The Steam RVA of an address in the running game, for comparing return
+// addresses with the sources' constants; addresses not in the GOG table give
+// a value no constant has.
+static uintptr_t steamRva(uintptr_t address) {
+  uintptr_t rva = address - gameBase;
+  if (!game_build::gog())
+    return rva;
+  uint32_t steam = game_build::steamRvaForGog(uint32_t(rva));
+  return steam != game_build::NoAddress ? steam : rva | 0x80000000u;
+}
 #include "crash_trace.hpp"
 static unsigned outputWidth, outputHeight;
 static void effectiveResolution(gurumin::Resolution);
@@ -90,7 +118,7 @@ static double renderTime() {
     sharedFrame = frames;
     sharedFrameTime = nowSeconds();
     unsigned tick =
-        gameBase ? *reinterpret_cast<unsigned *>(gameBase + 0x1de47f4) : 0;
+        gameBase ? *reinterpret_cast<unsigned *>(gameAddress(0x1de47f4)) : 0;
     if (tick != sharedTick) {
       sharedTick = tick;
       sharedTickStamp = sharedFrameTime;
@@ -99,7 +127,11 @@ static double renderTime() {
   return sharedFrameTime;
 }
 template <class T> static T &game(uintptr_t rva) {
-  return *reinterpret_cast<T *>(gameBase + rva);
+  return *reinterpret_cast<T *>(gameAddress(rva));
+}
+// A field or row of a table at a Steam RVA: builds move tables, not their rows.
+template <class T> static T &game(uintptr_t tableRva, uintptr_t byteOffset) {
+  return *reinterpret_cast<T *>(gameAddress(tableRva) + byteOffset);
 }
 static HRESULT WINAPI samplerHook(IDirect3DDevice9 *d, DWORD stage,
                                   D3DSAMPLERSTATETYPE state, DWORD value) {
@@ -111,7 +143,7 @@ static HRESULT WINAPI samplerHook(IDirect3DDevice9 *d, DWORD stage,
     int filter = game<int>(0x1de4820);
     if (stage == 0 && filter >= 6 && filter <= 17 &&
         value == DWORD(filter - 2) &&
-        uintptr_t(__builtin_return_address(0)) - gameBase == 0x3a4f45)
+        steamRva(uintptr_t(__builtin_return_address(0))) == 0x3a4f45)
       requested = value + 1;
     if (requested > 4 || requested != value)
       value = std::min(requested, maxAnisotropy);
@@ -181,11 +213,18 @@ static bool visibleSceneView(const float *view) {
   int w=int(outputWidth)+game<int>(0x1de8d58), h=int(outputHeight)+game<int>(0x1de8d5c);
   bool viewport=(actualViewport.Width==outputWidth && actualViewport.Height==outputHeight) ||
     (int(actualViewport.Width)==w && int(actualViewport.Height)==h);
-  return viewport && view && (!memcmp(view,reinterpret_cast<void*>(gameBase+0x9a7900),64) ||
-    !memcmp(view,reinterpret_cast<void*>(gameBase+0x9a9c00),64));
+  return viewport && view && (!memcmp(view,reinterpret_cast<void*>(gameAddress(0x9a7900)),64) ||
+    !memcmp(view,reinterpret_cast<void*>(gameAddress(0x9a9c00)),64));
 }
 static bool filterDrawArguments(const float *, const float *, float *, float *, unsigned = 0);
 static float *smoothPacked(const SkinKey &, const float *, unsigned);
+static bool ghostNodeDrawn(const char *node, unsigned mode, const float *world, float *ghostWorld);
+static void ghostNodeRedrawn(IDirect3DDevice9 *device);
+static void ghostUploadPalette(IDirect3DDevice9 *device);
+static void ghostNotePalette(const char *node, const float *data, unsigned registers);
+static bool ghostDrawing();
+static void ghostDrawStates(IDirect3DDevice9 *device, bool begin);
+static IDirect3DDevice9 *ghostDevice;
 using ShaderDrawFn = unsigned(__thiscall *)(void *, const float *,
                                             const float *, unsigned, unsigned,
                                             const void *, const void *);
@@ -215,8 +254,8 @@ static unsigned shaderDrawOnce(void *obj, const float *model, const float *view,
         log("Sky matrices row=%u world=%g,%g,%g,%g view=%g,%g,%g,%g main=%g,%g,%g,%g",
             row, model[row*4], model[row*4+1], model[row*4+2], model[row*4+3],
             view[row*4], view[row*4+1], view[row*4+2], view[row*4+3],
-            game<float>(0x9a7900+row*16), game<float>(0x9a7904+row*16),
-            game<float>(0x9a7908+row*16), game<float>(0x9a790c+row*16));
+            game<float>(0x9a7900, row*16), game<float>(0x9a7900, 4+row*16),
+            game<float>(0x9a7900, 8+row*16), game<float>(0x9a7900, 12+row*16));
     }
   }
   if (diagnostics && modelOwner) {
@@ -245,6 +284,13 @@ static unsigned shaderDrawOnce(void *obj, const float *model, const float *view,
   auto r =
       shaderDraw(obj, drawArgumentsFiltered ? renderedWorld : model,
                  drawArgumentsFiltered ? renderedView : view, mode, a, b, c);
+  float ghostWorld[16];
+  if (material && !shadowCasterDepth && modelOwner &&
+      ghostNodeDrawn(modelOwner, mode, drawArgumentsFiltered ? renderedWorld : model, ghostWorld)) {
+    ghostUploadPalette(ghostDevice);
+    shaderDraw(obj, ghostWorld, drawArgumentsFiltered ? renderedView : view, mode, a, b, c);
+    ghostNodeRedrawn(ghostDevice);
+  }
   if (drawArgumentsFiltered)
     --worldShaderDepth;
   game<int>(0x508b14) = savedWidth;
@@ -288,7 +334,7 @@ static unsigned __fastcall modelDrawHook(void *obj, void *, const float *parent,
   auto old = modelOwner;
   auto oldView = modelView;
   bool caster=shadowCasterDepth ||
-      uintptr_t(__builtin_return_address(0))-gameBase==0x369853;
+      steamRva(uintptr_t(__builtin_return_address(0)))==0x369853;
   if(caster) ++shadowCasterDepth;
   modelView = view;
   modelOwner = static_cast<char *>(obj);
@@ -608,19 +654,19 @@ static bool factorPerspectiveView(const float *vp, const float *p, float *view) 
 static bool smoothCamera(const float *packed, float *result) {
   if(manualBookActive()) {
     cameraFrame=~0u;
-    renderPoses.erase({reinterpret_cast<const float*>(gameBase+0x9ac940),
-        reinterpret_cast<const float*>(gameBase+0x9a7900),1});
+    renderPoses.erase({reinterpret_cast<const float*>(gameAddress(0x9ac940)),
+        reinterpret_cast<const float*>(gameAddress(0x9a7900)),1});
     return false;
   }
   if (!drawingView || !sameTranspose(packed, drawingView, 4))
     return false;
-  auto main = reinterpret_cast<const float *>(gameBase + 0x9a7900);
-  auto p = reinterpret_cast<const float *>(gameBase + 0x9ac940);
-  auto alternate = reinterpret_cast<const float *>(gameBase + 0x9a9c00);
+  auto main = reinterpret_cast<const float *>(gameAddress(0x9a7900));
+  auto p = reinterpret_cast<const float *>(gameAddress(0x9ac940));
+  auto alternate = reinterpret_cast<const float *>(gameAddress(0x9a9c00));
   bool alternatePass = !memcmp(drawingView,alternate,64) &&
                        memcmp(drawingView,main,64);
   auto passProjection = alternatePass
-    ? reinterpret_cast<const float *>(gameBase+0x975d18) : p;
+    ? reinterpret_cast<const float *>(gameAddress(0x975d18)) : p;
   if (p[0] <= 0 || p[5] <= 0 || std::abs(p[14]) < .001f || p[11] != 1.f ||
       p[15] != 0.f)
     return false;
@@ -705,7 +751,7 @@ static bool smoothCamera(const float *packed, float *result) {
 // The interpolated main scene VP for this frame (row layout), computed now if
 // the frame's first scene draw has not happened yet.
 static bool smoothedMainVP(float *out) {
-  auto main = reinterpret_cast<const float *>(gameBase + 0x9a7900);
+  auto main = reinterpret_cast<const float *>(gameAddress(0x9a7900));
   if (cameraFrame == frames && !memcmp(cameraNative, main, 64)) {
     memcpy(out, cameraRendered, 64);
     return true;
@@ -732,11 +778,11 @@ static ReflectionMatrixFn reflectionMatrix;
 static void *__cdecl reflectionMatrixHook(float *out, const float *vp) {
   // VR: the reflection pass runs per eye (vr.hpp); mirror that eye's view.
   if (vrSession && vrPass && vrCurrentRegion() >= 0 &&
-      vp == reinterpret_cast<const float *>(gameBase + 0x9a7900))
+      vp == reinterpret_cast<const float *>(gameAddress(0x9a7900)))
     return reflectionMatrix(out, vrRegionMatrix(vrCurrentRegion(), vp));
   float smooth[16];
   if (interpolateMotion && !vrSession &&
-      vp == reinterpret_cast<const float *>(gameBase + 0x9a7900) && smoothedMainVP(smooth)) {
+      vp == reinterpret_cast<const float *>(gameAddress(0x9a7900)) && smoothedMainVP(smooth)) {
     static bool logged;
     if (!logged) {
       logged = true;
@@ -841,7 +887,7 @@ shadowReceiverHook(void *obj, void *, uintptr_t a, const float *view,
                    uintptr_t c, uintptr_t e, uintptr_t f, uintptr_t g,
                    uintptr_t h, uintptr_t i, uintptr_t j, uintptr_t k,
                    uintptr_t l, uintptr_t m, uintptr_t n, uintptr_t o) {
-  uintptr_t caller = uintptr_t(__builtin_return_address(0)) - gameBase;
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
   bool scoped = shadowReceiverDepth || caller == 0x3526bc;
   if (scoped && vrPass && view && vrSceneMatrix(view)) {
     // Receivers cull and upload with the scene VP: one call per eye region.
@@ -896,7 +942,7 @@ static void updateRhythm() {
   int id = game<int>(0x508784);
   if (id < 0 || id >= 255)
     return;
-  int tempo = game<int>(0xbab12c + id * 48);
+  int tempo = game<int>(0xbab100, 0x2c + id * 48);
   if (tempo <= 0)
     return;
   int period = 2646000 / tempo;
@@ -911,11 +957,11 @@ static void updateRhythm() {
   } else {
     sample = double(DWORD(GetTickCount() - game<DWORD>(0x5e33b0))) *
              game<float>(0x44dee8);
-    int end = game<int>(0xbab124 + id * 48);
+    int end = game<int>(0xbab100, 0x24 + id * 48);
     if (sample >= end)
-      sample += game<int>(0xbab120 + id * 48) - end;
+      sample += game<int>(0xbab100, 0x20 + id * 48) - end;
   }
-  double audioPhase = (sample - game<int>(0xbab128 + id * 48)) * 15. / period;
+  double audioPhase = (sample - game<int>(0xbab100, 0x28 + id * 48)) * 15. / period;
   int native = game<int>(0x5e160c);
   static gurumin::RhythmClock clock;
   double now = nowSeconds();
@@ -941,23 +987,23 @@ static unsigned __fastcall spriteHook(void *texture, void *, int x0, int y0,
                                       int x1, int y1, float u0, float v0,
                                       float u1, float v1, float z, float alpha,
                                       float angle, float other, int mode) {
-  uintptr_t caller = uintptr_t(__builtin_return_address(0)) - gameBase;
+  uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
   if (vrSession && vrAnchoredSprite(texture, x0, y0, x1, y1, u0, v0, u1, v1, z, alpha, angle,
                                     other, mode, caller))
     return 0;
   if(caller==0x22d463 || caller==0x22d53d) {
-    uintptr_t offset=uintptr_t(texture)-(gameBase+0x198f6a0);
+    uintptr_t offset=uintptr_t(texture)-(gameAddress(0x198f6a0));
     if(offset<1600*0x38u && offset%0x38u==0) {
       titlePatternResource=texture;
-      memcpy(titlePatternName,reinterpret_cast<void*>(gameBase+0x128c7d0+(offset/0x38u)*0x40),64);
+      memcpy(titlePatternName,reinterpret_cast<void*>(gameAddress(0x128c7d0)+(offset/0x38u)*0x40),64);
     }
   }
   bool pattern=texture==titlePatternResource && texture && x0==0 && y0==0 &&
     x1==640 && y1==480 && mode==0 && std::abs(u1-u0-5)<.001f &&
     std::abs(v1-v0-3.75f)<.001f;
   if(pattern) {
-    uintptr_t offset=uintptr_t(texture)-(gameBase+0x198f6a0);
-    pattern=!memcmp(titlePatternName,reinterpret_cast<void*>(gameBase+0x128c7d0+(offset/0x38u)*0x40),64);
+    uintptr_t offset=uintptr_t(texture)-(gameAddress(0x198f6a0));
+    pattern=!memcmp(titlePatternName,reinterpret_cast<void*>(gameAddress(0x128c7d0)+(offset/0x38u)*0x40),64);
   }
   float savedX = spriteXDelta, savedY = spriteYDelta;
   auto savedCaller = activeSpriteCaller;
@@ -985,7 +1031,7 @@ static SolidRectFn solidRect;
 static int fullscreenSolidDepth;
 static unsigned __cdecl solidRectHook(int x0, int y0, int x1, int y1,
                                       unsigned color, float z, float alpha) {
-  auto caller=uintptr_t(__builtin_return_address(0))-gameBase;
+  auto caller=steamRva(uintptr_t(__builtin_return_address(0)));
   // These are the native cinematic bars and actor-script fades, rather than
   // HUD panels. Keep their vertical bounds and animated opacity untouched.
   bool bars = (caller==0x1d2e71 || caller==0x1d2e9b ||
@@ -1047,7 +1093,7 @@ static void introWings() {
 using FadeFn=unsigned(__cdecl*)();
 static FadeFn nativeFade;
 static unsigned __cdecl fadeHook() {
-  if(uintptr_t(__builtin_return_address(0))-gameBase==0x1f3866)
+  if(steamRva(uintptr_t(__builtin_return_address(0)))==0x1f3866)
     introWings();
   return nativeFade();
 }
@@ -1088,7 +1134,7 @@ static BubbleAnchorFn bubbleAnchor;
 static BubblePanelFn bubblePanel;
 static float *__fastcall bubbleAnchorHook(const float *matrix,void*,float *out) {
   auto result=bubbleAnchor(matrix,out);
-  uintptr_t caller=uintptr_t(__builtin_return_address(0))-gameBase;
+  uintptr_t caller=steamRva(uintptr_t(__builtin_return_address(0)));
   if(!bubbleScope || caller!=0x1cd589) return result;
   spriteXDelta=bubbleSavedX; spriteYDelta=bubbleSavedY; bubbleProjected=false;
   if(interpolateMotion && !manualBookActive()) {
@@ -1105,7 +1151,7 @@ static float *__fastcall bubbleAnchorHook(const float *matrix,void*,float *out) 
 }
 static unsigned __fastcall bubblePanelHook(void *obj,void*,int x,int y,
     int width,int height,float z,float alpha) {
-  uintptr_t caller=uintptr_t(__builtin_return_address(0))-gameBase;
+  uintptr_t caller=steamRva(uintptr_t(__builtin_return_address(0)));
   if(bubbleScope && bubbleProjected && caller==0x1cd858) {
     // Native layout clamps the panel at 0/640 and y=32. Keep those bounds
     // exact; move the panel and all following text as one fractional group.
@@ -1140,7 +1186,7 @@ using VectorFn = float *(__cdecl *)(float *, const float *, const float *);
 static VectorFn projectVector;
 static float *__cdecl vectorHook(float *out, const float *in,
                                  const float *matrix) {
-  uintptr_t caller=uintptr_t(__builtin_return_address(0))-gameBase;
+  uintptr_t caller=steamRva(uintptr_t(__builtin_return_address(0)));
   // VR: markers over the current target are drawn in the eyes at the target.
   if (vrSession && vrMarkerProjection(out, in, matrix, caller))
     return out;
@@ -1237,7 +1283,7 @@ static unsigned __fastcall particleDrawHook(void *obj, void *,
     if (view && vrSceneMatrix(view))
       view = vrRegionMatrix(region, view);
     if (vrAxesCompatible && axes &&
-        !memcmp(axes, reinterpret_cast<void *>(gameBase + 0x9a9b00), 64))
+        !memcmp(axes, reinterpret_cast<void *>(gameAddress(0x9a9b00)), 64))
       axes = vrRegions[region].view;
   }
   if (scoped) {
@@ -1320,12 +1366,18 @@ static unsigned __fastcall focusCombineHook(void *a, void *, void *b, void *c) {
   return focusCombine(a, b, c);
 }
 #include "unicode_text.hpp"
+#include "menu_text.hpp"
 #include "sharp_text.hpp"
+#include "item_caption.hpp"
+#include "giga_talk.hpp"
 #include "mod_files.hpp"
 #include "textures.hpp"
+#include "movies.hpp"
+#include "music.hpp"
+#include "sound_test.hpp"
 template <class T>
 static bool nativeHook(uintptr_t rva, T detour, T &original) {
-  auto addr = reinterpret_cast<void *>(gameBase + rva);
+  auto addr = reinterpret_cast<void *>(gameAddress(rva));
   auto status = MH_CreateHook(addr, reinterpret_cast<void *>(detour),
                               reinterpret_cast<void **>(&original));
   log("Native hook RVA=%lx status=%d", (unsigned long)rva, status);
@@ -1346,69 +1398,69 @@ static void installNativeHooks() {
   nativeHookFailure = false;
   nativeHook(0x392750, solidRectHook, solidRect);
   nativeHook(0x1defb0, fadeHook, nativeFade);
-  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameBase+0x38d310),
+  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameAddress(0x38d310)),
       reinterpret_cast<void*>(targetCopyHook),reinterpret_cast<void**>(&targetCopy))!=MH_OK;
-  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameBase+0x390e70),
+  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameAddress(0x390e70)),
       reinterpret_cast<void*>(focusCombineHook),reinterpret_cast<void**>(&focusCombine))!=MH_OK;
-  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameBase+0x37fbe0),
+  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameAddress(0x37fbe0)),
       reinterpret_cast<void*>(projectedQuadHook),reinterpret_cast<void**>(&projectedQuad))!=MH_OK;
   nativeHook(0x1cf280, upperHook, upperHud);
   nativeHook(0x1d9b00, lowerHook, lowerHud);
   nativeHook(0x1cdcd0, markerHook, marker);
   nativeHook(0x1cd4f0, bubbleHook, bubble);
   nativeHook(0x37a4a0, vectorHook, projectVector);
-  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameBase+0x373ef0),
+  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameAddress(0x373ef0)),
       reinterpret_cast<void*>(bubbleAnchorHook),reinterpret_cast<void**>(&bubbleAnchor))!=MH_OK;
-  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameBase+0x1e27f0),
+  nativeHookFailure |= MH_CreateHook(reinterpret_cast<void*>(gameAddress(0x1e27f0)),
       reinterpret_cast<void*>(bubblePanelHook),reinterpret_cast<void**>(&bubblePanel))!=MH_OK;
   nativeHook(0x3a4360, skinHook, uploadSkin);
   log("Reflection camera hook status=%d",
-      MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x1c9750),
+      MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x1c9750)),
                     reinterpret_cast<void *>(reflectionMatrixHook),
                     reinterpret_cast<void **>(&reflectionMatrix)));
-  auto ss = MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x38ae20),
+  auto ss = MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x38ae20)),
                           reinterpret_cast<void *>(spriteHook),
                           reinterpret_cast<void **>(&sprite));
   log("Sprite hook status=%d", ss);
   nativeHookFailure |= ss != MH_OK;
-  auto particles = MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x325f40),
+  auto particles = MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x325f40)),
                                  reinterpret_cast<void *>(particleDrawHook),
                                  reinterpret_cast<void **>(&particleDraw));
   log("Particle batch hook=%d", particles);
   nativeHookFailure |= particles != MH_OK;
   // thiscall has an ECX receiver; the detour's spare EDX argument preserves the
   // ABI.
-  auto addr = reinterpret_cast<void *>(gameBase + 0x3aa2a0);
+  auto addr = reinterpret_cast<void *>(gameAddress(0x3aa2a0));
   auto s = MH_CreateHook(addr, reinterpret_cast<void *>(cursorHook),
                          reinterpret_cast<void **>(&cursor));
   log("Cursor hook status=%d", s);
   nativeHookFailure |= s != MH_OK;
-  s = MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x380150),
+  s = MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x380150)),
                     reinterpret_cast<void *>(shaderDrawHook),
                     reinterpret_cast<void **>(&shaderDraw));
   log("Shader draw hook status=%d", s);
   nativeHookFailure |= s != MH_OK;
-  s = MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x3aa330),
+  s = MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x3aa330)),
                     reinterpret_cast<void *>(mouseHook),
                     reinterpret_cast<void **>(&mouse));
   log("Mouse hook status=%d", s);
   nativeHookFailure |= s != MH_OK;
-  s = MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x350a50),
+  s = MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x350a50)),
                     reinterpret_cast<void *>(modelDrawHook),
                     reinterpret_cast<void **>(&modelDraw));
   log("Model draw hook=%d", s);
   nativeHookFailure |= s != MH_OK;
-  s = MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x351530),
+  s = MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x351530)),
                     reinterpret_cast<void *>(modelDrawAltHook),
                     reinterpret_cast<void **>(&modelDrawAlt));
   log("Model draw alternate hook=%d", s);
   nativeHookFailure |= s != MH_OK;
-  s = MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x3528b0),
+  s = MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x3528b0)),
                     reinterpret_cast<void *>(modelDrawThirdHook),
                     reinterpret_cast<void **>(&modelDrawThird));
   log("Model draw third hook=%d", s);
   nativeHookFailure |= s != MH_OK;
-  s = MH_CreateHook(reinterpret_cast<void *>(gameBase + 0x351ee0),
+  s = MH_CreateHook(reinterpret_cast<void *>(gameAddress(0x351ee0)),
                     reinterpret_cast<void *>(shadowReceiverHook),
                     reinterpret_cast<void **>(&shadowReceiver));
   log("Shadow receiver hook=%d", s);
@@ -1423,8 +1475,13 @@ static void installNativeHooks() {
     log("Native hooks unavailable; leaving native rendering unchanged");
   } else {
     nativeHooksInstalled = true;
-    unicode_text::load();
+    unicode_text::fixDigitWidthTest();
     sharp_text::install();
+    item_caption::install();
+    giga_talk::install();
+    movies::install();
+    music::install();
+    sound_test::install();
   }
 }
 // Defined after the modules that filter the pad poll (autotest, settings overlay).
@@ -1433,6 +1490,13 @@ static bool settingsOverlayBlocksGame();
 static bool settingsOverlayUsesVrChord();
 static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurface9 *hud = nullptr);
 static void settingsOverlayInstall();
+static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel);
+static void ghostFrame(IDirect3DDevice9 *device, bool drawPanels);
+static void collectionFrame(IDirect3DDevice9 *device, bool drawPanels);
+static void randomizerFrame();
+static void mutatorsFrame();
+static void aviDecoderInstall();
+static void aviMoviesBeforePresent(IDirect3DDevice9 *device);
 #include "camera.hpp"
 #include "supersampling.hpp"
 #include "autotest.hpp"
@@ -1525,10 +1589,16 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
         transforms, consts, supported ? game<unsigned>(0x1de47f4) : 0,
         supported ? game<unsigned>(0x1de47f8) : 0);
   }
+  aviMoviesBeforePresent(d);
   if (vrSession)
     vrBeforePresent(d);
   else
     settingsOverlayBeforePresent(d);
+  speedrunBeforePresent(d, !vrSession);
+  ghostFrame(d, !vrSession);
+  collectionFrame(d, !vrSession);
+  randomizerFrame();
+  mutatorsFrame();
   autotest::beforePresent(d);
   unicode_text::patchFontRecords();
   HRESULT result = vrSkipPresent(d) ? D3D_OK
@@ -1559,10 +1629,10 @@ static bool nearestAssetSampler(IDirect3DDevice9 *d) {
   // stages 1+ retain their policy. Require a named native asset resource,
   // and for model draws membership in the native material texture arrays.
   uintptr_t resource=game<uintptr_t>(0x1de47ec);
-  uintptr_t offset=resource-(gameBase+0x198f6a0);
+  uintptr_t offset=resource-(gameAddress(0x198f6a0));
   if(offset>=1600*0x38u || offset%0x38u) return false;
   int handle=int(offset/0x38u);
-  auto name=reinterpret_cast<const char*>(gameBase+0x128c7d0+handle*0x40);
+  auto name=reinterpret_cast<const char*>(gameAddress(0x128c7d0)+handle*0x40);
   if(!name[0] || !strncmp(name,"shadow",6) || !strcmp(name,"crtcc")) return false;
   if(worldMaterialDepth) {
     if(!readableRange(materialDescriptor,0x48)) return false;
@@ -1614,7 +1684,13 @@ static HRESULT WINAPI indexedHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,INT bas
   bool point = nearestAssetSampler(d);
   PointSampler sampling(d, point);
   textures::MipFilter mip(d, point);
-  return drawIndexed(d,t,base,min,vertices,start,count);
+  bool ghost = ghostDrawing();
+  if (ghost)
+    ghostDrawStates(d, true);
+  HRESULT result = drawIndexed(d,t,base,min,vertices,start,count);
+  if (ghost)
+    ghostDrawStates(d, false);
+  return result;
 }
 static HRESULT WINAPI primitiveHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT start,UINT count) {
   if (vrPass && vrCurrentRegion() < 0 && actualViewport.Width == outputWidth &&
@@ -1623,7 +1699,13 @@ static HRESULT WINAPI primitiveHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT 
   bool point = nearestAssetSampler(d);
   PointSampler sampling(d, point);
   textures::MipFilter mip(d, point);
-  return drawPrimitive(d,t,start,count);
+  bool ghost = ghostDrawing();
+  if (ghost)
+    ghostDrawStates(d, true);
+  HRESULT result = drawPrimitive(d,t,start,count);
+  if (ghost)
+    ghostDrawStates(d, false);
+  return result;
 }
 static HRESULT WINAPI indexedUPHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT min,
                                     UINT vertices,UINT count,const void *indices,
@@ -1631,14 +1713,20 @@ static HRESULT WINAPI indexedUPHook(IDirect3DDevice9 *d,D3DPRIMITIVETYPE t,UINT 
   bool point = nearestAssetSampler(d);
   PointSampler sampling(d, point);
   textures::MipFilter mip(d, point);
-  return drawIndexedUP(d,t,min,vertices,count,indices,format,data,stride);
+  bool ghost = ghostDrawing();
+  if (ghost)
+    ghostDrawStates(d, true);
+  HRESULT result = drawIndexedUP(d,t,min,vertices,count,indices,format,data,stride);
+  if (ghost)
+    ghostDrawStates(d, false);
+  return result;
 }
 static HRESULT WINAPI drawHook(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, UINT n,
                                const void *data, UINT stride) {
   ++draws;
   DWORD fvf = 0;
   d->GetFVF(&fvf);
-  auto caller=uintptr_t(__builtin_return_address(0))-gameBase;
+  auto caller=steamRva(uintptr_t(__builtin_return_address(0)));
   if (vrSession && supported) {
     // The scene composite becomes the eye copy plus the HUD overlay target.
     if (caller == 0x3a7e21 && vrBlit(d, t, n, data, stride))
@@ -1690,13 +1778,13 @@ static HRESULT WINAPI drawHook(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, UINT n,
   }
   if(supported && modernSettings.antiAliasing && caller==0x3a7e21 &&
      fvf==0x4c4 && stride==56 && t==D3DPT_TRIANGLESTRIP && n==2 &&
-     game<uintptr_t>(0x1de4830)==gameBase+0x1cf280 &&
+     game<uintptr_t>(0x1de4830)==gameAddress(0x1cf280) &&
      !game<int>(0x515ec4) && !game<int>(0x1da34e4)) {
     unsigned parity=game<unsigned>(0x1de8d4c);
     IDirect3DBaseTexture9 *source=nullptr;
     IDirect3DSurface9 *destination=nullptr;
     bool eligible=parity<=1 && SUCCEEDED(d->GetTexture(0,&source)) && source &&
-      source==game<IDirect3DTexture9*>(0x1da35d8+parity*4) &&
+      source==game<IDirect3DTexture9*>(0x1da35d8, parity*4) &&
       SUCCEEDED(d->GetRenderTarget(0,&destination)) && destination &&
       destination==game<IDirect3DSurface9*>(0x1da3544);
     if(source) source->Release();
@@ -1747,7 +1835,7 @@ static HRESULT WINAPI drawHook(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, UINT n,
   if (diagnostics && !hudDepth && hudSeen && frames - lastHudFrame <= 2 &&
       fvf == 0x1c4) {
     static std::unordered_map<uintptr_t, unsigned> sources;
-    auto caller = uintptr_t(__builtin_return_address(0)) - gameBase;
+    auto caller = steamRva(uintptr_t(__builtin_return_address(0)));
     auto sourceKey =
         caller ^ (uintptr_t(v.Width) << 16) ^ (uintptr_t(v.Height) << 4);
     if (sources[sourceKey]++ < 3) {
@@ -1928,8 +2016,11 @@ static HRESULT WINAPI constHook(IDirect3DDevice9 *d, UINT reg,
         submitted = smoothed;
     }
     HRESULT result = setConst(d, reg, submitted, n);
-    if (SUCCEEDED(result))
+    if (SUCCEEDED(result)) {
       rememberSubmittedPalette(data, submitted, n);
+      ghostDevice = d;
+      ghostNotePalette(modelOwner, submitted, n);
+    }
     return result;
   }
   // World and camera matrices are now corrected once at the native draw entry,
@@ -1967,7 +2058,7 @@ static HRESULT WINAPI depthHook(IDirect3DDevice9 *d, UINT w, UINT h,
                                 D3DFORMAT f, D3DMULTISAMPLE_TYPE m, DWORD q,
                                 BOOL discard, IDirect3DSurface9 **o,
                                 HANDLE *shared) {
-  auto extent=shadowDepthSize(w,h,uintptr_t(__builtin_return_address(0))-gameBase);
+  auto extent=shadowDepthSize(w,h,steamRva(uintptr_t(__builtin_return_address(0))));
   w=extent.width; h=extent.height;
   HRESULT hr = E_FAIL;
   // VR draws the eyes with a closer near plane; 16-bit depth (the game's
@@ -2146,6 +2237,7 @@ static HRESULT WINAPI deviceHook(IDirect3D9 *d, UINT a, D3DDEVTYPE type, HWND w,
     supersampling::createChain(*out, *p);
     autotest::install();
     settingsOverlayInstall();
+    aviDecoderInstall();
     if (vrSession)
       vrDeviceCreated(*out);
   }
@@ -2154,24 +2246,26 @@ static HRESULT WINAPI deviceHook(IDirect3D9 *d, UINT a, D3DDEVTYPE type, HWND w,
 // Check the complete supported executable, allowing only our five display
 // immediates and mode label. Timestamp alone does not establish ABI
 // compatibility.
+// The running executable is a supported build, byte for byte, apart from the
+// display mode values tools/install.py may have patched.
 static bool verifyExecutable() {
+  const game_build::BuildInfo *build = game_build::running();
   char path[MAX_PATH];
-  if (!GetModuleFileNameA(nullptr, path, MAX_PATH))
+  if (!build || !GetModuleFileNameA(nullptr, path, MAX_PATH))
     return false;
   FILE *f = fopen(path, "rb");
   if (!f)
     return false;
-  std::vector<unsigned char> bytes(6029312);
+  std::vector<unsigned char> bytes(build->fileSize);
   bool read = fread(bytes.data(), 1, bytes.size(), f) == bytes.size() &&
               fgetc(f) == EOF;
   fclose(f);
   if (!read)
     return false;
-  const unsigned offsets[] = {0x209982, 0x20998c, 0x209996, 0x31b81e, 0x31b832};
   const unsigned stock[] = {1920, 1080, 1920, 2048, 2048};
   for (unsigned i = 0; i < 5; ++i)
-    memcpy(bytes.data() + offsets[i], stock + i, 4);
-  memcpy(bytes.data() + 0x567559, "1920  x  1080", 13);
+    memcpy(bytes.data() + build->resolutionOffsets[i], stock + i, 4);
+  memcpy(bytes.data() + build->modeLabelOffset, "1920  x  1080", 13);
   HCRYPTPROV provider = 0;
   HCRYPTHASH hash = 0;
   unsigned char digest[32];
@@ -2185,17 +2279,21 @@ static bool verifyExecutable() {
     CryptDestroyHash(hash);
   if (provider)
     CryptReleaseContext(provider, 0);
-  const unsigned char expected[] = {
-      0x4a, 0x27, 0xc7, 0x27, 0x16, 0x0d, 0x25, 0x65, 0xf0, 0x24, 0x88,
-      0x88, 0x3e, 0x86, 0xa3, 0x4a, 0xc6, 0xe0, 0xf6, 0x50, 0xae, 0xe5,
-      0x28, 0xf0, 0xa1, 0xe2, 0x40, 0x17, 0xee, 0xdc, 0x5e, 0x9e};
-  return valid && count == sizeof(expected) &&
-         !memcmp(digest, expected, sizeof(expected));
+  return valid && count == sizeof(digest) && !memcmp(digest, build->sha256, sizeof(digest));
 }
+#include "outfits.hpp"
 #include "launcher.hpp"
 #include "costume.hpp"
+#include "psp_outfits.hpp"
 #include "vr.hpp"
 #include "settings_overlay.hpp"
+#include "speedrun.hpp"
+#include "ghost.hpp"
+#include "mutators.hpp"
+#include "collection.hpp"
+#include "randomizer.hpp"
+#include "rank_meter.hpp"
+#include "avi_decoder.hpp"
 static void padPollFilters(int *state) {
   autotest::applyInput(state);
   settings_overlay::filterPad(state);
@@ -2206,13 +2304,50 @@ static bool settingsOverlayBeforePresent(IDirect3DDevice9 *device, IDirect3DSurf
   return settings_overlay::beforePresent(device, hud);
 }
 static void settingsOverlayInstall() { settings_overlay::install(); }
+static void mutatorsFrame() { mutators::frame(); }
+static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel) {
+  speedrun::beforePresent(device, drawPanel);
+}
+static void aviDecoderInstall() { avi_decoder::install(); }
+static void ghostFrame(IDirect3DDevice9 *device, bool drawPanels) { ghost::frame(device, drawPanels); }
+static void collectionFrame(IDirect3DDevice9 *device, bool drawPanels) {
+  collection::frame(device, drawPanels);
+  rank_meter::frame(device, drawPanels);
+}
+static void collectionProcessExit() { collection::processExit(); }
+static void randomizerFrame() { randomizer::frame(); }
+static bool ghostNodeDrawn(const char *node, unsigned mode, const float *world, float *ghostWorld) {
+  return ghost::nodeDrawn(node, mode, world, ghostWorld);
+}
+// The model draw uploads a skinned node's bone palette (register 11) before
+// its shader draw: the ghost's goes in for the redraw, and Parin's own goes
+// back afterwards for her next draw of the node.
+static void ghostUploadPalette(IDirect3DDevice9 *device) {
+  if (!device || ghost::paletteOwner != modelOwner || ghost::palette.empty())
+    return;
+  unsigned registers = unsigned(ghost::palette.size() * 3);
+  if (auto palette = ghost::paletteForDraw(registers))
+    setConst(device, 11, palette, registers);
+}
+static void ghostNodeRedrawn(IDirect3DDevice9 *device) {
+  bool uploaded = ghost::paletteUploaded;
+  ghost::nodeRedrawn();
+  if (uploaded && device && ghost::paletteOwner == modelOwner && !ghost::palette.empty())
+    setConst(device, 11, ghost::palette.front().m, unsigned(ghost::palette.size() * 3));
+}
+static void ghostNotePalette(const char *node, const float *data, unsigned registers) {
+  ghost::notePalette(node, data, registers);
+}
+static bool ghostDrawing() { return ghost::drawing; }
+static void ghostDrawStates(IDirect3DDevice9 *device, bool begin) { ghost::drawStates(device, begin); }
+static void aviMoviesBeforePresent(IDirect3DDevice9 *device) { avi_decoder::beforePresent(device); }
 static unsigned codeImmediate(uintptr_t rva) {
   unsigned value;
-  memcpy(&value, reinterpret_cast<const void *>(gameBase + rva), sizeof(value));
+  memcpy(&value, reinterpret_cast<const void *>(gameAddress(rva)), sizeof(value));
   return value;
 }
 static bool patchTextureLimit(uintptr_t rva, unsigned value) {
-  auto target = reinterpret_cast<void *>(gameBase + rva);
+  auto target = reinterpret_cast<void *>(gameAddress(rva));
   DWORD old;
   if (!VirtualProtect(target, sizeof(value), PAGE_EXECUTE_READWRITE, &old))
     return false;
@@ -2354,9 +2489,9 @@ extern "C" IDirect3D9 *WINAPI Direct3DCreate9(UINT version) {
   gameBase = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
   auto nt = reinterpret_cast<IMAGE_NT_HEADERS *>(
       gameBase + reinterpret_cast<IMAGE_DOS_HEADER *>(gameBase)->e_lfanew);
-  supported = nt->FileHeader.TimeDateStamp == 0x553e3cc7 && verifyExecutable();
-  log("PE timestamp=%lx supported=%d",
-      (unsigned long)nt->FileHeader.TimeDateStamp, supported);
+  supported = game_build::known() && verifyExecutable();
+  log("PE timestamp=%lx build=%s supported=%d", (unsigned long)nt->FileHeader.TimeDateStamp,
+      game_build::known() ? game_build::running()->name : "unknown", supported);
   installCostumeLook();
   QueryPerformanceFrequency(&frequency);
   QueryPerformanceCounter(&start);
@@ -2384,7 +2519,7 @@ static LPSTR WINAPI modFilesBootstrap() {
     if (modernIniPath()) {
       gurumin::ModernSettings saved;
       readModFileSettings(saved, modernIni);
-      mod_files::apply(saved.modFiles, saved.modFolders, mod_files::executableMatches());
+      applyReplacementFiles(saved, true);
     }
   }
   return originalGetCommandLine();
@@ -2404,5 +2539,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, void *) {
     installLauncherBootstrap();
     installModFilesBootstrap();
   }
+  if (why == DLL_PROCESS_DETACH && gameBase)
+    collectionProcessExit();
   return TRUE;
 }

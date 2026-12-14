@@ -8,7 +8,10 @@
 // each, blue first) to TextureObject::Create (0x71c410, thiscall(w, h, rgb, alpha, flags)),
 // which copies them and builds the stock D3D texture. The hooks associate an
 // optional replacement with the stock texture without changing native dimensions.
+// Outfit colours (outfit_colour_rules.hpp) recolour Parin's costume textures
+// in the same Create call.
 #include "texture_pack.hpp"
+#include "outfit_colour_rules.hpp"
 #include <wincodec.h>
 #include <atomic>
 #include <mutex>
@@ -159,6 +162,9 @@ static std::vector<uint8_t> readFile(const std::wstring &path) {
   CloseHandle(file);
   return data;
 }
+constexpr int MaxFileDepth = 8;
+// Every file in a folder and its sub-folders up to MaxFileDepth levels down
+// (start at MaxFileDepth for the folder's own files only).
 template <class F> static void eachFile(const std::wstring &folder, F &&visit, int depth = 0) {
   WIN32_FIND_DATAW entry;
   HANDLE find = FindFirstFileW((folder + L"\\*").c_str(), &entry);
@@ -169,7 +175,7 @@ template <class F> static void eachFile(const std::wstring &folder, F &&visit, i
     if (name == L"." || name == L"..")
       continue;
     if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-      if (depth < 8 && name[0] != L'.')
+      if (depth < MaxFileDepth && name[0] != L'.')
         eachFile(folder + L"\\" + name, visit, depth + 1);
     } else
       visit(folder, name);
@@ -418,18 +424,18 @@ static void indexPacks() {
     log("Textures: pack \"%s\" images=%u", pack.c_str(), files);
   }
   // Images in the mod folders: a pack below every pack in textures\.
-  for (const std::string &folder : mod_files::folders()) {
+  for (const mod_files::SearchedFolder &folder : mod_files::folders()) {
     unsigned files = 0;
-    eachFile(widen(folder), [&](const std::wstring &where, const std::wstring &name) {
+    eachFile(widen(folder.path), [&](const std::wstring &where, const std::wstring &name) {
       std::string file = narrow(name);
       if (!gurumin::replacementImageFile(file))
         return;
       if (replacements.emplace(gurumin::textureKey(file), std::make_pair(where + L"\\" + name,
                                                                         std::string("mod"))).second)
         ++files;
-    });
+    }, folder.withSubFolders ? 0 : MaxFileDepth);
     if (files)
-      log("Textures: %u images in %s", files, folder.c_str());
+      log("Textures: %u images in %s", files, folder.path.c_str());
   }
   log("Textures: %u replacement textures in %u packs", unsigned(replacements.size()),
       unsigned(packs.size()));
@@ -580,6 +586,10 @@ public:
   MipFilter &operator=(const MipFilter &) = delete;
 };
 
+static gurumin::OutfitColour chosenOutfitColour() {
+  const auto &s = modernSettings;
+  return gurumin::outfitColourFor(s.outfitColours, s.outfitHue, s.outfitSaturation, s.outfitBrightness);
+}
 static unsigned __fastcall createHook(void *self, void *, int w, int h, const uint8_t *rgb,
                                       const uint8_t *alpha, int flags) {
   if (loading.empty() || created)
@@ -588,6 +598,18 @@ static unsigned __fastcall createHook(void *self, void *, int w, int h, const ui
   bool alphaBuffer = uintptr_t(alpha) > 2;
   if (modernSettings.textures == 2 && w > 0 && h > 0)
     exportLoaded(loading, w, h, rgb, alphaBuffer ? alpha : nullptr);
+  std::vector<uint8_t> recoloured;
+  gurumin::OutfitColour outfitColour = chosenOutfitColour();
+  if (rgb && w > 0 && h > 0 && gurumin::outfitColourChanges(outfitColour) &&
+      gurumin::parinOutfitTexture(loading)) {
+    recoloured.assign(rgb, rgb + size_t(w) * size_t(h) * 3);
+    for (size_t i = 0; i < recoloured.size(); i += 3)
+      gurumin::recolourPixel(&recoloured[i], outfitColour);
+    rgb = recoloured.data();
+    static int logged;
+    if (logged++ < 40)
+      log("Outfit colours: %s recoloured (%s)", loading.c_str(), outfitColour.name);
+  }
   const auto result = create(self, w, h, rgb, alpha, flags);
   if (!result || !replacementBinding)
     return result;
@@ -669,7 +691,8 @@ static void writeGuide() {
   }
 }
 static void install(IDirect3DDevice9 *device) {
-  if (installed || !supported || modernSettings.textures == 0)
+  bool recolour = gurumin::outfitColourChanges(chosenOutfitColour());
+  if (installed || !supported || (modernSettings.textures == 0 && !recolour))
     return;
   wchar_t exe[MAX_PATH];
   DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -683,30 +706,32 @@ static void install(IDirect3DDevice9 *device) {
   D3DCAPS9 caps{};
   if (device && SUCCEEDED(device->GetDeviceCaps(&caps)))
     maxTextureSize = int(std::min(std::min(caps.MaxTextureWidth, caps.MaxTextureHeight), 8192ul));
-  CreateDirectoryW(texturesFolder.c_str(), nullptr);
-  writeGuide();
-  indexPacks();
-  if (replacements.empty() && modernSettings.textures != 2) {
+  if (modernSettings.textures != 0) {
+    CreateDirectoryW(texturesFolder.c_str(), nullptr);
+    writeGuide();
+    indexPacks();
+  }
+  if (replacements.empty() && modernSettings.textures != 2 && !recolour) {
     log("Textures: no texture packs; hooks not installed");
     return;
   }
-  auto a = MH_CreateHook(reinterpret_cast<void *>(gameBase + LoadItiRva),
+  auto a = MH_CreateHook(reinterpret_cast<void *>(gameAddress(LoadItiRva)),
                          reinterpret_cast<void *>(loadItiHook), reinterpret_cast<void **>(&loadIti));
-  auto b = MH_CreateHook(reinterpret_cast<void *>(gameBase + CreateRva),
+  auto b = MH_CreateHook(reinterpret_cast<void *>(gameAddress(CreateRva)),
                          reinterpret_cast<void *>(createHook), reinterpret_cast<void **>(&create));
   if (a == MH_OK && b == MH_OK) {
-    a = MH_EnableHook(reinterpret_cast<void *>(gameBase + LoadItiRva));
-    b = MH_EnableHook(reinterpret_cast<void *>(gameBase + CreateRva));
+    a = MH_EnableHook(reinterpret_cast<void *>(gameAddress(LoadItiRva)));
+    b = MH_EnableHook(reinterpret_cast<void *>(gameAddress(CreateRva)));
   }
   installed = a == MH_OK && b == MH_OK;
   if (!installed) {
-    MH_DisableHook(reinterpret_cast<void *>(gameBase + LoadItiRva));
-    MH_DisableHook(reinterpret_cast<void *>(gameBase + CreateRva));
-    MH_RemoveHook(reinterpret_cast<void *>(gameBase + LoadItiRva));
-    MH_RemoveHook(reinterpret_cast<void *>(gameBase + CreateRva));
+    MH_DisableHook(reinterpret_cast<void *>(gameAddress(LoadItiRva)));
+    MH_DisableHook(reinterpret_cast<void *>(gameAddress(CreateRva)));
+    MH_RemoveHook(reinterpret_cast<void *>(gameAddress(LoadItiRva)));
+    MH_RemoveHook(reinterpret_cast<void *>(gameAddress(CreateRva)));
   }
   if (installed && !replacements.empty()) {
-    auto target = reinterpret_cast<void *>(gameBase + DeviceCopyRva);
+    auto target = reinterpret_cast<void *>(gameAddress(DeviceCopyRva));
     auto status = MH_CreateHook(target, reinterpret_cast<void *>(deviceCopyHook),
                                 reinterpret_cast<void **>(&deviceCopy));
     if (status == MH_OK) {

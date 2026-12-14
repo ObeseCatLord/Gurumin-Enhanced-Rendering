@@ -28,6 +28,17 @@ inline bool unicodePlaceholderCode(unsigned code) {
   default: return false;
   }
 }
+// Codes a language pack's characters.tsv may use: the placeholders, and the
+// kanji 0x889f-0x9ffc, which a pack whose text does not use them can give
+// characters of its own (more than the 628 placeholders).
+inline bool languageCharacterCode(unsigned code) {
+  unsigned lead = code >> 8, trail = code & 0xff;
+  if (unicodePlaceholderCode(code))
+    return true;
+  if (code > 0xffff || trail < 0x40 || trail == 0x7f || trail > 0xfc)
+    return false;
+  return (lead == 0x88 && trail >= 0x9f) || (lead >= 0x89 && lead <= 0x9f);
+}
 // One character from UTF-8 (BMP only); `used` is the number of bytes read, 0
 // when the bytes are not one valid character.
 inline wchar_t decodeUtf8Character(const std::string &text, size_t at, size_t &used) {
@@ -81,7 +92,7 @@ inline std::vector<UnicodeCharacter> parseUnicodeCharacters(const std::string &f
     }
     size_t used = 0;
     wchar_t character = hex ? decodeUtf8Character(line, tab + 1, used) : 0;
-    if (!hex || !unicodePlaceholderCode(code) || !character || tab + 1 + used != line.size()) {
+    if (!hex || !languageCharacterCode(code) || !character || tab + 1 + used != line.size()) {
       if (error.empty())
         error = "line " + std::to_string(number) + ": " + line;
       continue;

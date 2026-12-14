@@ -58,6 +58,106 @@ inline std::vector<std::string> modFolderList(const char *list) {
   finish();
   return folders;
 }
+// Language packs: languages\<name>\text replaces the game's text (scripts,
+// fonts, title cards, the opening video) and languages\<name>\voices its voice
+// files. English is the game's own files. Packs come before the mod folders.
+constexpr const char *GameLanguage = "English";
+inline bool sameNoCase(const char *a, const char *b) {
+  for (; *a && *b; ++a, ++b)
+    if (lowerAscii(*a) != lowerAscii(*b))
+      return false;
+  return *a == *b;
+}
+// Letters, digits, spaces, '-', '_' and brackets, so a name never splits a
+// folder list or leaves the languages folder.
+inline bool validLanguageName(const char *name) {
+  size_t length = name ? strlen(name) : 0;
+  if (length == 0 || length > 31 || name[0] == ' ')
+    return false;
+  for (const char *p = name; *p; ++p) {
+    char c = lowerAscii(*p);
+    bool allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || strchr(" -_()", c);
+    if (!allowed)
+      return false;
+  }
+  return true;
+}
+inline bool isGameLanguage(const char *name) {
+  return !validLanguageName(name) || sameNoCase(name, GameLanguage);
+}
+// "languages\\Japanese\\text,languages\\Japanese\\voices"; empty for English.
+inline std::string languageFolders(const char *textLanguage, const char *voiceLanguage) {
+  std::string list;
+  auto add = [&](const char *language, const char *part) {
+    if (isGameLanguage(language))
+      return;
+    if (!list.empty())
+      list += ',';
+    list += std::string("languages\\") + language + "\\" + part;
+  };
+  add(textLanguage, "text");
+  add(voiceLanguage, "voices");
+  return list;
+}
+// Mod manager: the sub-folders of a mod folder are mods. ModOrder lists them
+// first-wins, ModsOff the ones switched off; names are separated by '|', which
+// no folder name contains.
+constexpr char ModNameSeparator = '|';
+inline std::vector<std::string> modNameList(const char *list) {
+  std::vector<std::string> names;
+  std::string current;
+  auto finish = [&]() {
+    size_t begin = current.find_first_not_of(' ');
+    size_t end = current.find_last_not_of(' ');
+    if (begin != std::string::npos)
+      names.push_back(current.substr(begin, end - begin + 1));
+    current.clear();
+  };
+  for (const char *p = list ? list : ""; *p; ++p) {
+    if (*p == ModNameSeparator)
+      finish();
+    else
+      current += *p;
+  }
+  finish();
+  return names;
+}
+inline std::string joinModNames(const std::vector<std::string> &names) {
+  std::string list;
+  for (const std::string &name : names)
+    list += (list.empty() ? "" : std::string(1, ModNameSeparator)) + name;
+  return list;
+}
+inline bool modNameListed(const std::string &name, const std::vector<std::string> &list) {
+  for (const std::string &listed : list)
+    if (sameNoCase(listed.c_str(), name.c_str()))
+      return true;
+  return false;
+}
+inline bool lessNoCase(const std::string &a, const std::string &b) {
+  for (size_t i = 0; i < a.size() && i < b.size(); ++i)
+    if (lowerAscii(a[i]) != lowerAscii(b[i]))
+      return lowerAscii(a[i]) < lowerAscii(b[i]);
+  return a.size() < b.size();
+}
+// The mods found, in priority order: those named in ModOrder as listed, then
+// the others (new ones) alphabetically.
+inline std::vector<std::string> orderMods(std::vector<std::string> found,
+                                          const std::vector<std::string> &order) {
+  std::vector<std::string> ordered;
+  for (const std::string &listed : order)
+    for (size_t i = 0; i < found.size(); ++i)
+      if (sameNoCase(found[i].c_str(), listed.c_str())) {
+        ordered.push_back(found[i]);
+        found.erase(found.begin() + long(i));
+        break;
+      }
+  for (size_t i = 1; i < found.size(); ++i)
+    for (size_t j = i; j > 0 && lessNoCase(found[j], found[j - 1]); --j)
+      std::swap(found[j], found[j - 1]);
+  ordered.insert(ordered.end(), found.begin(), found.end());
+  return ordered;
+}
 inline bool modFolderAbsolute(const std::string &folder) {
   return (!folder.empty() && (folder[0] == '\\' || folder[0] == '/')) ||
          (folder.size() > 1 && folder[1] == ':');
@@ -74,6 +174,19 @@ inline bool modFileIgnored(const std::string &name) {
     if (endsWithNoCase(name, ext))
       return true;
   return false;
+}
+
+// The PSP outfit voices of one language, in a folder of that name anywhere in a
+// mod folder. Only the chosen language's folder is used.
+enum class PspVoiceFolder { None, English, Japanese };
+constexpr const char *PspVoiceFolderEnglish = "PSP Voices English",
+                     *PspVoiceFolderJapanese = "PSP Voices Japanese";
+inline PspVoiceFolder pspVoiceFolder(const std::string &folderName) {
+  if (sameNoCase(folderName.c_str(), PspVoiceFolderEnglish))
+    return PspVoiceFolder::English;
+  if (sameNoCase(folderName.c_str(), PspVoiceFolderJapanese))
+    return PspVoiceFolder::Japanese;
+  return PspVoiceFolder::None;
 }
 
 // CRT open modes that only read ("rb", "rt", "r"). MSVC's D deletes on close.
