@@ -28,6 +28,16 @@ constexpr double GhostSampleInterval = 1.0 / 30;
 constexpr size_t GhostSamplesPerBlock = 30;
 constexpr unsigned GhostMaxBones = 26;
 constexpr size_t GhostMapNameLength = 16;
+constexpr unsigned GhostMaxNodes = 255;
+// Count, then up to 30 full samples. A full sample stores its time, map,
+// node count and delta flag, followed by node keys, bone counts and matrices.
+// A matrix packs nine 16-bit elements and three 32-bit translations.
+constexpr size_t GhostPackedMatrixBytes = 9 * sizeof(int16_t) + 3 * sizeof(int32_t);
+constexpr size_t GhostSampleHeaderBytes = sizeof(double) + GhostMapNameLength + 2;
+constexpr size_t GhostMinRawBlockBytes = sizeof(uint16_t) + GhostSampleHeaderBytes;
+constexpr size_t GhostMaxRawBlockBytes = sizeof(uint16_t) + GhostSamplesPerBlock *
+    (GhostSampleHeaderBytes + GhostMaxNodes *
+     (sizeof(uint32_t) + sizeof(uint8_t) + (1 + GhostMaxBones) * GhostPackedMatrixBytes));
 
 // An affine matrix packed as three rows of four, translation in the last column
 // (the layout of the game's bone palette constants).
@@ -224,7 +234,7 @@ inline std::vector<uint8_t> encodeGhostSamples(const std::vector<GhostSample> &s
 inline bool decodeGhostSamples(const uint8_t *data, size_t size, std::vector<GhostSample> &samples) {
   GhostReader in(data, size);
   uint16_t count;
-  if (!in.get(count))
+  if (!in.get(count) || count == 0 || count > GhostSamplesPerBlock)
     return false;
   samples.clear();
   std::vector<int32_t> previous, current;
@@ -357,6 +367,10 @@ public:
       uint8_t changes;
       if (!in.get(block.rawSize) || !in.get(block.storedSize) || !in.get(block.compressed) ||
           !in.get(block.first) || !in.get(block.last) || !in.get(changes))
+        break;
+      if (block.rawSize < GhostMinRawBlockBytes || block.rawSize > GhostMaxRawBlockBytes ||
+          block.storedSize == 0 || block.compressed > 1 ||
+          (block.compressed ? block.storedSize >= block.rawSize : block.storedSize != block.rawSize))
         break;
       bool ok = true;
       for (unsigned c = 0; c < changes && ok; ++c) {
