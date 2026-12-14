@@ -1540,3 +1540,16 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
   of the 50 flags still unarmed and 3 opened.
 - GOG: both new tables sit 0x2090 lower like the rest of the block, found by
   the table generator; the same log line on GOG.
+
+2026-12-13 Outfit colours:
+- Method: TextureObject::Create (createHook) gets a recoloured copy of the RGB
+  pixels while Texture_LoadIti loads one of Parin's costume textures
+  (char02b* without char02b1 hair/skin and char02bf face, char02f..j, char02s).
+  The decomp (texture_create.cpp, mesh_cache.cpp "m_rgb") shows the object
+  keeps its own copy of the source pixels, so a temporary buffer is safe.
+- Not an overlay: Node::tint (0x2ac, vertex shader register 0x5f) multiplies the
+  whole model, so it cannot rotate a hue and would tint skin and hair too.
+- Skin guard: hue 5-45, saturation 0.06-0.5, value >= 0.55 is left alone.
+- Checked in game (Steam, user's save, peach costume): char02b2/bs/bp
+  recoloured at 180 degrees; the pink dress turned pale cyan, the peach ears
+  stayed (skin guard), hair unchanged.

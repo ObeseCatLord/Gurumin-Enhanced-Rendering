@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Outfit colours.** *Outfit colours* under *Parin's costumes* in More
+  settings: rotate the hues of Parin's costume or make it pastel, vivid, dark
+  or grey, or set your own hue, saturation and brightness in the INI. Her
+  skin, face and hair keep their colour.
+
 ## 1.20.0 — 2026-12-13
 
 - **Ghost Parin.** *Ghost Parin* under *Speedrun* in More settings and the

@@ -174,6 +174,12 @@ static void loadModernSettings() {
   if (gurumin::validRandomizer(randomizer))
     modernSettings.randomizer = randomizer;
   modernSettings.randomizerSeed = std::max(0, read("RandomizerSeed", 0));
+  int outfitColours = read("OutfitColours", gurumin::OutfitColoursOriginal);
+  if (gurumin::validOutfitColours(outfitColours))
+    modernSettings.outfitColours = outfitColours;
+  modernSettings.outfitHue = read("OutfitHue", 0);
+  modernSettings.outfitSaturation = read("OutfitSaturation", 100);
+  modernSettings.outfitBrightness = read("OutfitBrightness", 100);
   int parinSize = read("ParinSize", gurumin::ParinSizeNormal);
   if (gurumin::validParinSize(parinSize))
     modernSettings.parinSize = parinSize;
@@ -322,6 +328,10 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("PlayStatistics", s.playStatistics);
     write("Randomizer", s.randomizer);
     write("RandomizerSeed", s.randomizerSeed);
+    write("OutfitColours", s.outfitColours);
+    write("OutfitHue", s.outfitHue);
+    write("OutfitSaturation", s.outfitSaturation);
+    write("OutfitBrightness", s.outfitBrightness);
     write("ParinSize", s.parinSize);
     write("Gravity", s.gravity);
     write("OneHitKills", s.oneHitKills);
@@ -579,8 +589,8 @@ static std::vector<std::string> installedGhosts() {
   std::sort(names.begin(), names.end());
   return names;
 }
-// More settings: combo rows are 6110 + row, their labels 6140 + row.
-constexpr int MoreSettingsRows = 30, ManageModsButton = 6190, MoreSettingsNotes = 6191,
+// More settings: combo rows are 6110 + row, their labels 6300 + row.
+constexpr int MoreSettingsRows = 31, ManageModsButton = 6190, MoreSettingsNotes = 6191,
               MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -606,14 +616,14 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "Shadow edges", "Size", "Edge", "Mod files",
                             "Text language", "Voice language", "Timer", "Splits",
                             "Parin's size", "Gravity", "Enemies", "Damage taken",
-                            "Ghost Parin", "Race against", "Collection", "Play statistics", "Randomizer"};
+                            "Ghost Parin", "Race against", "Collection", "Play statistics", "Randomizer", "Outfit colours"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
         {"Text", 0, {10, 14, 15}},
         {"Language", 0, {17, 18}},
         {"Speedrun and progress", 0, {19, 20, 25, 26, 27, 28}},
-        {"Parin's costumes", 1, {7, 8, 9}},
+        {"Parin's costumes", 1, {7, 30, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
         {"Mutators", 1, {21, 22, 23, 24, 29}},
@@ -625,7 +635,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       int x = 8 + group.column * (ColumnWidth + 8), top = columnBottom[group.column];
       int y = top + 12;
       for (int row : group.rows) {
-        control("STATIC",labels[row],0,6140+row,x+8,y+2,96,10);
+        control("STATIC",labels[row],0,6300+row,x+8,y+2,96,10);
         if(!control("COMBOBOX","",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,
                     6110+row,x+108,y,ColumnWidth-116,150)) {
           EndDialog(window,IDCANCEL); return TRUE;
@@ -753,6 +763,10 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6137,"Always shown",gurumin::CollectionAlways,launcherDraft.collectionTracker);
     choice(6138,"Off (default)",0,launcherDraft.playStatistics);
     choice(6138,"Count (stats folder)",1,launcherDraft.playStatistics);
+    for(int preset=gurumin::OutfitColoursOriginal;preset<gurumin::OutfitColoursCustom;++preset)
+      choice(6140,preset==0?"Original (default)":gurumin::outfitColourPresets()[preset].name,preset,
+             launcherDraft.outfitColours);
+    choice(6140,"Custom (OutfitHue... in the INI)",gurumin::OutfitColoursCustom,launcherDraft.outfitColours);
     choice(6139,"Off (default)",gurumin::RandomizerOff,launcherDraft.randomizer);
     choice(6139,"Chests, drops and prices",gurumin::RandomizerOn,launcherDraft.randomizer);
     choice(6131,"Normal (default)",gurumin::ParinSizeNormal,launcherDraft.parinSize);
@@ -779,19 +793,16 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
         choice(id,(*names)[i].c_str(),int(i)+1,
                gurumin::sameNoCase((*names)[i].c_str(),current)?int(i)+1:-1);
     }
-    control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
-            "stats and abilities stay those of the equipped costume. Locked costumes show "
-            "the equipped one. "
+    control("STATIC","Costume looks and outfit colours change how Parin looks, not her stats. "
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
             "Speedrun and Ghost Parin: see speedrun\\README.txt. F8 in game shows the "
             "collection and play statistics. "
-            "Mutators and the randomizer (RandomizerSeed in GuruminModern.ini) change the "
-            "game's rules; they also apply in the F9 menu. "
+            "Mutators and the randomizer (RandomizerSeed in the INI) also apply in the F9 menu. "
             "Changes apply when you accept the main settings window.",
-            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,92);
-    int buttons = std::max(columnBottom[0], columnBottom[1] + 96);
+            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,76);
+    int buttons = std::max(columnBottom[0], columnBottom[1] + 80);
     control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
     control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
     return TRUE;
@@ -829,7 +840,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        !gurumin::validGhostMode(values[25]) ||
        values[26]<0 || values[26]>int(otherGhosts.size()) ||
        !gurumin::validCollectionTracker(values[27]) || values[28]<0 || values[28]>1 ||
-       !gurumin::validRandomizer(values[29]))
+       !gurumin::validRandomizer(values[29]) || !gurumin::validOutfitColours(values[30]))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -858,6 +869,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.collectionTracker=values[27];
     launcherDraft.playStatistics=values[28];
     launcherDraft.randomizer=values[29];
+    launcherDraft.outfitColours=values[30];
     snprintf(launcherDraft.ghostFile,sizeof(launcherDraft.ghostFile),"%s",
              values[26] ? otherGhosts[values[26]-1].c_str() : "");
     snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",

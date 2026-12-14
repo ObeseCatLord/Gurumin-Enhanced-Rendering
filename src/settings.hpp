@@ -8,6 +8,7 @@
 #include "ghost_rules.hpp"
 #include "collection_rules.hpp"
 #include "randomizer_rules.hpp"
+#include "outfit_colour_rules.hpp"
 
 namespace gurumin {
 struct Resolution {
@@ -118,6 +119,8 @@ struct ModernSettings {
   int collectionTracker = CollectionOff, playStatistics = 0;
   // Seeded randomizer (randomizer_rules.hpp); seed 0 = the day's seed.
   int randomizer = RandomizerOff, randomizerSeed = 0;
+  // Outfit colours (outfit_colour_rules.hpp): a preset, or 10 = the custom values.
+  int outfitColours = OutfitColoursOriginal, outfitHue = 0, outfitSaturation = 100, outfitBrightness = 100;
   // Mutators (mutator_rules.hpp); oneHitKills is 0 or 1.
   int parinSize = ParinSizeNormal, gravity = GravityNormal, oneHitKills = 0,
       damageTaken = DamageTakenNormal;

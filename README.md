@@ -70,7 +70,7 @@ version 1.4 from Steam or GOG.
 - Mutators: tiny or giant Parin, low or moon gravity, one-hit kills, double
   or one-hit damage. A seeded randomizer for chests, enemy drops and prices.
 - The opening and credits videos show in game, with no codec to install.
-- Costume looks (transmog), PSP costume voices, PSP outfits and custom outfits.
+- Costume looks (transmog), outfit colours, PSP costume voices, PSP outfits and custom outfits.
 - VR (OpenXR) at life size, diorama scale or first person, including Steam
   Frame standalone.
 
@@ -371,6 +371,21 @@ the Crown over a Leopard Suit, and the Princess lines play. Wardrobe changes kee
 **Seasonal outfits**: the game offers the Kimono only on January 1–3 and the
 PSP Santa outfit on December 24 from 19:00 and December 25. *In the closet all
 year* offers both every day (Santa needs the PSP outfit files).
+
+### Outfit colours
+
+**Outfit colours** recolours Parin's costume. The presets rotate the costume's
+hues (60–300 degrees) or make it pastel, vivid, dark or grey; *Custom* uses
+`OutfitHue` (degrees), `OutfitSaturation` and `OutfitBrightness` (percent,
+0–300) from `GuruminModern.ini`.
+
+- The mod changes the copy of her textures the game loads into memory; no file
+  changes, and HD texture pack replacements keep their own colours.
+- Her face and hair textures are left out, and light peach pixels in the
+  costume textures keep their colour because they are her arms and legs. Peach
+  parts of a costume therefore stay peach.
+- The colours apply when her textures next load (an area change or a
+  costume change) or when the game restarts.
 
 ### Costume voices
 
@@ -915,7 +930,7 @@ sidecars, works on temporary copies and never changes the live installation.
 The C++ tests are under `tests/` (build lines at the top of each file):
 `settings_test.cpp` covers the pure rules, `ghost_test.cpp` the ghost
 recording format and playback, `randomizer_test.cpp` the randomizer
-rules, `collection_test.cpp` the collection
+rules, `outfit_colour_test.cpp` the outfit colours, `collection_test.cpp` the collection
 tracker and play statistics rules, `outfits_test.cpp` the `outfit.ini`
 rules, `native_render_test.cpp` runs the proxy with a fake game image under
 Windows or Wine, and `mod_files_test.cpp` runs the mod files code on real

@@ -8,7 +8,10 @@
 // each, blue first) to TextureObject::Create (0x71c410, thiscall(w, h, rgb, alpha, flags)),
 // which copies them and builds the stock D3D texture. The hooks associate an
 // optional replacement with the stock texture without changing native dimensions.
+// Outfit colours (outfit_colour_rules.hpp) recolour Parin's costume textures
+// in the same Create call.
 #include "texture_pack.hpp"
+#include "outfit_colour_rules.hpp"
 #include <wincodec.h>
 #include <atomic>
 #include <mutex>
@@ -583,6 +586,10 @@ public:
   MipFilter &operator=(const MipFilter &) = delete;
 };
 
+static gurumin::OutfitColour chosenOutfitColour() {
+  const auto &s = modernSettings;
+  return gurumin::outfitColourFor(s.outfitColours, s.outfitHue, s.outfitSaturation, s.outfitBrightness);
+}
 static unsigned __fastcall createHook(void *self, void *, int w, int h, const uint8_t *rgb,
                                       const uint8_t *alpha, int flags) {
   if (loading.empty() || created)
@@ -591,6 +598,18 @@ static unsigned __fastcall createHook(void *self, void *, int w, int h, const ui
   bool alphaBuffer = uintptr_t(alpha) > 2;
   if (modernSettings.textures == 2 && w > 0 && h > 0)
     exportLoaded(loading, w, h, rgb, alphaBuffer ? alpha : nullptr);
+  std::vector<uint8_t> recoloured;
+  gurumin::OutfitColour outfitColour = chosenOutfitColour();
+  if (rgb && w > 0 && h > 0 && gurumin::outfitColourChanges(outfitColour) &&
+      gurumin::parinOutfitTexture(loading)) {
+    recoloured.assign(rgb, rgb + size_t(w) * size_t(h) * 3);
+    for (size_t i = 0; i < recoloured.size(); i += 3)
+      gurumin::recolourPixel(&recoloured[i], outfitColour);
+    rgb = recoloured.data();
+    static int logged;
+    if (logged++ < 40)
+      log("Outfit colours: %s recoloured (%s)", loading.c_str(), outfitColour.name);
+  }
   const auto result = create(self, w, h, rgb, alpha, flags);
   if (!result || !replacementBinding)
     return result;
@@ -672,7 +691,8 @@ static void writeGuide() {
   }
 }
 static void install(IDirect3DDevice9 *device) {
-  if (installed || !supported || modernSettings.textures == 0)
+  bool recolour = gurumin::outfitColourChanges(chosenOutfitColour());
+  if (installed || !supported || (modernSettings.textures == 0 && !recolour))
     return;
   wchar_t exe[MAX_PATH];
   DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -686,10 +706,12 @@ static void install(IDirect3DDevice9 *device) {
   D3DCAPS9 caps{};
   if (device && SUCCEEDED(device->GetDeviceCaps(&caps)))
     maxTextureSize = int(std::min(std::min(caps.MaxTextureWidth, caps.MaxTextureHeight), 8192ul));
-  CreateDirectoryW(texturesFolder.c_str(), nullptr);
-  writeGuide();
-  indexPacks();
-  if (replacements.empty() && modernSettings.textures != 2) {
+  if (modernSettings.textures != 0) {
+    CreateDirectoryW(texturesFolder.c_str(), nullptr);
+    writeGuide();
+    indexPacks();
+  }
+  if (replacements.empty() && modernSettings.textures != 2 && !recolour) {
     log("Textures: no texture packs; hooks not installed");
     return;
   }
