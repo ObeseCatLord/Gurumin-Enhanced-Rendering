@@ -150,6 +150,8 @@ static void buildItems() {
                              C{{gurumin::GravityNormal, "Normal"}, {gurumin::GravityLow, "Low"},
                                {gurumin::GravityMoon, "Moon"}}));
   items.push_back(choiceItem("One-hit kills", "OneHitKills", s.oneHitKills, C{{0, "Off"}, {1, "On"}}));
+  items.push_back(choiceItem("Randomizer", "Randomizer", s.randomizer,
+                             C{{gurumin::RandomizerOff, "Off"}, {gurumin::RandomizerOn, "On"}}));
   items.push_back(choiceItem("Damage taken", "DamageTaken", s.damageTaken,
                              C{{gurumin::DamageTakenNormal, "Normal"},
                                {gurumin::DamageTakenDouble, "Double"},

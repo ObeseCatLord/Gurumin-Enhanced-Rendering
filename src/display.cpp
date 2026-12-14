@@ -1493,6 +1493,7 @@ static void settingsOverlayInstall();
 static void speedrunBeforePresent(IDirect3DDevice9 *device, bool drawPanel);
 static void ghostFrame(IDirect3DDevice9 *device, bool drawPanels);
 static void collectionFrame(IDirect3DDevice9 *device, bool drawPanels);
+static void randomizerFrame();
 static void mutatorsFrame();
 static void aviDecoderInstall();
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device);
@@ -1596,6 +1597,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
   speedrunBeforePresent(d, !vrSession);
   ghostFrame(d, !vrSession);
   collectionFrame(d, !vrSession);
+  randomizerFrame();
   mutatorsFrame();
   autotest::beforePresent(d);
   unicode_text::patchFontRecords();
@@ -2289,6 +2291,7 @@ static bool verifyExecutable() {
 #include "ghost.hpp"
 #include "mutators.hpp"
 #include "collection.hpp"
+#include "randomizer.hpp"
 #include "avi_decoder.hpp"
 static void padPollFilters(int *state) {
   autotest::applyInput(state);
@@ -2310,6 +2313,7 @@ static void collectionFrame(IDirect3DDevice9 *device, bool drawPanels) {
   collection::frame(device, drawPanels);
 }
 static void collectionProcessExit() { collection::processExit(); }
+static void randomizerFrame() { randomizer::frame(); }
 static bool ghostNodeDrawn(const char *node, unsigned mode, const float *world, float *ghostWorld) {
   return ghost::nodeDrawn(node, mode, world, ghostWorld);
 }

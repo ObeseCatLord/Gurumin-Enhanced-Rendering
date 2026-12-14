@@ -39,6 +39,7 @@ version 1.4 from Steam or GOG.
 - [Ghost Parin](#ghost-parin)
 - [Collection tracker and play statistics](#collection-tracker-and-play-statistics)
 - [Mutators](#mutators)
+- [Randomizer](#randomizer)
 - [VR mode](#vr-mode)
 - [Compatibility and limitations](#compatibility-and-limitations)
 - [Build and tests](#build-and-tests)
@@ -67,7 +68,7 @@ version 1.4 from Steam or GOG.
 - A collection tracker (chests, dungeon clears and ranks) and lifetime play
   statistics.
 - Mutators: tiny or giant Parin, low or moon gravity, one-hit kills, double
-  or one-hit damage.
+  or one-hit damage. A seeded randomizer for chests, enemy drops and prices.
 - The opening and credits videos show in game, with no codec to install.
 - Costume looks (transmog), PSP costume voices, PSP outfits and custom outfits.
 - VR (OpenXR) at life size, diorama scale or first person, including Steam
@@ -732,6 +733,32 @@ Mutators are not allowed in speedrun.com runs; turn them off for timed runs.
 Checked in game: size and gravity (Steam and GOG). One-hit kills and damage
 taken are built on the game's damage code but not yet seen against an enemy.
 
+## Randomizer
+
+*Randomizer* under *Mutators* in More settings and in the F9 menu
+(`Randomizer=1`) shuffles, from a seed:
+
+- **Chests:** the snacks and oils of 50 chests (Cookie, Chocolate, Power Oil,
+  Shortcake, Energy Oil) trade places, so the game has the same items in other
+  chests. Chests with quest items, medals, helmets or mystery bags never
+  change, so the story cannot get stuck.
+- **Enemy drops:** each ordinary enemy kind drops three random snacks, oils or
+  coins (2% chance each, where the game had one 2% Cookie). Bosses and
+  townspeople keep theirs.
+- **Prices:** every item costs 50% to 150% of its usual price, in steps of 10.
+
+`RandomizerSeed` in `GuruminModern.ini` picks the seed; `0` (the default)
+uses the day's date, so everyone playing that day gets the same game. The same
+seed always gives the same shuffle. Turning the randomizer off puts the game's
+chests, drops and prices back; a chest it already re-armed in your save keeps
+its shuffled item until you open it.
+
+How it works (`src/randomizer.hpp`, rules in `src/randomizer_rules.hpp`): the
+game loads every map's object rows and every enemy kind's record once at
+start. The mod changes the chest rows' item, the enemy records' three drop
+items and the item table's prices before the first map is set up, and gives
+already-armed, unopened chests of a loaded save their new item.
+
 ## VR mode
 
 Tick **VR (OpenXR)** in the launcher's *Display / Camera / VR* group, or start
@@ -887,7 +914,8 @@ The fixture accepts stock executables or verified `.guruminfix-original`
 sidecars, works on temporary copies and never changes the live installation.
 The C++ tests are under `tests/` (build lines at the top of each file):
 `settings_test.cpp` covers the pure rules, `ghost_test.cpp` the ghost
-recording format and playback, `collection_test.cpp` the collection
+recording format and playback, `randomizer_test.cpp` the randomizer
+rules, `collection_test.cpp` the collection
 tracker and play statistics rules, `outfits_test.cpp` the `outfit.ini`
 rules, `native_render_test.cpp` runs the proxy with a fake game image under
 Windows or Wine, and `mod_files_test.cpp` runs the mod files code on real

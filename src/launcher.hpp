@@ -170,6 +170,10 @@ static void loadModernSettings() {
   if (gurumin::validCollectionTracker(tracker))
     modernSettings.collectionTracker = tracker;
   modernSettings.playStatistics = read("PlayStatistics", 0) != 0;
+  int randomizer = read("Randomizer", gurumin::RandomizerOff);
+  if (gurumin::validRandomizer(randomizer))
+    modernSettings.randomizer = randomizer;
+  modernSettings.randomizerSeed = std::max(0, read("RandomizerSeed", 0));
   int parinSize = read("ParinSize", gurumin::ParinSizeNormal);
   if (gurumin::validParinSize(parinSize))
     modernSettings.parinSize = parinSize;
@@ -316,6 +320,8 @@ static bool saveModernSettings(const gurumin::ModernSettings &s) {
     write("GhostParin", s.ghostParin);
     write("CollectionTracker", s.collectionTracker);
     write("PlayStatistics", s.playStatistics);
+    write("Randomizer", s.randomizer);
+    write("RandomizerSeed", s.randomizerSeed);
     write("ParinSize", s.parinSize);
     write("Gravity", s.gravity);
     write("OneHitKills", s.oneHitKills);
@@ -574,7 +580,7 @@ static std::vector<std::string> installedGhosts() {
   return names;
 }
 // More settings: combo rows are 6110 + row, their labels 6140 + row.
-constexpr int MoreSettingsRows = 29, ManageModsButton = 6190, MoreSettingsNotes = 6191,
+constexpr int MoreSettingsRows = 30, ManageModsButton = 6190, MoreSettingsNotes = 6191,
               MoreSettingsFirstGroup = 6170;
 static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                                          WPARAM wParam, LPARAM) {
@@ -600,7 +606,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                             "Shadow edges", "Size", "Edge", "Mod files",
                             "Text language", "Voice language", "Timer", "Splits",
                             "Parin's size", "Gravity", "Enemies", "Damage taken",
-                            "Ghost Parin", "Race against", "Collection", "Play statistics"};
+                            "Ghost Parin", "Race against", "Collection", "Play statistics", "Randomizer"};
     struct Group { const char *title; int column; std::vector<int> rows; };
     const Group groups[] = {
         {"Graphics", 0, {0, 13, 1, 12, 2, 3, 11}},
@@ -610,7 +616,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
         {"Parin's costumes", 1, {7, 8, 9}},
         {"VR, first person", 1, {4, 5, 6}},
         {"Mods", 1, {16}},
-        {"Mutators", 1, {21, 22, 23, 24}},
+        {"Mutators", 1, {21, 22, 23, 24, 29}},
     };
     constexpr int ColumnWidth = 274, RowHeight = 17;
     int columnBottom[2] = {6, 6};
@@ -747,6 +753,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6137,"Always shown",gurumin::CollectionAlways,launcherDraft.collectionTracker);
     choice(6138,"Off (default)",0,launcherDraft.playStatistics);
     choice(6138,"Count (stats folder)",1,launcherDraft.playStatistics);
+    choice(6139,"Off (default)",gurumin::RandomizerOff,launcherDraft.randomizer);
+    choice(6139,"Chests, drops and prices",gurumin::RandomizerOn,launcherDraft.randomizer);
     choice(6131,"Normal (default)",gurumin::ParinSizeNormal,launcherDraft.parinSize);
     choice(6131,"Tiny",gurumin::ParinSizeTiny,launcherDraft.parinSize);
     choice(6131,"Giant",gurumin::ParinSizeGiant,launcherDraft.parinSize);
@@ -773,16 +781,17 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     }
     control("STATIC","The costume look changes Parin's model, voice and helmet rules; "
             "stats and abilities stay those of the equipped costume. Locked costumes show "
-            "the equipped one. HD textures: see textures\\README.txt next to the game. "
+            "the equipped one. "
             "Supersampling works in a window or borderless, not exclusive fullscreen. "
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
             "Speedrun and Ghost Parin: see speedrun\\README.txt. F8 in game shows the "
             "collection and play statistics. "
-            "Mutators change the game's rules; they also apply in the F9 menu. "
+            "Mutators and the randomizer (RandomizerSeed in GuruminModern.ini) change the "
+            "game's rules; they also apply in the F9 menu. "
             "Changes apply when you accept the main settings window.",
-            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,100);
-    int buttons = std::max(columnBottom[0], columnBottom[1] + 104);
+            0,MoreSettingsNotes,290,columnBottom[1]+2,ColumnWidth,92);
+    int buttons = std::max(columnBottom[0], columnBottom[1] + 96);
     control("BUTTON","Apply",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,420,buttons,68,16);
     control("BUTTON","Cancel",WS_TABSTOP,IDCANCEL,496,buttons,68,16);
     return TRUE;
@@ -819,7 +828,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
        values[23]<0 || values[23]>1 || !gurumin::validDamageTaken(values[24]) ||
        !gurumin::validGhostMode(values[25]) ||
        values[26]<0 || values[26]>int(otherGhosts.size()) ||
-       !gurumin::validCollectionTracker(values[27]) || values[28]<0 || values[28]>1)
+       !gurumin::validCollectionTracker(values[27]) || values[28]<0 || values[28]>1 ||
+       !gurumin::validRandomizer(values[29]))
       return TRUE;
     launcherDraft.shadowResolution=values[0];
     launcherDraft.antiAliasing=values[1];
@@ -847,6 +857,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     launcherDraft.ghostParin=values[25];
     launcherDraft.collectionTracker=values[27];
     launcherDraft.playStatistics=values[28];
+    launcherDraft.randomizer=values[29];
     snprintf(launcherDraft.ghostFile,sizeof(launcherDraft.ghostFile),"%s",
              values[26] ? otherGhosts[values[26]-1].c_str() : "");
     snprintf(launcherDraft.textLanguage,sizeof(launcherDraft.textLanguage),"%s",

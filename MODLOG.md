@@ -1518,3 +1518,25 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
   Steam by luck). Fixed with a named string.
 - Distance counts only outside event scenes: the GOG intro walked Parin 20 m
   in a cutscene.
+
+## 2026-12-13: Randomizer
+
+- Research (scratchpad notes, not in the repo): 110 ABOX rows, 90 chest flags.
+  Items >= 200 are quest-object indexes (set ch[2134 + item]); model-228
+  virtual rows are medal and helmet quest chests revealed by scripts. 50 flags
+  hold only Cookie/Chocolate/Power Oil/Shortcake/Energy Oil and share no flag
+  with a quest row (flag 3754 is shared with the Afro, so it is out).
+- Enemy drops: Game_LoadData copies the StatusTable's AB1-AB3 into
+  g_charRecords[kind] +0xbc/+0xc0/+0xc4 (0xb381e0 + kind * 0x188); placed
+  enemies copy the template; Enemy_Defeat rolls 2% for each. Every ordinary
+  enemy had only a Cookie in AB3; 26 kinds have drops, bosses and people none.
+- Prices: item table entries at 0xb5e3f8 + id * 0xc0 (name at +0, the
+  decomp's g_itemTable type at +0x60, price at +0xa8). Checked in game: item 4
+  reads "Cookie" with price 100, as in map.txt.
+- Timing: the mod waits until the trigger count has been steady for a second
+  and the drop templates are filled, then applies before any map setup.
+  ArmScriptFlag arms a chest flag only while it is 0, so armed unopened chests
+  of a loaded save are re-armed once a second in play. The user's save had 47
+  of the 50 flags still unarmed and 3 opened.
+- GOG: both new tables sit 0x2090 lower like the rest of the block, found by
+  the table generator; the same log line on GOG.

@@ -20,6 +20,13 @@
   `stats\play statistics.ini`. F8 shows them with the collection in a larger
   panel. The tracker and the statistics panel are tested on Steam and GOG;
   the enemy, damage, money and chest counters are not yet seen in play.
+- **Randomizer.** *Randomizer* under *Mutators* in More settings and the F9
+  menu: from a seed (`RandomizerSeed`, 0 = the day's date), the snacks and
+  oils of 50 chests trade places, ordinary enemies drop three random snacks,
+  oils or coins, and prices range from 50% to 150%. Quest, medal, helmet and
+  mystery bag chests never change. Tested on Steam and GOG that it applies
+  (seed, 50 chests, 26 enemy kinds, prices); opening a shuffled chest and the
+  new drops are not yet seen in play.
 
 ## 1.19.0 — 2026-12-13
 

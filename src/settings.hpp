@@ -7,6 +7,7 @@
 #include "mutator_rules.hpp"
 #include "ghost_rules.hpp"
 #include "collection_rules.hpp"
+#include "randomizer_rules.hpp"
 
 namespace gurumin {
 struct Resolution {
@@ -115,6 +116,8 @@ struct ModernSettings {
   char ghostFile[64] = ""; // another player's ghost in speedrun\\ghosts; empty: your own runs
   // Collection tracker panel (collection_rules.hpp) and play statistics in stats\\.
   int collectionTracker = CollectionOff, playStatistics = 0;
+  // Seeded randomizer (randomizer_rules.hpp); seed 0 = the day's seed.
+  int randomizer = RandomizerOff, randomizerSeed = 0;
   // Mutators (mutator_rules.hpp); oneHitKills is 0 or 1.
   int parinSize = ParinSizeNormal, gravity = GravityNormal, oneHitKills = 0,
       damageTaken = DamageTakenNormal;
