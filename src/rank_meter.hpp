@@ -156,7 +156,7 @@ static std::vector<PanelLine> meterLines(const gurumin::RankRun &run, const guru
 }
 
 static void drawMeter(IDirect3DDevice9 *device, const std::vector<PanelLine> &lines) {
-  drawOverlayImage(device, nullptr, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
+  drawProgressImage(device, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
     (void)targetWidth;
     if (!panel.update(device, targetHeight, lines, 28, false))
       return false;

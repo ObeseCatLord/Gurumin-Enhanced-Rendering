@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.22.0 — 2026-12-14
+
+- **VR speedrun and progress.** Use the timer, Ghost Parin, collection
+  tracker, statistics and live rank meter in the headset. Hold both stick
+  clicks to open settings and choose *Show / hide progress* for the F8 panel.
+- **VR graphics.** FXAA works on each eye separately. Supersampling uses
+  the OpenXR recommendation and respects the runtime and game size limits.
+  Start your runtime before the game for supersampling.
+- **Installation.** Replace `d3d9.dll` and the `GuruminVR`
+  folder together because the game and host share a new memory layout.
+
 ## 1.21.1 — 2026-12-14
 
 - **FXAA works on Windows.** Windows' Direct3D 9 rejected the FXAA shaders

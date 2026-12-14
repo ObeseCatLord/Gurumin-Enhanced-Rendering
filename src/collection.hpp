@@ -265,7 +265,7 @@ static std::vector<PanelLine> statsLines() {
 
 static void drawPanel(IDirect3DDevice9 *device, TextPanel &panel, const std::vector<PanelLine> &lines,
                       int columns, bool centred) {
-  drawOverlayImage(device, nullptr, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
+  drawProgressImage(device, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
     if (!panel.update(device, targetHeight, lines, columns, false))
       return false;
     float margin = float(targetHeight) / 40;
@@ -319,8 +319,9 @@ static void frame(IDirect3DDevice9 *device, bool drawPanels) {
   }
   lastMode = mode;
   lastMap = map;
-  if (progressKeyPressed())
+  if (progressKeyPressed() || settings_overlay::toggleProgress)
     progressShown = !progressShown;
+  settings_overlay::toggleProgress = false;
   if (!drawPanels || mode != PlayMode || rows.empty())
     return;
   if (progressShown) {

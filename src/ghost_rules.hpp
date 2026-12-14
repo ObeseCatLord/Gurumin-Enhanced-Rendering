@@ -94,6 +94,25 @@ inline uint32_t ghostNodeKey(uint32_t nameHash, unsigned mode, unsigned occurren
   return hash;
 }
 
+// Each eye sees the same node keys, whether the renderer alternates
+// eyes per draw or completes a whole traversal for each eye.
+struct GhostDrawKeys {
+  std::vector<std::pair<uint64_t, unsigned>> counts[2];
+  void reset() {
+    for (auto &eye : counts)
+      eye.clear();
+  }
+  uint32_t next(const char *node, unsigned mode, bool rightEye) {
+    uint32_t name = ghostNameHash(node);
+    uint64_t id = (uint64_t(name) << 32) | mode;
+    for (auto &entry : counts[rightEye])
+      if (entry.first == id)
+        return ghostNodeKey(name, mode, entry.second++);
+    counts[rightEye].push_back({id, 1});
+    return ghostNodeKey(name, mode, 0);
+  }
+};
+
 inline bool sameGhostLayout(const GhostSample &a, const GhostSample &b) {
   if (a.nodes.size() != b.nodes.size())
     return false;

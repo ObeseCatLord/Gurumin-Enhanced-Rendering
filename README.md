@@ -117,8 +117,8 @@ stored in `GuruminModern.ini` next to the game, which also lists advanced keys.
 
 **In-game panel.** Press **F9** or click both sticks to open it (in VR, hold
 both stick clicks; a quick tap recenters). It has shadow edges, texture
-filtering, sharp text size and edge, the language, and in flat mode FXAA and
-free camera. *Save as defaults* writes them to `GuruminModern.ini`. The game
+filtering, sharp text size and edge, language, FXAA, speedrun and progress
+settings, and the free camera in flat mode. *Save as defaults* writes them to `GuruminModern.ini`. The game
 keeps running and ignores keyboard and pad while the panel is open, so open it
 somewhere safe. Settings that need a restart stay in the launcher.
 
@@ -128,9 +128,11 @@ somewhere safe. Settings that need a restart stay in the launcher.
 scales each frame down, which smooths edges, thin lines and shimmering detail
 far better than FXAA. At 200% a 1080p window is rendered at 4K, so it needs a
 fast GPU. It works windowed or borderless; exclusive fullscreen opens as a
-borderless window of the same size instead. VR ignores it and uses the OpenXR
-runtime's recommended eye resolution, within the game's safety cap (set it in
-SteamVR or your runtime).
+borderless window of the same size instead. In VR the same percentage applies to
+each eye's recommended resolution, capped by `VRMaxEyeSize` and both eyes'
+OpenXR limits. Start the runtime before the game to use supersampling.
+If the runtime responds late, the game uses the cached or default size
+without extra scaling.
 INI key: `RenderScale` (100, 150 or 200).
 
 **Shadow edges**: *Soft* and *Softer* blur each character shadow before the
@@ -659,8 +661,7 @@ mod's `d3d9.dll` (`LiveSplitBlock` in `src/speedrun.hpp`).
 Limits: the end is when Pino's voice line starts, a moment after the final
 input that the rules name; leaderboard times still come from your video.
 Stage clear splits and the end were found in the game's scripts and have not
-been checked through a whole run yet. VR shows no timer panel (LiveSplit still
-works).
+been checked through a whole run yet. The on-screen timer and LiveSplit also work in VR.
 
 ## Ghost Parin
 
@@ -675,7 +676,7 @@ replaying an earlier run:
   compare the route of every room.
 
 She replays your best finished run, or your last run until one has finished.
-She is hidden in event scenes and in VR.
+She is hidden in event scenes. Both VR eyes use the same recording.
 
 **Race other players:** put their `.ghost` file (their `ghost best run.ghost`,
 renamed as you like) in `speedrun\ghosts` and pick it under *Race against*
@@ -825,6 +826,18 @@ rendered in a single pass of the game's scene. Advanced options (scale, rig
 distance and height, snap turning, render scale, HUD size) are listed in
 `GuruminModern.ini`.
 
+**Speedrun and progress in VR.** Hold both stick clicks to open settings.
+Choose *Speedrun timer*, *Ghost Parin*, *Collection tracker*, *Play statistics*
+or *Rank meter*. With collection or statistics enabled, choose *Show / hide
+progress* to toggle the larger F8 panel. When a panel extends into the palm
+HUD area the full HUD stays in front of you. FXAA filters each eye separately
+and leaves the floating panels sharp.
+
+Update `d3d9.dll` and the entire `GuruminVR` folder together. The game and
+host now exchange the runtime's eye size limits. Head tracking and the VR
+rig control the view, and OpenXR controls frame pacing. Desktop free camera,
+wheel zoom and frame cap settings remain specific to flat play.
+
 ### First person
 
 Your head is Parin's: you look around freely, the left stick walks her where
@@ -942,6 +955,13 @@ embeddable runtime with a pinned SHA-256. It writes one Windows/Linux ZIP and
 in; `tools/compile_edge_aa.sh` rebuilds it with Microsoft's `d3dcompiler_43.dll`
 (on Windows, or in a Wine prefix with the native DLL installed: Wine's built-in
 compiler writes bytecode that Windows' Direct3D 9 rejects).
+
+For a Linux simulation, start Monado with `SIMULATED_ENABLE=1` and follow
+the build and run commands in `tests/monado_smoke.cpp`. It checks the three
+camera modes against live stereo poses and submits a projection and quad
+through Khronos hello_xr. This test runs independently of the Windows host.
+The D3D9 fixture in `tests/antialias_test.cpp` checks eye isolation, HUD
+placement, coverage alpha and graphics state restoration.
 
 Integration tests against the stock executable need your own game files:
 

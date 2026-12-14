@@ -287,7 +287,7 @@ static void beforePresent(IDirect3DDevice9 *device, bool drawPanel) {
   if (!installed || !drawPanel || modernSettings.speedrunTimer != gurumin::SpeedrunTimerShown)
     return;
   double now = nowSeconds();
-  drawOverlayImage(device, nullptr, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
+  drawProgressImage(device, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
     if (!renderPanel(device, targetHeight, now))
       return false;
     float margin = float(targetHeight) / 40;

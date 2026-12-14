@@ -8,7 +8,7 @@
 
 namespace gurumin::vr {
 constexpr uint32_t Magic = 0x52565247; // "GRVR"
-constexpr uint32_t Abi = 5;
+constexpr uint32_t Abi = 6;
 constexpr uint32_t MaxDimension = 8192;
 // Per slot: left eye, right eye, then the HUD / flat screen image.
 constexpr unsigned ImageCount = 3;
@@ -118,6 +118,7 @@ struct Shared {
   SharedImages images;
   PixelSections pixels;
   GameState game;
+  uint32_t maxEyeWidth = 0, maxEyeHeight = 0;
 };
 static_assert(sizeof(Vec3) == 12 && sizeof(Quat) == 16 && sizeof(Pose) == 28);
 static_assert(sizeof(Input) == 136 && offsetof(Input, head) == 32 &&
@@ -128,7 +129,8 @@ static_assert(sizeof(SharedImages) == 48 && sizeof(PixelSections) == 24);
 static_assert(sizeof(GameState) == 104);
 static_assert(offsetof(Shared, latest) == 32 && offsetof(Shared, slot) == 168 &&
               offsetof(Shared, images) == 736 &&
-              offsetof(Shared, game) == 808 && sizeof(Shared) == 912);
+              offsetof(Shared, game) == 808 && offsetof(Shared, maxEyeWidth) == 912 &&
+              sizeof(Shared) == 920);
 static_assert(std::is_trivially_copyable_v<Shared> &&
               std::is_standard_layout_v<Shared>);
 

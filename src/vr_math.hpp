@@ -7,6 +7,15 @@
 #include <cstring>
 
 namespace gurumin::vr {
+// Preserve aspect ratio and even dimensions within both eyes' swapchain caps.
+struct EyeSize { unsigned width, height; };
+inline EyeSize scaledEye(EyeSize recommended, unsigned percent, unsigned limit, EyeSize runtime) {
+  float scale = std::min({percent / 100.f, float(std::min(limit, runtime.width)) / recommended.width,
+                          float(std::min(limit, runtime.height)) / recommended.height});
+  return {std::max(512u, unsigned(recommended.width * scale) & ~1u),
+          std::max(512u, unsigned(recommended.height * scale) & ~1u)};
+}
+
 constexpr float Pi = 3.14159265358979323846f;
 
 inline Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }

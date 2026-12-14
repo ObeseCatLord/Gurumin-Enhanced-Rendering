@@ -90,6 +90,23 @@ static bool drawOverlayImage(IDirect3DDevice9 *device, IDirect3DSurface9 *hud,
   return ok;
 }
 
+// Both the world HUD and the cinema screen publish only a centred 4:3
+// crop. Keep edge-aligned panels inside it. A tall panel must not be
+// erased by the host when the lower HUD is routed to the palm.
+static void drawProgressImage(IDirect3DDevice9 *device,
+                              const std::function<bool(UINT, UINT, OverlayImage &)> &prepare) {
+  auto hud = vrPassRan && vrHudRedirected ? vrImages.overlaySurface : nullptr;
+  drawOverlayImage(device, hud, [&](UINT w, UINT h, OverlayImage &image) {
+    UINT canvas = vrSession ? std::min(w, h * 4 / 3) : w;
+    if (!prepare(canvas, h, image))
+      return false;
+    image.left += float((w - canvas) / 2);
+    if (hud && image.top + image.height > h * vrPalmRect[1])
+      vrPanelOverlapsPalm = true;
+    return true;
+  });
+}
+
 // Text drawn with GDI into an A8R8G8B8 texture: `paint` draws on a DIB of the
 // texture's size, then every pixel gets `alpha` (the background is opaque).
 static bool paintOverlayTexture(IDirect3DTexture9 *texture, UINT width, UINT height, BYTE alpha,

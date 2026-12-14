@@ -2,11 +2,26 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d9.h>
-#include "../src/antialias.hpp"
+#include "../src/vr_antialias.hpp"
 #include "../src/filtering.hpp"
 #include <cassert>
 #include <cstring>
 #include <vector>
+#include <algorithm>
+#include <cstdint>
+
+// Stand-ins for the game's captured entry points and VR frame state.
+static auto setTarget = [](auto d, UINT i, auto t) { return d->SetRenderTarget(i, t); };
+static auto setViewport = [](auto d, auto v) { return d->SetViewport(v); };
+static auto setSampler = [](auto d, DWORD i, auto state, DWORD v) { return d->SetSamplerState(i, state, v); };
+static auto drawUP = [](auto d, auto type, UINT n, auto p, UINT stride) {
+  return d->DrawPrimitiveUP(type, n, p, stride);
+};
+namespace textures { static void refreshBinding(IDirect3DDevice9 *) {} }
+static bool vrPassRan, vrHudRedirected, vrSession, vrPanelOverlapsPalm;
+static struct { IDirect3DSurface9 *overlaySurface; } vrImages;
+static constexpr float vrPalmRect[] = {0, 380.f / 480, 335.f / 640, 1};
+#include "../src/overlay_image.hpp"
 
 namespace {
 struct Vertex {
@@ -364,6 +379,66 @@ int main() {
   assert(calls == 1 && !aa.lastApplied()); // Linear-decoded texture is native fallback.
   require(device->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE));
   require(device->EndScene());
+  // Stereo scene with padding. The left eye repeats the original fixture,
+  // the right is solid green. Neither eye may sample its neighbour.
+  IDirect3DTexture9 *stereo = nullptr;
+  require(device->CreateTexture(128, sourceH, 1, 0, D3DFMT_A8R8G8B8,
+                                D3DPOOL_MANAGED, &stereo, nullptr));
+  fillDiagonal(stereo, 128, sourceH);
+  D3DLOCKED_RECT pixels{};
+  require(stereo->LockRect(0, &pixels, nullptr, 0));
+  for (unsigned y = 0; y < outputH; ++y) {
+    auto row = reinterpret_cast<DWORD *>(static_cast<BYTE *>(pixels.pBits) + y * pixels.Pitch);
+    for (unsigned x = outputW; x < 2 * outputW; ++x)
+      row[x] = 0xff00ff00;
+  }
+  require(stereo->UnlockRect(0));
+  IDirect3DSurface9 *scene = nullptr, *eyes[] = {low, high};
+  require(stereo->GetSurfaceLevel(0, &scene));
+  setDrawState(device, raw, source, outputW, outputH);
+  for (int quality : {0, 1, 2}) {
+    calls = 0;
+    bool applied = gurumin::filterEyes(device, scene, eyes, outputW, outputH, quality, aa,
+        nativeDraw, setTarget, setViewport);
+    assert(applied == (quality != 0) && calls == (quality ? 2u : 0u));
+    requireDrawState(device, raw, source, outputW, outputH);
+    if (quality) {
+      assert(readback(device, low, outputW, outputH) == (quality == 1 ? lowPixels : highPixels));
+      for (DWORD pixel : readback(device, high, outputW, outputH))
+        assert(pixel == 0xff00ff00);
+    }
+  }
+  // The host crops a 32x24 canvas out of the 48x24 texture. Check both
+  // margins and coverage alpha, including overlap with the palm strip.
+  vrSession = vrPassRan = vrHudRedirected = true;
+  vrImages.overlaySurface = low;
+  require(device->ColorFill(low, nullptr, 0));
+  IDirect3DTexture9 *panel = nullptr;
+  require(device->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &panel, nullptr));
+  require(panel->LockRect(0, &pixels, nullptr, 0));
+  for (unsigned y = 0; y < 4; ++y) {
+    auto row = reinterpret_cast<DWORD *>(static_cast<BYTE *>(pixels.pBits) + y * pixels.Pitch);
+    std::fill(row, row + 4, 0x80ff0000u);
+  }
+  require(panel->UnlockRect(0));
+  for (bool bottom : {false, true}) {
+    drawProgressImage(device, [&](UINT w, UINT h, OverlayImage &image) {
+      assert(w == 32 && h == 24);
+      image = {panel, 4, 4, bottom ? float(w - 4) : 0.f, bottom ? float(h - 4) : 0.f};
+      return true;
+    });
+    assert(vrPanelOverlapsPalm == bottom);
+    requireDrawState(device, raw, source, outputW, outputH);
+  }
+  auto hudPixels = readback(device, low, outputW, outputH);
+  for (UINT y = 0; y < outputH; ++y)
+    for (UINT x = 0; x < outputW; ++x) {
+      bool covered = (y < 4 && x >= 8 && x < 12) || (y >= 20 && x >= 36 && x < 40);
+      assert(hudPixels[y * outputW + x] == (covered ? 0x80800000u : 0u));
+    }
+  panel->Release();
+  scene->Release();
+  stereo->Release();
   aa.reset();
 
   high->Release(); low->Release(); raw->Release();

@@ -309,11 +309,13 @@ static void vrStart() {
   // Wait briefly for the runtime's recommended size; SteamVR may need longer,
   // in which case the cached size is used and the host connects later.
   unsigned recommendedWidth = 0, recommendedHeight = 0;
+  gurumin::vr::EyeSize runtime{unsigned(vrConfig.maxEye), unsigned(vrConfig.maxEye)};
   for (int i = 0; i < 300; ++i) {
     auto &s = *vrChannel.shared;
     if (s.hostReady && s.recommendedWidth && s.recommendedHeight) {
       recommendedWidth = s.recommendedWidth;
       recommendedHeight = s.recommendedHeight;
+      runtime = {s.maxEyeWidth, s.maxEyeHeight};
       break;
     }
     if (s.error || WaitForSingleObject(vrHostProcess, 0) == WAIT_OBJECT_0)
@@ -336,10 +338,12 @@ static void vrStart() {
     height = cachedHeight ? cachedHeight : 2048;
     log("VR runtime size not yet available; using %ux%u", width, height);
   }
-  float limit = float(vrConfig.maxEye);
-  float fit = std::min(1.f, std::min(limit / width, limit / height));
-  vrEyeWidth = std::max(512u, unsigned(width * fit) & ~1u);
-  vrEyeHeight = std::max(512u, unsigned(height * fit) & ~1u);
+  // A late runtime has not supplied its limits yet. Do not upscale a
+  // cached or default size on that launch.
+  auto size = gurumin::vr::scaledEye({width, height}, recommendedWidth ? modernSettings.renderScale : 100,
+                                     vrConfig.maxEye, runtime);
+  vrEyeWidth = size.width;
+  vrEyeHeight = size.height;
   // The side-by-side pass is the game's output; the HUD keeps its 4:3 canvas.
   modernSettings.resolution = {int(vrEyeWidth * 2), int(vrEyeHeight)};
   unsigned canvas = std::min(vrEyeWidth * 2, vrEyeHeight * 4 / 3);
@@ -1594,17 +1598,26 @@ static void vrPublish(IDirect3DDevice9 *d, bool world, bool hudSplit) {
   RECT crop{LONG((outputWidth - canvas) / 2), 0, LONG((outputWidth + canvas) / 2),
             LONG(outputHeight)};
   // Eyes are copied after the HUD so native fades drawn onto them count.
-  if (world && vrSceneSurface)
+  bool filtered = world && gurumin::filterEyes(d, vrSceneSurface, vrImages.surface[slot],
+                                                vrEyeWidth, vrEyeHeight, modernSettings.antiAliasing,
+                                                sceneAA, drawUP, setTarget, setViewport);
+  if (world && modernSettings.antiAliasing)
+    textures::refreshBinding(d);
+  bool eyesReady = !world || filtered;
+  if (world && vrSceneSurface && !filtered) {
+    eyesReady = true;
     for (unsigned h = 0; h < 2; ++h) {
       RECT eye{LONG(h * vrEyeWidth), 0, LONG((h + 1) * vrEyeWidth), LONG(vrEyeHeight)};
-      d->StretchRect(vrSceneSurface, &eye, vrImages.surface[slot][h], nullptr, D3DTEXF_POINT);
+      if (FAILED(d->StretchRect(vrSceneSurface, &eye, vrImages.surface[slot][h], nullptr, D3DTEXF_POINT)))
+        eyesReady = false;
     }
+  }
   IDirect3DSurface9 *source = nullptr;
   if (world)
     (source = vrImages.overlaySurface)->AddRef();
   else
     d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &source);
-  bool ok = source && SUCCEEDED(d->StretchRect(source, &crop,
+  bool ok = eyesReady && source && SUCCEEDED(d->StretchRect(source, &crop,
                                               vrImages.surface[slot][HudImage], nullptr,
                                               D3DTEXF_LINEAR));
   // Debug probe ("GuruminVR\\probe" exists): save the published source and
@@ -1749,6 +1762,7 @@ static void vrTextInputEscape(bool secondaryDown) {
   log("VR Steam keyboard dismissed with B (the game kept input focus)");
 }
 
+static bool vrPanelOverlapsPalm;
 static void vrBeforePresent(IDirect3DDevice9 *d) {
   if (!vrSession || !supported)
     return;
@@ -1770,8 +1784,12 @@ static void vrBeforePresent(IDirect3DDevice9 *d) {
   }
   // presentHook has already advanced `frames`; these flags are per frame.
   bool world = vrPassRan && vrHudRedirected;
+  vrPanelOverlapsPalm = false;
+  speedrunBeforePresent(d, true);
+  ghostFrame(d, true);
+  collectionFrame(d, true);
   const bool overlayVisible = settingsOverlayBeforePresent(d, world ? vrImages.overlaySurface : nullptr);
-  const bool hudSplit = world && !overlayVisible && vrHudSplit();
+  const bool hudSplit = world && !overlayVisible && !vrPanelOverlapsPalm && vrHudSplit();
   if (!world && vrFrameSlot < 0 && vrImages.ready)
     vrClaim();
   if (hudSplit)
@@ -2171,9 +2189,14 @@ static int __cdecl vrCullHook(const float *center, const float *vp, float radius
   // 0x3528b0) tests the node being drawn: report Parin's nodes as outside the
   // view, the same native path as when she is off screen.
   uintptr_t caller = steamRva(uintptr_t(__builtin_return_address(0)));
-  if ((caller == 0x350e78 || caller == 0x351a7f || caller == 0x352cfc) && vrHidesPlayer() &&
-      vrHiddenPlayerNode(modelOwner))
-    return 0;
+  if (vrPass && (caller == 0x350e78 || caller == 0x351a7f || caller == 0x352cfc)) {
+    // The ghost can be visible when the player is behind either eye.
+    // Keep the same nodes for both eyes and hide the live body at draw time.
+    if (ghostEnabled() && modelOwner && ghostPlayerNode(modelOwner))
+      return 1;
+    if (vrHidesPlayer() && vrHiddenPlayerNode(modelOwner))
+      return 0;
+  }
   bool alt = vrAlternateMatrix(vp);
   int region = vrPass ? vrCurrentRegion() : -1;
   if (region >= 0)
