@@ -939,7 +939,9 @@ python3 tools/package.py
 The packager builds the x64 Windows launcher and downloads the official Python
 embeddable runtime with a pinned SHA-256. It writes one Windows/Linux ZIP and
 `SHA256SUMS` under `release/`. The precompiled FXAA shader bytecode is checked
-in; `tools/compile_edge_aa.sh` rebuilds it in an explicit Wine prefix.
+in; `tools/compile_edge_aa.sh` rebuilds it with Microsoft's `d3dcompiler_43.dll`
+(on Windows, or in a Wine prefix with the native DLL installed: Wine's built-in
+compiler writes bytecode that Windows' Direct3D 9 rejects).
 
 Integration tests against the stock executable need your own game files:
 
