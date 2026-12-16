@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.23.0 — 2026-12-16
+
+- **Outfit voices.** Combine English and Japanese PSP downloads in one mod.
+  Voices follow your selected language by default, with per-line fallback.
+  Custom mods can supply localized lines and editable scene scripts.
+- **Setup and builds.** Updated the outfit and language pack links and
+  fixed a missing header in the VR antialiasing test. Thanks to Tenome (#13).
 
 - **VR resolution.** VR follows the eye size recommended by SteamVR or the
   active OpenXR runtime. The launcher disables desktop supersampling for
