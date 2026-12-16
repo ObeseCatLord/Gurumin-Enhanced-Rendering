@@ -5,6 +5,7 @@
 #include "settings.hpp"
 #include "filtering.hpp"
 #include "antialias.hpp"
+#include "vr_antialias.hpp"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdint>
@@ -223,6 +224,8 @@ static void ghostNodeRedrawn(IDirect3DDevice9 *device);
 static void ghostUploadPalette(IDirect3DDevice9 *device);
 static void ghostNotePalette(const char *node, const float *data, unsigned registers);
 static bool ghostDrawing();
+static bool ghostEnabled();
+static bool ghostPlayerNode(const char *node);
 static void ghostDrawStates(IDirect3DDevice9 *device, bool begin);
 static IDirect3DDevice9 *ghostDevice;
 using ShaderDrawFn = unsigned(__thiscall *)(void *, const float *,
@@ -281,7 +284,9 @@ static unsigned shaderDrawOnce(void *obj, const float *model, const float *view,
                                       : actualViewport.Height;
     ++worldShaderDepth;
   }
-  auto r =
+  // Hidden first-person nodes still supply world transforms and skin data
+  // for recording and replay. Suppress only the live player's draw.
+  auto r = vrPass && ghostEnabled() && vrHidePlayerDraw(view) ? 0u :
       shaderDraw(obj, drawArgumentsFiltered ? renderedWorld : model,
                  drawArgumentsFiltered ? renderedView : view, mode, a, b, c);
   float ghostWorld[16];
@@ -308,7 +313,7 @@ static unsigned __fastcall shaderDrawHook(void *obj, void *, const float *model,
                                           const void *c) {
   // VR first person: Parin's own model stays out of the eye views. The
   // native caller ignores the result.
-  if (vrPass && vrHidePlayerDraw(view))
+  if (vrPass && !ghostEnabled() && vrHidePlayerDraw(view))
     return 0;
   // Single-pass stereo: one traversal, each eye-dependent scene draw issued
   // per view region. The native entry rebuilds every constant from (world, VP).
@@ -1592,11 +1597,12 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
   aviMoviesBeforePresent(d);
   if (vrSession)
     vrBeforePresent(d);
-  else
+  else {
     settingsOverlayBeforePresent(d);
-  speedrunBeforePresent(d, !vrSession);
-  ghostFrame(d, !vrSession);
-  collectionFrame(d, !vrSession);
+    speedrunBeforePresent(d, true);
+    ghostFrame(d, true);
+    collectionFrame(d, true);
+  }
   randomizerFrame();
   mutatorsFrame();
   autotest::beforePresent(d);
@@ -2338,6 +2344,8 @@ static void ghostNodeRedrawn(IDirect3DDevice9 *device) {
 static void ghostNotePalette(const char *node, const float *data, unsigned registers) {
   ghost::notePalette(node, data, registers);
 }
+static bool ghostPlayerNode(const char *node) { return ghost::isParinNode(node); }
+static bool ghostEnabled() { return ghost::enabled(); }
 static bool ghostDrawing() { return ghost::drawing; }
 static void ghostDrawStates(IDirect3DDevice9 *device, bool begin) { ghost::drawStates(device, begin); }
 static void aviMoviesBeforePresent(IDirect3DDevice9 *device) { avi_decoder::beforePresent(device); }
@@ -2395,7 +2403,8 @@ static void applyModernResolution(IDirect3D9 *d) {
   // supersampling a larger back buffer into a borderless one.
   if (vrSession)
     game<int>(0x1de4c40) = 0;
-  if (!vrSession && modernSettings.renderScale > 100 && game<int>(0x1de4c40)) {
+  const bool supersample = gurumin::useDesktopSupersampling(modernSettings.renderScale, vrSession);
+  if (supersample && game<int>(0x1de4c40)) {
     game<int>(0x1de4c40) = 0;
     log("Supersampling: borderless window instead of exclusive fullscreen");
   }
@@ -2429,9 +2438,7 @@ static void applyModernResolution(IDirect3D9 *d) {
     log("Borderless mode exceeds desktop; using visible desktop bounds");
   }
   supersampling::windowWidth = supersampling::windowHeight = 0;
-  if (vrSession && modernSettings.renderScale > 100)
-    log("Supersampling: desktop RenderScale ignored in VR");
-  if (modernSettings.renderScale > 100 && !fullscreen && !vrSession) {
+  if (supersample && !fullscreen) {
     auto scaled = supersampling::renderSize(effective);
     if (std::max(scaled.width, scaled.height) <= std::min(maxEdge, 8192)) {
       supersampling::windowWidth = unsigned(effective.width);

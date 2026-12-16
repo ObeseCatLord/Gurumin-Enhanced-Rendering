@@ -30,6 +30,22 @@ class PspOutfitsToModTest(unittest.TestCase):
             count = tool.copy_outfits(source, self.game, with_map, voices)
         return count, out.getvalue()
 
+    def test_bilingual_mod(self):
+        eng, jp = (self.root / f'PSP {lang}.zip' for lang in ('ENG', 'JP'))
+        for path in (eng, jp):
+            with zipfile.ZipFile(path, 'w') as archive:
+                for file in ('3ddata/model.it3', 'wav/line.itm', 'bin/map.itm', 'dinput8.dll'):
+                    archive.writestr(f'{path.stem}/{file}', path.stem)
+        with redirect_stdout(StringIO()):
+            tool.main([str(eng), str(self.game), '--also', str(jp), '--with-map'])
+        target = self.game / tool.TARGET
+        files = {p.relative_to(target).as_posix(): p.read_text()
+                 for p in target.rglob('*') if p.is_file()}
+        self.assertEqual(files, {'3ddata/model.it3': 'PSP ENG', 'bin/map.itm': 'PSP ENG',
+                                 'PSP Voices English/wav/line.itm': 'PSP ENG',
+                                 'PSP Voices Japanese/wav/line.itm': 'PSP JP'})
+        self.assertIsNone(tool.safe_relative('/escape.itm'))
+
     def test_zip(self):
         source = self.root / 'psp.zip'
         with zipfile.ZipFile(source, 'w') as archive:

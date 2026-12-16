@@ -77,6 +77,8 @@ static std::atomic<int> activeMode{gurumin::ModFilesOff};
 static bool modFilesOn() { return activeMode != gurumin::ModFilesOff; }
 static std::string activeFolders, activeModOrder, activeModsOff;
 static gurumin::PspVoiceFolder activeVoices = gurumin::PspVoiceFolder::None;
+static std::string activeVoiceLanguage = gurumin::GameLanguage;
+static std::vector<std::string> modLanguages;
 static bool hooked;
 // Guards the replacement index, the folder list and the open-file log. It is
 // re-entrant: a lookup may log, and logging may open a file through the hooks.
@@ -109,13 +111,22 @@ static std::string gameFolderA() {
   slash[1] = 0;
   return path;
 }
+static void noteVoiceLanguage(const std::string &name) {
+  if (gurumin::validLanguageName(name.c_str()) && !gurumin::isGameLanguage(name.c_str()) &&
+      !gurumin::modNameListed(name, modLanguages))
+    modLanguages.push_back(name);
+}
+static std::vector<std::string> voiceLanguages() {
+  LockedState locked;
+  return modLanguages;
+}
 // Linked folders (junctions, symbolic links) are not followed, so a link back to
 // a parent folder cannot make the scan loop; nor are folders deeper than
 // MaxFolderDepth. With voices set, only the files inside the PSP voice folders
 // of that language are indexed; otherwise everything but the PSP voice folders.
 static void indexFolder(const std::string &folder, const std::string &root, int depth,
                         unsigned &count, gurumin::PspVoiceFolder voices, bool insideVoices,
-                        bool withSubFolders = true) {
+                        bool withSubFolders = true, bool lines = false) {
   WIN32_FIND_DATAA found;
   HANDLE search = FindFirstFileA((folder + "\\*").c_str(), &found);
   if (search == INVALID_HANDLE_VALUE)
@@ -130,6 +141,11 @@ static void indexFolder(const std::string &folder, const std::string &root, int 
       if (!withSubFolders)
         continue;
       gurumin::PspVoiceFolder kind = gurumin::pspVoiceFolder(name);
+      if (depth == 1 && !_stricmp(name.c_str(), "Voice Lines"))
+        continue; // indexed separately by language, never as ordinary files
+      if (!voicesOnly && kind == gurumin::PspVoiceFolder::Japanese &&
+          !(found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        noteVoiceLanguage("Japanese");
       if (name[0] == '.' || (kind != gurumin::PspVoiceFolder::None && kind != voices))
         continue;
       if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
@@ -142,18 +158,24 @@ static void indexFolder(const std::string &folder, const std::string &root, int 
                     insideVoices || kind != gurumin::PspVoiceFolder::None);
       continue;
     }
+    if (lines && (!gurumin::endsWithNoCase(name, ".itm") || !_stricmp(name.c_str(), "map.itm") ||
+                  !_stricmp(name.c_str(), "sound.itm") || (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)))
+      continue;
     if (voicesOnly && !insideVoices)
       continue;
     if (!voicesOnly && !_stricmp(name.c_str(), "outfit.ini"))
       outfitFiles.push_back(path);
-    std::string scriptKey = gurumin::languageTextFolder(root) ? gurumin::textScriptGameName(name) : "";
+    bool modScript = !voicesOnly && gurumin::endsWithNoCase(folder, "\\Scripts") &&
+                     gurumin::endsWithNoCase(name, ".itm.txt");
+    std::string scriptKey = (modScript || gurumin::languageTextFolder(root))
+                                ? gurumin::textScriptGameName(name) : "";
     if (scriptKey.empty() && gurumin::modFileIgnored(name))
       continue;
     std::string key = scriptKey.empty() ? gurumin::modFileKey(name.c_str()) : scriptKey;
     auto existing = replacements.find(key);
     if (existing != replacements.end()) {
       Replacement &other = existing->second;
-      bool sameRoot = other.folder == root;
+      bool sameRoot = other.folder == root && gurumin::languageTextFolder(root);
       if (sameRoot && !scriptKey.empty() && other.script.empty()) {
         other.path = path; // a text script wins over an .itm beside it
         other.script = path;
@@ -161,7 +183,7 @@ static void indexFolder(const std::string &folder, const std::string &root, int 
       }
       if (sameRoot && scriptKey.empty() && !other.script.empty())
         continue;
-      if (!other.pspVoice)
+      if (!other.pspVoice && !lines && !voicesOnly)
         log("Mod files: %s found twice, using %s", key.c_str(),
             (other.script.empty() ? other.path : other.script).c_str());
       continue;
@@ -210,6 +232,35 @@ static void addSearchedFolders(const std::string &root, bool managed, const char
       searchedFolders.push_back({root + "\\" + mod, root, true});
   }
 }
+// One flat set per language. Keep mod order, and fill absent lines from
+// English before indexing this mod's ordinary files.
+static void indexVoiceLines(const SearchedFolder &folder, unsigned &count) {
+  std::string base = folder.path + "\\Voice Lines";
+  DWORD attr = GetFileAttributesA(base.c_str());
+  if (!(attr & FILE_ATTRIBUTE_DIRECTORY) || (attr & FILE_ATTRIBUTE_REPARSE_POINT))
+    return;
+  WIN32_FIND_DATAA data;
+  HANDLE find = FindFirstFileA((base + "\\*").c_str(), &data);
+  if (find == INVALID_HANDLE_VALUE)
+    return;
+  std::string selected, english;
+  do {
+    const char *name = data.cFileName;
+    if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || !gurumin::validLanguageName(name))
+      continue;
+    noteVoiceLanguage(name);
+    if (!_stricmp(name, activeVoiceLanguage.c_str()))
+      selected = name;
+    else if (gurumin::isGameLanguage(name))
+      english = name;
+  } while (FindNextFileA(find, &data));
+  FindClose(find);
+  for (const auto &name : {selected, english})
+    if (!name.empty())
+      indexFolder(base + "\\" + name, folder.root, 3, count, gurumin::PspVoiceFolder::None,
+                  false, false, true);
+}
 // A mod that is itself a PSP voice folder holds only voices.
 static void indexSearchedFolder(const SearchedFolder &folder, unsigned &count,
                                 gurumin::PspVoiceFolder voices) {
@@ -220,6 +271,12 @@ static void indexSearchedFolder(const SearchedFolder &folder, unsigned &count,
   bool isMod = folder.path != folder.root;
   gurumin::PspVoiceFolder kind = isMod ? gurumin::pspVoiceFolder(folder.path.substr(folder.root.size() + 1))
                                        : gurumin::PspVoiceFolder::None;
+  if (isMod && voices == gurumin::PspVoiceFolder::None) {
+    if (kind == gurumin::PspVoiceFolder::Japanese)
+      noteVoiceLanguage("Japanese");
+    if (kind == gurumin::PspVoiceFolder::None)
+      indexVoiceLines(folder, count);
+  }
   if (kind != gurumin::PspVoiceFolder::None && kind != voices)
     return;
   indexFolder(folder.path, folder.root, isMod ? 1 : 0, count, voices, kind != gurumin::PspVoiceFolder::None);
@@ -230,15 +287,8 @@ static unsigned indexPspVoices(gurumin::PspVoiceFolder voices) {
     indexSearchedFolder(folder, count, voices);
   return count;
 }
-// The PSP voices as installed: in a mod folder outside the voice folders, or in wav\.
-static bool loosePspVoices(const std::string &game) {
-  if (replacements.count("pspv1331.itm"))
-    return true;
-  DWORD attributes = GetFileAttributesA((game + "wav\\pspv1331.itm").c_str());
-  return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
-}
-// The chosen voice folder comes first, so its files win. Without a choice, the
-// PSP voices as installed are used, or else the English, then the Japanese folder.
+// Explicit PSP choices override loose mod files. In automatic mode loose
+// mods keep priority, then the matching language, then the other set.
 // Language pack folders are searched whole; the mod folders' sub-folders are
 // mods, in the mod manager's order.
 static void indexFolders(const std::string &languageList, const char *modList, const char *modOrder,
@@ -257,23 +307,25 @@ static void indexFolders(const std::string &languageList, const char *modList, c
       folderPaths.push_back(root);
       addSearchedFolders(root, managed, modOrder, modsOff);
     }
-  unsigned voiceFiles = voices != gurumin::PspVoiceFolder::None ? indexPspVoices(voices) : 0;
+  bool follow = voices == gurumin::PspVoiceFolder::None;
+  if (follow)
+    voices = !_stricmp(activeVoiceLanguage.c_str(), "Japanese") ? gurumin::PspVoiceFolder::Japanese
+                                                               : gurumin::PspVoiceFolder::English;
+  unsigned voiceFiles = follow ? 0 : indexPspVoices(voices);
   for (const SearchedFolder &folder : searchedFolders) {
     unsigned count = 0;
     indexSearchedFolder(folder, count, gurumin::PspVoiceFolder::None);
     if (count || folder.withSubFolders)
       log("Mod files: %u replacement file(s) in %s", count, folder.path.c_str());
   }
-  if (voices == gurumin::PspVoiceFolder::None && !loosePspVoices(game))
-    for (auto fallback : {gurumin::PspVoiceFolder::English, gurumin::PspVoiceFolder::Japanese})
-      if ((voiceFiles = indexPspVoices(fallback)) > 0) {
-        voices = fallback;
-        break;
-      }
+  if (follow)
+    voiceFiles = indexPspVoices(voices);
   if (voiceFiles)
     log("Mod files: %u PSP voice file(s) from the %s folders", voiceFiles,
         voices == gurumin::PspVoiceFolder::English ? gurumin::PspVoiceFolderEnglish
                                                    : gurumin::PspVoiceFolderJapanese);
+  indexPspVoices(voices == gurumin::PspVoiceFolder::Japanese ? gurumin::PspVoiceFolder::English
+                                                           : gurumin::PspVoiceFolder::Japanese);
 }
 // The .itm cipher's key and table, from the game's .rdata.
 static void readItmCipher() {
@@ -662,7 +714,7 @@ static void writeGuide(const std::string &folder) {
       "  its LOOPSTART and LOOPEND tags (see the mod's README, Music).\r\n"
       "- An outfit.ini adds a custom outfit (see the mod's README, Custom outfits).\r\n"
       "- PSP outfit voices in a \"PSP Voices English\" or \"PSP Voices Japanese\" folder\r\n"
-      "  are used only when chosen under PSP outfit voices in the launcher (More settings).\r\n"
+      "  follow Voices unless overridden. Custom lines go in Voice Lines\\<Language>\\.\r\n"
       "  A file that would fail is skipped (GuruminModern.log says why) and the game's own\r\n"
       "  file is used, so a broken file never closes the game.\r\n"
       "- PNG and JPEG images here are an HD texture pack of the lowest priority: packs in\r\n"
@@ -690,20 +742,23 @@ static void writeGuide(const std::string &folder) {
 // they changed; true when the file hooks are needed. Language pack folders come
 // first and are used even when mod files are off.
 static bool updateSettings(int mode, const char *modFolders, const char *modOrder, const char *modsOff,
-                           const std::string &languageFolders, gurumin::PspVoiceFolder pspVoices) {
+                           const std::string &languageFolders, gurumin::PspVoiceFolder pspVoices,
+                           const char *language = gurumin::GameLanguage) {
   bool modFoldersUsed = mode != gurumin::ModFilesOff && modFolders && *modFolders;
   std::string folders = languageFolders;
   if (modFoldersUsed)
     folders += (folders.empty() ? "" : ",") + std::string(modFolders);
   int effectiveMode = mode == gurumin::ModFilesOff && !languageFolders.empty() ? gurumin::ModFilesOn : mode;
   LockedState locked;
-  bool changed = effectiveMode != activeMode || activeFolders != folders || activeVoices != pspVoices ||
+  bool changed = activeVoiceLanguage != language || effectiveMode != activeMode || activeFolders != folders || activeVoices != pspVoices ||
                  activeModOrder != modOrder || activeModsOff != modsOff;
   if (changed) {
     activeFolders = folders;
     activeModOrder = modOrder;
     activeModsOff = modsOff;
     activeVoices = pspVoices;
+    activeVoiceLanguage = language;
+    modLanguages.clear();
     if (effectiveMode != gurumin::ModFilesOff) {
       auto list = gurumin::modFolderList(modFolders);
       if (mode != gurumin::ModFilesOff && !list.empty() && !gurumin::modFolderAbsolute(list[0])) {
@@ -736,8 +791,8 @@ static bool watchOpens(void (*observer)(const char *)) {
 // settings are accepted.
 static void apply(int mode, const char *modFolders, const char *modOrder, const char *modsOff,
                   const std::string &languageFolders, gurumin::PspVoiceFolder pspVoices,
-                  bool executableSupported) {
-  if (executableSupported && updateSettings(mode, modFolders, modOrder, modsOff, languageFolders, pspVoices))
+                  bool executableSupported, const char *language) {
+  if (executableSupported && updateSettings(mode, modFolders, modOrder, modsOff, languageFolders, pspVoices, language))
     installHooks();
 }
 // The folders searched, in priority order (for the texture pack of mod folder

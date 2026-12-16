@@ -60,7 +60,7 @@ static void applyReplacementFiles(const gurumin::ModernSettings &s, bool textLan
   unicode_text::useTextLanguage(runningTextLanguage);
   mod_files::apply(s.modFiles, s.modFolders, s.modOrder, s.modsOff,
                    gurumin::languageFolders(runningTextLanguage, s.voiceLanguage),
-                   chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches());
+                   chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches(), s.voiceLanguage);
   if (textLanguageToo)
     menu_text::apply(runningTextLanguage);
 }
@@ -69,6 +69,8 @@ static std::vector<std::string> installedLanguages(const char *part) {
   std::vector<std::string> names;
   if (!modernIniPath())
     return names;
+  if (!_stricmp(part, "voices"))
+    names = mod_files::voiceLanguages();
   std::string game(modernIni, strrchr(modernIni, '\\') + 1);
   WIN32_FIND_DATAA found;
   HANDLE search = FindFirstFileA((game + "languages\\*").c_str(), &found);
@@ -80,7 +82,8 @@ static std::vector<std::string> installedLanguages(const char *part) {
     if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
         gurumin::validLanguageName(found.cFileName) && !gurumin::isGameLanguage(found.cFileName) &&
         attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
-      names.push_back(found.cFileName);
+      if (!gurumin::modNameListed(found.cFileName, names))
+        names.push_back(found.cFileName);
   } while (FindNextFileA(search, &found));
   FindClose(search);
   std::sort(names.begin(), names.end());
@@ -706,7 +709,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       snprintf(label,sizeof(label),"Outfit %d (no outfit.ini)",launcherDraft.costumeLook);
       choice(6117,label,launcherDraft.costumeLook,launcherDraft.costumeLook);
     }
-    choice(6118,"PSP Outfits mod files (default)",gurumin::PspOutfitVoicesMod,
+    choice(6118,"Follow voice language",gurumin::PspOutfitVoicesMod,
            launcherDraft.pspOutfitVoices);
     choice(6118,"English (game files)",gurumin::PspOutfitVoicesGame,
            launcherDraft.pspOutfitVoices);
@@ -732,10 +735,17 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6121,"Texture packs (default)",1,launcherDraft.textures);
     choice(6121,"Texture packs + export game textures",2,launcherDraft.textures);
     choice(6121,"Off",0,launcherDraft.textures);
-    // Supersampling: render larger than the window and scale down.
-    choice(6122,"Off (default)",100,launcherDraft.renderScale);
-    choice(6122,"150% (needs a fast GPU)",150,launcherDraft.renderScale);
-    choice(6122,"200% (needs a very fast GPU)",200,launcherDraft.renderScale);
+    // Use the live checkbox before the main dialog has committed its draft.
+    // Keep the desktop choice as item data so Apply preserves it in VR.
+    bool vrChecked = SendMessageA(vrCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    if (gurumin::vrRequested(vrChecked, GetCommandLineA())) {
+      choice(6122,"Controlled by OpenXR",launcherDraft.renderScale,launcherDraft.renderScale);
+      EnableWindow(GetDlgItem(window,6122),FALSE);
+    } else {
+      choice(6122,"Off (default)",100,launcherDraft.renderScale);
+      choice(6122,"150% (needs a fast GPU)",150,launcherDraft.renderScale);
+      choice(6122,"200% (needs a very fast GPU)",200,launcherDraft.renderScale);
+    }
     choice(6123,"Sharp (default)",0,launcherDraft.shadowSoftness);
     choice(6123,"Soft",1,launcherDraft.shadowSoftness);
     choice(6123,"Softer",2,launcherDraft.shadowSoftness);
@@ -800,7 +810,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
                gurumin::sameNoCase((*names)[i].c_str(),current)?int(i)+1:-1);
     }
     control("STATIC","Costume looks and outfit colours change how Parin looks, not her stats. "
-            "Supersampling works in a window or borderless, not exclusive fullscreen. "
+            "Supersampling is for flat play. Set VR resolution in OpenXR or SteamVR. "
             "Text size and edge apply to sharp fonts only. Mod files: see mod\\README.txt. "
             "Languages: packs in languages\\ (see languages\\README.txt). "
             "Speedrun and Ghost Parin: see speedrun\\README.txt. F8 in game shows the "

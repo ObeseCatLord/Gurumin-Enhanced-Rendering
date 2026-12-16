@@ -866,6 +866,14 @@ struct Host {
         auto size = recommendedEye();
         channel.shared->recommendedWidth = size.first;
         channel.shared->recommendedHeight = size.second;
+        const auto &g = systemProperties.graphicsProperties;
+        uint32_t width = g.maxSwapchainImageWidth, height = g.maxSwapchainImageHeight;
+        for (const auto &view : viewConfiguration) {
+          width = std::min(width, view.maxImageRectWidth);
+          height = std::min(height, view.maxImageRectHeight);
+        }
+        channel.shared->maxEyeWidth = width;
+        channel.shared->maxEyeHeight = height;
         channel.shared->hostReady = 1;
       }
     }

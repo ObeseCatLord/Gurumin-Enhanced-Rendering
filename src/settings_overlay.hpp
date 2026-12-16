@@ -97,12 +97,12 @@ static void addLanguageItem(const char *label, const char *iniKey, char (&langua
   };
   items.push_back({label, std::move(choices), get, set, iniKey, [&language] { return language; }});
 }
+static bool toggleProgress;
 static void buildItems() {
   using C = std::vector<gurumin::OverlayChoice>;
   auto &s = modernSettings;
-  if (!vrSession)
-    items.push_back(choiceItem("Anti-aliasing", "AntiAliasing", s.antiAliasing,
-                               C{{0, "Native"}, {1, "FXAA - Low"}, {2, "FXAA - High"}}));
+  items.push_back(choiceItem("Anti-aliasing", "AntiAliasing", s.antiAliasing,
+                             C{{0, "Native"}, {1, "FXAA - Low"}, {2, "FXAA - High"}}));
   items.push_back(choiceItem("Shadow edges", "ShadowSoftness", s.shadowSoftness,
                              C{{0, "Sharp"}, {1, "Soft"}, {2, "Softer"}}));
   C filtering{{1, "Native filtering"}, {0, "Nearest (pixelated)"}};
@@ -126,25 +126,29 @@ static void buildItems() {
     items.push_back(choiceItem("Invert camera up/down", "InvertCameraY", s.invertY,
                                C{{0, "Off"}, {1, "On"}}));
   }
-  if (!vrSession)
-    items.push_back(choiceItem("Speedrun timer", "SpeedrunTimer", s.speedrunTimer,
-                               C{{gurumin::SpeedrunTimerOff, "Off"},
-                                 {gurumin::SpeedrunTimerShown, "On screen"},
-                                 {gurumin::SpeedrunTimerHidden, "Hidden (LiveSplit)"}}));
-  if (!vrSession)
-    items.push_back(choiceItem("Ghost Parin", "GhostParin", s.ghostParin,
-                               C{{gurumin::GhostOff, "Off"}, {gurumin::GhostWholeRun, "Whole run"},
-                                 {gurumin::GhostEachArea, "Each area"}}));
-  if (!vrSession) {
-    items.push_back(choiceItem("Collection tracker", "CollectionTracker", s.collectionTracker,
-                               C{{gurumin::CollectionOff, "Off"},
-                                 {gurumin::CollectionAtAreaEntry, "At area entry"},
-                                 {gurumin::CollectionAlways, "Always"}}));
-    items.push_back(choiceItem("Play statistics", "PlayStatistics", s.playStatistics,
-                               C{{0, "Off"}, {1, "Count"}}));
-    items.push_back(choiceItem("Rank meter", "RankMeter", s.rankMeter,
-                               C{{gurumin::RankMeterOff, "Off"}, {gurumin::RankMeterOn, "In dungeon runs"}}));
-  }
+  items.push_back(choiceItem("Speedrun timer", "SpeedrunTimer", s.speedrunTimer,
+                             C{{gurumin::SpeedrunTimerOff, "Off"},
+                               {gurumin::SpeedrunTimerShown, "On screen"},
+                               {gurumin::SpeedrunTimerHidden, "Hidden (LiveSplit)"}}));
+  items.push_back(choiceItem("Ghost Parin", "GhostParin", s.ghostParin,
+                             C{{gurumin::GhostOff, "Off"}, {gurumin::GhostWholeRun, "Whole run"},
+                               {gurumin::GhostEachArea, "Each area"}}));
+  items.push_back(choiceItem("Collection tracker", "CollectionTracker", s.collectionTracker,
+                             C{{gurumin::CollectionOff, "Off"},
+                               {gurumin::CollectionAtAreaEntry, "At area entry"},
+                               {gurumin::CollectionAlways, "Always"}}));
+  items.push_back(choiceItem("Play statistics", "PlayStatistics", s.playStatistics,
+                             C{{0, "Off"}, {1, "Count"}}));
+  if (vrSession)
+    items.push_back({"Show / hide progress", {}, [] { return 0; }, [](int) {
+      if (modernSettings.collectionTracker || modernSettings.playStatistics) {
+        toggleProgress = true;
+        open = false;
+      } else
+        status = "Enable collection or play statistics first";
+    }, nullptr, {}});
+  items.push_back(choiceItem("Rank meter", "RankMeter", s.rankMeter,
+                             C{{gurumin::RankMeterOff, "Off"}, {gurumin::RankMeterOn, "In dungeon runs"}}));
   items.push_back(choiceItem("Parin's size", "ParinSize", s.parinSize,
                              C{{gurumin::ParinSizeNormal, "Normal"}, {gurumin::ParinSizeTiny, "Tiny"},
                                {gurumin::ParinSizeGiant, "Giant"}}));
@@ -305,6 +309,8 @@ static void handleInput() {
 // alpha.
 static bool renderPanel(IDirect3DDevice9 *device, UINT targetHeight) {
   int fontPixels = std::max(14, int(targetHeight / 36));
+  if (vrSession)
+    fontPixels = std::min(fontPixels, int(targetHeight * 2 / (3 * (items.size() + 3) + 2)));
   int rowHeight = fontPixels * 3 / 2, margin = fontPixels;
   UINT width = UINT(fontPixels * 26), height = UINT(rowHeight * (int(items.size()) + 3) + margin);
   if (!panel || panelDevice != device || panelWidth != width || panelHeight != height) {

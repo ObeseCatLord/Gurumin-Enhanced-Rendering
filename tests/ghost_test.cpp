@@ -197,6 +197,19 @@ static void testPlaybackTime() {
 }
 
 int main() {
+  GhostDrawKeys keys;
+  for (bool interleaved : {true, false}) {
+    keys.reset();
+    uint32_t first = keys.next("body", 33, false);
+    assert(first == ghostNodeKey(ghostNameHash("body"), 33, 0));
+    if (interleaved)
+      assert(keys.next("body", 33, true) == first);
+    uint32_t second = keys.next("body", 33, false);
+    assert(first != second);
+    if (!interleaved)
+      assert(keys.next("body", 33, true) == first);
+    assert(keys.next("body", 33, true) == second);
+  }
   testMatricesAndKeys();
   testSamplesRoundTrip();
   testPoseBetween();

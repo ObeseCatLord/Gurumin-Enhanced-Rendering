@@ -92,8 +92,9 @@ WINEDLLOVERRIDES="d3d9=n,b" %command%
 ```
 
 The optional Linux installer sets it for you (close Steam first); it keeps
-your other launch options, wrappers and DLL overrides. With the separate PSP
-Outfits mod installed, keep both overrides:
+your other launch options, wrappers and DLL overrides. The combined PSP pack
+only needs the d3d9 override above. If you kept the legacy PSP Outfits DLL,
+keep both overrides:
 
 ```text
 WINEDLLOVERRIDES="d3d9=n,b;dinput8=n,b" %command%
@@ -116,8 +117,8 @@ stored in `GuruminModern.ini` next to the game, which also lists advanced keys.
 
 **In-game panel.** Press **F9** or click both sticks to open it (in VR, hold
 both stick clicks; a quick tap recenters). It has shadow edges, texture
-filtering, sharp text size and edge, the language, and in flat mode FXAA and
-free camera. *Save as defaults* writes them to `GuruminModern.ini`. The game
+filtering, sharp text size and edge, language, FXAA, speedrun and progress
+settings, and the free camera in flat mode. *Save as defaults* writes them to `GuruminModern.ini`. The game
 keeps running and ignores keyboard and pad while the panel is open, so open it
 somewhere safe. Settings that need a restart stay in the launcher.
 
@@ -127,9 +128,11 @@ somewhere safe. Settings that need a restart stay in the launcher.
 scales each frame down, which smooths edges, thin lines and shimmering detail
 far better than FXAA. At 200% a 1080p window is rendered at 4K, so it needs a
 fast GPU. It works windowed or borderless; exclusive fullscreen opens as a
-borderless window of the same size instead. VR ignores it and uses the OpenXR
-runtime's recommended eye resolution, within the game's safety cap (set it in
-SteamVR or your runtime).
+borderless window of the same size instead. In VR, set the rendering resolution in
+SteamVR or your OpenXR runtime. The game uses the runtime's recommended
+eye size at startup, subject to `VRMaxEyeSize` and swapchain limits.
+If the runtime responds late, the game uses the cached or default size.
+Desktop supersampling is ignored in either case.
 INI key: `RenderScale` (100, 150 or 200).
 
 **Shadow edges**: *Soft* and *Softer* blur each character shadow before the
@@ -447,20 +450,27 @@ files, the Samurai's sword and its name, and the Santa outfit's helmet rule.
 Only the outfit files are needed, for example in `mod\PSP Outfits`:
 
 ```
-python tools/psp_outfits_to_mod.py Gurumin_PSP_Outfits_ENG.zip "<game folder>"
+python tools/psp_outfits_to_mod.py "Gurumin PSP Outfits ENG.zip" "<game folder>" --also "Gurumin PSP Outfits JP.zip" --with-map
 ```
 
-This copies the zip's models there and its voices into `PSP Voices English` or
-`PSP Voices Japanese` (by the zip's name), and leaves out its `dinput8.dll`.
-Run it for both zips to have both languages. It also leaves out the zip's
-`bin\map.itm`, which would replace a newer script such as the Script Fixes;
-add `--with-map` when the game folder still has the original `map.itm`. With
-the DLL in the game folder, the DLL keeps doing this work.
+This creates one **PSP Outfits** entry in Manage mods. The first archive
+supplies the shared models, textures and closet script. Each archive supplies
+its own voices. You can omit --also and its filename to install one language.
+Neither DLL from the downloads is installed. If a legacy PSP dinput8.dll is
+already installed, move it out of the game folder to use the built-in hooks.
 
-**PSP outfit voices** chooses the voices of costumes 13–18:
+Use --with-map for the stock game to get the reward scenes and closet.
+Omit it if you already use a newer compatible script such as Script Fixes.
+To keep that script with a prebuilt pack, leave out only the pack's
+mod\PSP Outfits\bin\map.itm. The loader selects one whole script at a time.
 
-- *PSP Outfits mod files* (default): the `pspv` files as installed. Without
-  them, the English voice folder, then the Japanese one.
+**PSP outfit voices** chooses the voices of costumes 13–18.
+
+- *Follow voice language* (default) uses Japanese for the Japanese voice
+  setting and English otherwise. Loose mod overrides win in this mode.
+  Missing PSP lines fall back individually to the other folder. Japanese
+  appears under Voices even without a full Japanese game pack. Only lines
+  supplied by mods change in that case. Text is independent.
 - *English (game files)*: the English PSP lines that ship unused with the
   Steam game (`vse28` Vampire, `vse24` Samurai, `vse25` Princess, `vse23`
   Armor, `vse29` Witch).
@@ -500,6 +510,38 @@ every look. A map script can also equip one with `KaguTest(20070, <Number>)`.
 Without the PSP Outfits DLL, an outfit whose `outfit.ini` or model is missing
 is taken off at the next model load, so a save never loads a missing model.
 `GuruminModern.log` lists each outfit file read and why one is not used.
+
+### Localized lines, motions and scenes
+
+Give each custom line one unique base name in the outfit's Voices list.
+Use the same filename for every recording of that line. For example, a
+single Pirate mod can contain the following files.
+
+```
+mod\Pirate\outfit.ini
+mod\Pirate\pirate.it3
+mod\Pirate\Voice Lines\English\p00.itm
+mod\Pirate\Voice Lines\Japanese\p00.itm
+mod\Pirate\Voice Lines\English\p01.itm
+```
+
+Put the files directly inside each language folder. Supply all 15 names
+from the example above for a complete outfit. The launcher and F9 discover
+languages from enabled mods. A Japanese selection uses Japanese p00 and
+English p01 here. A missing translation falls back to English, then ordinary
+files in mod order. Changes affect future file opens. Restart if the game
+already cached a sound. Keep the same internal sound names across languages.
+
+A compatible motion file such as motionzP.it3 can replace the matching game
+asset. This affects every character or scene using that file while the mod
+is enabled. Preserve the skeleton and motion IDs.
+
+For dialogue and scripted scenes, supply bin\map.itm or put the complete
+decoded script in Scripts\map.itm.txt inside the mod. Use one format per
+script. The loader encodes the text at startup like a language pack. Ordinary
+readmes are ignored. Restart to reload scripts. Text packs take priority.
+Combine changes to the same script before distribution. Enabling a mod
+does not automatically bind a scene or motion to wearing its outfit.
 
 ## Languages and translations
 
@@ -658,8 +700,7 @@ mod's `d3d9.dll` (`LiveSplitBlock` in `src/speedrun.hpp`).
 Limits: the end is when Pino's voice line starts, a moment after the final
 input that the rules name; leaderboard times still come from your video.
 Stage clear splits and the end were found in the game's scripts and have not
-been checked through a whole run yet. VR shows no timer panel (LiveSplit still
-works).
+been checked through a whole run yet. The on-screen timer and LiveSplit also work in VR.
 
 ## Ghost Parin
 
@@ -674,7 +715,7 @@ replaying an earlier run:
   compare the route of every room.
 
 She replays your best finished run, or your last run until one has finished.
-She is hidden in event scenes and in VR.
+She is hidden in event scenes. Both VR eyes use the same recording.
 
 **Race other players:** put their `.ghost` file (their `ghost best run.ghost`,
 renamed as you like) in `speedrun\ghosts` and pick it under *Race against*
@@ -821,8 +862,20 @@ before or after the game; the mod launches its small OpenXR host
 The HUD floats in front of you and follows your head with a soft lag; menus,
 the title and loading screens appear on a larger virtual screen. Both eyes are
 rendered in a single pass of the game's scene. Advanced options (scale, rig
-distance and height, snap turning, render scale, HUD size) are listed in
+distance and height, snap turning, eye size limit, HUD size) are listed in
 `GuruminModern.ini`.
+
+**Speedrun and progress in VR.** Hold both stick clicks to open settings.
+Choose *Speedrun timer*, *Ghost Parin*, *Collection tracker*, *Play statistics*
+or *Rank meter*. With collection or statistics enabled, choose *Show / hide
+progress* to toggle the larger F8 panel. When a panel extends into the palm
+HUD area the full HUD stays in front of you. FXAA filters each eye separately
+and leaves the floating panels sharp.
+
+Update `d3d9.dll` and the entire `GuruminVR` folder together. The game and
+host now exchange the runtime's eye size limits. Head tracking and the VR
+rig control the view, and OpenXR controls frame pacing. Desktop free camera,
+wheel zoom and frame cap settings remain specific to flat play.
 
 ### First person
 
@@ -941,6 +994,13 @@ embeddable runtime with a pinned SHA-256. It writes one Windows/Linux ZIP and
 in; `tools/compile_edge_aa.sh` rebuilds it with Microsoft's `d3dcompiler_43.dll`
 (on Windows, or in a Wine prefix with the native DLL installed: Wine's built-in
 compiler writes bytecode that Windows' Direct3D 9 rejects).
+
+For a Linux simulation, start Monado with `SIMULATED_ENABLE=1` and follow
+the build and run commands in `tests/monado_smoke.cpp`. It checks the three
+camera modes against live stereo poses and submits a projection and quad
+through Khronos hello_xr. This test runs independently of the Windows host.
+The D3D9 fixture in `tests/antialias_test.cpp` checks eye isolation, HUD
+placement, coverage alpha and graphics state restoration.
 
 Integration tests against the stock executable need your own game files:
 

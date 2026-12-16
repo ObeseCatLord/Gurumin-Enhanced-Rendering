@@ -93,7 +93,7 @@ static double debugDelay() {
 // --- The nodes drawn this frame
 static unsigned nodesFrame = ~0u;
 static std::vector<GhostNode> frameNodes;
-static std::vector<std::pair<uint64_t, unsigned>> occurrences;
+static gurumin::GhostDrawKeys drawKeys;
 static const char *paletteOwner;
 static std::vector<GhostMatrix> palette;
 
@@ -130,7 +130,7 @@ static const GhostNode *drawingNode;
 static std::vector<float> hiddenPalette;
 
 static bool enabled() {
-  return supported && !vrSession &&
+  return supported &&
          (modernSettings.ghostParin != gurumin::GhostOff || debugDelay() > 0);
 }
 // Parin's nodes: in her model tree, or hanging from it, or skinned to her
@@ -166,17 +166,8 @@ static void beginFrameNodes() {
     return;
   nodesFrame = frames;
   frameNodes.clear();
-  occurrences.clear();
+  drawKeys.reset();
   paletteOwner = nullptr;
-}
-static uint32_t keyForDraw(const char *node, unsigned mode) {
-  uint32_t name = gurumin::ghostNameHash(node);
-  uint64_t id = (uint64_t(name) << 32) | mode;
-  for (auto &entry : occurrences)
-    if (entry.first == id)
-      return gurumin::ghostNodeKey(name, mode, entry.second++);
-  occurrences.push_back({id, 1});
-  return gurumin::ghostNodeKey(name, mode, 0);
 }
 
 static double runTime() {
@@ -213,7 +204,7 @@ static bool ensurePose() {
 // A scene draw of a model node finished. Records Parin's nodes and says
 // whether to draw the node again as the ghost, with `ghostWorld`.
 static bool nodeDrawn(const char *node, unsigned mode, const float *world, float *ghostWorld) {
-  if (drawing || !enabled() || !node)
+  if (drawing || !enabled() || !node || (vrSession && (!vrPass || vrCurrentRegion() < 0)))
     return false;
   static std::vector<const char *> rejected;
   if (diagnostics && !isParinNode(node) && (vrPlayerMeshName(node) || vrPlayerHeadName(node)) &&
@@ -226,7 +217,7 @@ static bool nodeDrawn(const char *node, unsigned mode, const float *world, float
   if (!isParinNode(node))
     return false;
   beginFrameNodes();
-  uint32_t key = keyForDraw(node, mode);
+  uint32_t key = drawKeys.next(node, mode, vrSession && vrCurrentRegion() == 1);
   static std::vector<uint32_t> named;
   if (diagnostics && named.size() < 64 &&
       std::find(named.begin(), named.end(), key) == named.end()) {
@@ -236,7 +227,7 @@ static bool nodeDrawn(const char *node, unsigned mode, const float *world, float
     log("Ghost: node %08x name=%.40s mode=%u tree=%d skinned=%d face=%d at %.0f,%.0f", key, node,
         mode, hangsFromParin(node), skinnedToParin(node), parinFaceMesh(node), horizontal, height);
   }
-  if (recording() && frameNodes.size() < gurumin::GhostMaxNodes) {
+  if ((!vrSession || vrCurrentRegion() == 0) && recording() && frameNodes.size() < gurumin::GhostMaxNodes) {
     GhostNode entry;
     entry.key = key;
     entry.world = gurumin::packWorldMatrix(world);
@@ -406,7 +397,7 @@ static void drawRacePanel(IDirect3DDevice9 *device, double now) {
   } else {
     lines[0].right = "ghost not here";
   }
-  drawOverlayImage(device, nullptr, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
+  drawProgressImage(device, [&](UINT targetWidth, UINT targetHeight, OverlayImage &image) {
     if (!racePanel.update(device, targetHeight, lines, 30, false))
       return false;
     float margin = float(targetHeight) / 40, top = margin;

@@ -8,7 +8,7 @@ folder's copy is reported, not removed).
 
 The voices go in mod\\PSP Outfits\\PSP Voices English\\ or PSP Voices Japanese\\,
 by the download's name (ENG or JP) or --voices. Copy both downloads to have
-both; the launcher's PSP outfit voices setting chooses between them.
+both in one mod with --also. The default follows the game's voice language.
 
 The download's map.itm (the game's whole script) is left out too: a copy in
 mod\\ would replace the game folder's map.itm, which may be a newer script
@@ -76,13 +76,15 @@ def without_download_folder(names):
 
 def safe_relative(name):
     """The path inside the target folder, or None for names that leave it."""
+    if name.startswith(('/', chr(92))):
+        return None
     parts = [p for p in PurePosixPath(name.replace('\\', '/')).parts if p not in ('', '.')]
     if not parts or any(p == '..' or ':' in p for p in parts):
         return None
     return Path(*parts)
 
 
-def copy_outfits(source, game, with_map=False, voices=None):
+def copy_outfits(source, game, with_map=False, voices=None, *, voices_only=False):
     source, game = Path(source), Path(game)
     if not (game / 'game.exe').is_file():
         raise SystemExit(f'{game} has no game.exe; give the Gurumin game folder')
@@ -106,6 +108,8 @@ def copy_outfits(source, game, with_map=False, voices=None):
             relative = safe_relative(inside(name.replace('\\', '/')))
             if relative is None:
                 print(f'skipped {name}: outside the folder')
+                continue
+            if voices_only and relative.parts[0].lower() != 'wav':
                 continue
             if is_script(name) and not with_map:
                 script_left_out = True
@@ -143,8 +147,16 @@ def main(argv=None):
                         help=f"also copy the download's {SCRIPT_NAME} (replaces the game's script)")
     parser.add_argument('--voices', choices=sorted(VOICE_FOLDERS),
                         help='the voices\' language, when the download\'s name does not say')
+    parser.add_argument('--also', type=Path, help='second download with the other voice language')
     args = parser.parse_args(argv)
+    if args.also:
+        first = args.voices or voices_language(Path(args.source))
+        second = voices_language(args.also)
+        if not first or not second or first == second:
+            parser.error('--also needs one ENG and one JP download')
     copy_outfits(args.source, args.game, args.with_map, args.voices)
+    if args.also:
+        copy_outfits(args.also, args.game, voices=second, voices_only=True)
     return 0
 
 

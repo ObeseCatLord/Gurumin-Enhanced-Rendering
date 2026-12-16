@@ -401,6 +401,12 @@ int main() {
   assert(commandLineRequestsFlat("game.exe -novr") && commandLineRequestsFlat("game.exe /SKIP -Flat"));
   assert(!commandLineRequestsFlat("game.exe -vr") && !commandLineRequestsFlat("game.exe -flatter"));
   assert(!commandLineRequestsFlat("\"C:\\x -novr\\game.exe\"") && !commandLineRequestsFlat(nullptr));
+  for (int scale : {100, 150, 200}) {
+    assert(!useDesktopSupersampling(scale, vrRequested(true, "game.exe")));
+    assert(!useDesktopSupersampling(scale, vrRequested(false, "game.exe -vr")));
+    assert(useDesktopSupersampling(scale, vrRequested(true, "game.exe -novr")) == (scale > 100));
+    assert(useDesktopSupersampling(scale, vrRequested(false, "game.exe")) == (scale > 100));
+  }
   // VR default: explicit choice wins; absent, only a Steam Frame defaults on.
   assert(vrEnabledByDefault(-1, true) && !vrEnabledByDefault(-1, false));
   assert(!vrEnabledByDefault(0, true) && vrEnabledByDefault(1, false));
