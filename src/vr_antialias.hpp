@@ -1,5 +1,6 @@
 #pragma once
 #include "antialias.hpp"
+#include <initializer_list>
 
 namespace gurumin {
 // At Present the two views occupy adjacent rectangles in a possibly padded
