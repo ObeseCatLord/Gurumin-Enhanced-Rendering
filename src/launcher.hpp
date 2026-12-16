@@ -60,7 +60,7 @@ static void applyReplacementFiles(const gurumin::ModernSettings &s, bool textLan
   unicode_text::useTextLanguage(runningTextLanguage);
   mod_files::apply(s.modFiles, s.modFolders, s.modOrder, s.modsOff,
                    gurumin::languageFolders(runningTextLanguage, s.voiceLanguage),
-                   chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches());
+                   chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches(), s.voiceLanguage);
   if (textLanguageToo)
     menu_text::apply(runningTextLanguage);
 }
@@ -69,6 +69,8 @@ static std::vector<std::string> installedLanguages(const char *part) {
   std::vector<std::string> names;
   if (!modernIniPath())
     return names;
+  if (!_stricmp(part, "voices"))
+    names = mod_files::voiceLanguages();
   std::string game(modernIni, strrchr(modernIni, '\\') + 1);
   WIN32_FIND_DATAA found;
   HANDLE search = FindFirstFileA((game + "languages\\*").c_str(), &found);
@@ -80,7 +82,8 @@ static std::vector<std::string> installedLanguages(const char *part) {
     if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
         gurumin::validLanguageName(found.cFileName) && !gurumin::isGameLanguage(found.cFileName) &&
         attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
-      names.push_back(found.cFileName);
+      if (!gurumin::modNameListed(found.cFileName, names))
+        names.push_back(found.cFileName);
   } while (FindNextFileA(search, &found));
   FindClose(search);
   std::sort(names.begin(), names.end());
@@ -706,7 +709,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
       snprintf(label,sizeof(label),"Outfit %d (no outfit.ini)",launcherDraft.costumeLook);
       choice(6117,label,launcherDraft.costumeLook,launcherDraft.costumeLook);
     }
-    choice(6118,"PSP Outfits mod files (default)",gurumin::PspOutfitVoicesMod,
+    choice(6118,"Follow voice language",gurumin::PspOutfitVoicesMod,
            launcherDraft.pspOutfitVoices);
     choice(6118,"English (game files)",gurumin::PspOutfitVoicesGame,
            launcherDraft.pspOutfitVoices);

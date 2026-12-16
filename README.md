@@ -93,8 +93,9 @@ WINEDLLOVERRIDES="d3d9=n,b" %command%
 ```
 
 The optional Linux installer sets it for you (close Steam first); it keeps
-your other launch options, wrappers and DLL overrides. With the separate PSP
-Outfits mod installed, keep both overrides:
+your other launch options, wrappers and DLL overrides. The combined PSP pack
+only needs the d3d9 override above. If you kept the legacy PSP Outfits DLL,
+keep both overrides:
 
 ```text
 WINEDLLOVERRIDES="d3d9=n,b;dinput8=n,b" %command%
@@ -450,20 +451,27 @@ files, the Samurai's sword and its name, and the Santa outfit's helmet rule.
 Only the outfit files are needed, for example in `mod\PSP Outfits`:
 
 ```
-python tools/psp_outfits_to_mod.py Gurumin_PSP_Outfits_ENG.zip "<game folder>"
+python tools/psp_outfits_to_mod.py "Gurumin PSP Outfits ENG.zip" "<game folder>" --also "Gurumin PSP Outfits JP.zip" --with-map
 ```
 
-This copies the zip's models there and its voices into `PSP Voices English` or
-`PSP Voices Japanese` (by the zip's name), and leaves out its `dinput8.dll`.
-Run it for both zips to have both languages. It also leaves out the zip's
-`bin\map.itm`, which would replace a newer script such as the Script Fixes;
-add `--with-map` when the game folder still has the original `map.itm`. With
-the DLL in the game folder, the DLL keeps doing this work.
+This creates one **PSP Outfits** entry in Manage mods. The first archive
+supplies the shared models, textures and closet script. Each archive supplies
+its own voices. You can omit --also and its filename to install one language.
+Neither DLL from the downloads is installed. If a legacy PSP dinput8.dll is
+already installed, move it out of the game folder to use the built-in hooks.
 
-**PSP outfit voices** chooses the voices of costumes 13–18:
+Use --with-map for the stock game to get the reward scenes and closet.
+Omit it if you already use a newer compatible script such as Script Fixes.
+To keep that script with a prebuilt pack, leave out only the pack's
+mod\PSP Outfits\bin\map.itm. The loader selects one whole script at a time.
 
-- *PSP Outfits mod files* (default): the `pspv` files as installed. Without
-  them, the English voice folder, then the Japanese one.
+**PSP outfit voices** chooses the voices of costumes 13–18.
+
+- *Follow voice language* (default) uses Japanese for the Japanese voice
+  setting and English otherwise. Loose mod overrides win in this mode.
+  Missing PSP lines fall back individually to the other folder. Japanese
+  appears under Voices even without a full Japanese game pack. Only lines
+  supplied by mods change in that case. Text is independent.
 - *English (game files)*: the English PSP lines that ship unused with the
   Steam game (`vse28` Vampire, `vse24` Samurai, `vse25` Princess, `vse23`
   Armor, `vse29` Witch).
@@ -503,6 +511,38 @@ every look. A map script can also equip one with `KaguTest(20070, <Number>)`.
 Without the PSP Outfits DLL, an outfit whose `outfit.ini` or model is missing
 is taken off at the next model load, so a save never loads a missing model.
 `GuruminModern.log` lists each outfit file read and why one is not used.
+
+### Localized lines, motions and scenes
+
+Give each custom line one unique base name in the outfit's Voices list.
+Use the same filename for every recording of that line. For example, a
+single Pirate mod can contain the following files.
+
+```
+mod\Pirate\outfit.ini
+mod\Pirate\pirate.it3
+mod\Pirate\Voice Lines\English\p00.itm
+mod\Pirate\Voice Lines\Japanese\p00.itm
+mod\Pirate\Voice Lines\English\p01.itm
+```
+
+Put the files directly inside each language folder. Supply all 15 names
+from the example above for a complete outfit. The launcher and F9 discover
+languages from enabled mods. A Japanese selection uses Japanese p00 and
+English p01 here. A missing translation falls back to English, then ordinary
+files in mod order. Changes affect future file opens. Restart if the game
+already cached a sound. Keep the same internal sound names across languages.
+
+A compatible motion file such as motionzP.it3 can replace the matching game
+asset. This affects every character or scene using that file while the mod
+is enabled. Preserve the skeleton and motion IDs.
+
+For dialogue and scripted scenes, supply bin\map.itm or put the complete
+decoded script in Scripts\map.itm.txt inside the mod. Use one format per
+script. The loader encodes the text at startup like a language pack. Ordinary
+readmes are ignored. Restart to reload scripts. Text packs take priority.
+Combine changes to the same script before distribution. Enabling a mod
+does not automatically bind a scene or motion to wearing its outfit.
 
 ## Languages and translations
 

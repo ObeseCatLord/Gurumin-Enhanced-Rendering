@@ -126,6 +126,48 @@ static void testPspVoiceFolders(const std::string &root) {
   updateModFiles(gurumin::ModFilesOff, mod.c_str());
 }
 
+static void testVoiceLanguage(const std::string &root) {
+  using namespace gurumin;
+  std::string mod = root + "\\localized", pack = mod + "\\Pack";
+  for (auto dir : {mod, pack, pack + "\\Voice Lines", pack + "\\Voice Lines\\Japanese",
+                   pack + "\\Voice Lines\\English", pack + "\\PSP Voices English",
+                   pack + "\\PSP Voices Japanese", pack + "\\Scripts"})
+    CreateDirectoryA(dir.c_str(), nullptr);
+  for (std::string language : {"English", "Japanese"}) {
+    writeText(pack + "\\Voice Lines\\" + language + "\\line.itm", "audio");
+    writeText(pack + "\\PSP Voices " + language + "\\pspv1331.itm", "audio");
+  }
+  writeText(pack + "\\Voice Lines\\Japanese\\map.itm", "ignore");
+  writeText(pack + "\\Voice Lines\\Japanese\\outfit.ini", "ignore");
+  writeText(pack + "\\Voice Lines\\English\\extra.itm", "fallback");
+  writeText(pack + "\\PSP Voices English\\pspv1332.itm", "fallback");
+  writeText(pack + "\\Scripts\\scene.itm.txt", "script");
+  writeText(pack + "\\Scripts\\readme.txt", "ignore");
+  mod_files::indexFolders("", mod.c_str(), "", "", PspVoiceFolder::None);
+  assert(mod_files::replacements.at("scene.itm").script == pack + "\\Scripts\\scene.itm.txt");
+  assert(!mod_files::hasReplacement("readme.itm"));
+  auto choose = [&](const char *language, PspVoiceFolder psp, const char *off = "") {
+    mod_files::updateSettings(ModFilesOn, mod.c_str(), "", off, "", psp, language);
+  };
+  choose("Japanese", PspVoiceFolder::None);
+  assert(modNameListed("Japanese", mod_files::voiceLanguages()));
+  assert(replacementPath("line.itm") == pack + "\\Voice Lines\\Japanese\\line.itm");
+  assert(replacementPath("extra.itm").find("English") != std::string::npos);
+  assert(replacementPath("pspv1331.itm").find("Japanese") != std::string::npos);
+  assert(replacementPath("pspv1332.itm").find("English") != std::string::npos);
+  assert(!mod_files::hasReplacement("map.itm") && mod_files::outfitDefinitions().empty());
+  choose("English", PspVoiceFolder::None);
+  assert(replacementPath("line.itm").find("English") != std::string::npos);
+  assert(replacementPath("pspv1331.itm").find("English") != std::string::npos);
+  choose("Japanese", PspVoiceFolder::English);
+  assert(replacementPath("line.itm").find("Japanese") != std::string::npos);
+  assert(replacementPath("pspv1331.itm").find("English") != std::string::npos);
+  choose("Japanese", PspVoiceFolder::None, "Pack");
+  assert(mod_files::voiceLanguages().empty());
+  assert(!mod_files::hasReplacement("line.itm") && !mod_files::hasReplacement("pspv1331.itm"));
+  updateModFiles(ModFilesOff, mod.c_str());
+}
+
 // Mod manager: loose files win, then mods in ModOrder, then the rest by name;
 // a switched-off mod gives no files, outfits or PSP voices.
 static void testModOrder(const std::string &root) {
@@ -298,6 +340,7 @@ int main() {
   std::string root = testFolder();
   testFolderScan(root);
   testPspVoiceFolders(root);
+  testVoiceLanguage(root);
   testModOrder(root);
   testUnreadableReplacement(root);
   testReadOnlyRedirect(root);
