@@ -121,7 +121,7 @@ def choose(copies, specified, interactive):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=PROJECT+' 1.0 patch')
+    parser = argparse.ArgumentParser(description=PROJECT+' patch')
     parser.add_argument('path', nargs='?', help='Dropped game folder, game.exe or gurumin.exe')
     parser.add_argument('--game', help='Explicit game directory instead of Steam detection')
     parser.add_argument('--action', choices=['install', 'restore', 'status'], default='install')
@@ -132,7 +132,7 @@ def main(argv=None):
     parser.add_argument('--steam-user', help='Steam account ID when active account discovery is ambiguous')
     parser.add_argument('--no-steam-settings', action='store_true', help='Advanced: configure Steam launch options manually')
     args = parser.parse_args(argv)
-    print(PROJECT+' 1.0')
+    print(PROJECT)
     try:
         if sys.version_info < (3, 9):
             raise ValueError('Python 3.9 or newer is required')

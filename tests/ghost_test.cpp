@@ -196,6 +196,32 @@ static void testPlaybackTime() {
   assert(defaults.ghostParin == GhostOff && validGhostMode(2) && !validGhostMode(3) && !validGhostMode(-1));
 }
 
+// Times that go backwards or are not numbers end the file there.
+static void testDamagedTimes() {
+  auto block = [](double first, double last, std::string &lastMap) {
+    std::vector<GhostSample> samples(2);
+    samples[0].time = first;
+    samples[1].time = last;
+    samples[0].map = samples[1].map = first < 1 ? "a" : "b";
+    return encodeGhostBlock(samples, lastMap, nullptr);
+  };
+  auto blocksKept = [&](std::initializer_list<std::pair<double, double>> times) {
+    std::vector<uint8_t> file = ghostFileHeader();
+    std::string lastMap;
+    for (auto [first, last] : times) {
+      auto bytes = block(first, last, lastMap);
+      file.insert(file.end(), bytes.begin(), bytes.end());
+    }
+    GhostRecording recording;
+    return recording.load(file, nullptr) ? recording.endTime() : -1;
+  };
+  assert(blocksKept({{0, 1}, {2, 3}, {4, 5}}) == 5);
+  assert(blocksKept({{0, 1}, {NAN, 3}, {4, 5}}) == 1);
+  assert(blocksKept({{0, 1}, {2, INFINITY}}) == 1);
+  assert(blocksKept({{0, 5}, {2, 6}}) == 5);
+  assert(blocksKept({{3, 2}}) == -1);
+}
+
 int main() {
   GhostDrawKeys keys;
   for (bool interleaved : {true, false}) {
@@ -215,6 +241,7 @@ int main() {
   testPoseBetween();
   testRecordingPlayback();
   testOversizedCompressedBlock();
+  testDamagedTimes();
   testRaceRules();
   testPlaybackTime();
   puts("Ghost recording checks passed");

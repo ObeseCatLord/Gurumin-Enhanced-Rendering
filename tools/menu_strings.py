@@ -1,6 +1,6 @@
 r"""List the menu, help and message strings built into the English game.exe, as a menus.tsv to translate.
 
-    python tools/menu_strings.py <game folder> [menus.tsv]
+    python tools/menu_strings.py <game folder, game.exe or gurumin.exe> [menus.tsv]
 
 Writes one "<English><TAB>" line per string that the game's code uses (found through the executable's relocation
 table) and that looks like text shown to the player. Fill in the translation after the tab, save as UTF-8 and
@@ -92,6 +92,20 @@ def menu_strings(game_exe):
     return strings
 
 
+def game_executable(path):
+    """The executable with the game's code: game.exe (Steam) or, without one, gurumin.exe (GOG)."""
+    if os.path.isfile(path):
+        folder, name = os.path.split(path)
+        steam = os.path.join(folder, "game.exe")
+        # Steam's gurumin.exe beside game.exe is the same program.
+        return steam if name.lower() == "gurumin.exe" and os.path.isfile(steam) else path
+    for name in ("game.exe", "gurumin.exe"):
+        executable = os.path.join(path, name)
+        if os.path.isfile(executable):
+            return executable
+    sys.exit("%s has no game.exe or gurumin.exe; give the Gurumin game folder" % path)
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -101,7 +115,7 @@ def main():
     if os.path.exists(out):
         existing = open(out, encoding="utf-8-sig").read().splitlines()
     known = {line.split("\t")[0] for line in existing if "\t" in line}
-    new = [s for s in menu_strings(os.path.join(game, "game.exe")) if s not in known]
+    new = [s for s in menu_strings(game_executable(game)) if s not in known]
     with open(out, "w", encoding="utf-8", newline="\r\n") as table:
         if not existing:
             table.write("# Gurumin menus: <English><TAB><translation>, UTF-8. Untranslated lines stay English.\n")

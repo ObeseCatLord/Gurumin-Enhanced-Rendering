@@ -203,6 +203,10 @@ A few textures use a format only the game decodes; they are exported when the
 game first loads them. Copy the ones you want into your pack and edit them
 there.
 
+The game is a 32-bit program. When less than 384 MB of its address space is
+left, further textures keep the game's own size and the log says so; use
+smaller images or fewer packs then.
+
 INI keys: `Textures` (0 off, 1 packs, 2 packs + export) and `TexturePacks`
 (pack folders by priority, comma-separated; `*` = all, alphabetical).
 `textures\README.txt` is written on the first start with the same notes.
@@ -323,6 +327,7 @@ The PSP game has three tracks the PC game lacks: `bgm16` (no note in the
 table), `bgm19` (the Potato Ruins boss theme, cut and replaced by Rocky 2)
 and `bgm37` (grave Phantom scenes). The game never plays them, but the sound
 test lists them once they are in a music pack. `tools/psp_music.py` makes them
+(in the download: `Optional installers\tools\psp_music.py`)
 from your own PSP disc image with 7-Zip and ffmpeg, as FLAC files tagged with
 the loop points from the PC game's track table:
 
@@ -447,7 +452,8 @@ the PC game's files alone.
 folder, this mod does its work: the closet unlocks and flags of the PSP map
 script, taking off an outfit that is locked, out of season or missing its
 files, the Samurai's sword and its name, and the Santa outfit's helmet rule.
-Only the outfit files are needed, for example in `mod\PSP Outfits`:
+Only the outfit files are needed, for example in `mod\PSP Outfits`. In the
+download the tool is in `Optional installers\tools`:
 
 ```
 python tools/psp_outfits_to_mod.py "Gurumin PSP Outfits ENG.zip" "<game folder>" --also "Gurumin PSP Outfits JP.zip" --with-map
@@ -508,7 +514,9 @@ A custom outfit is a look: pick it with `CostumeLook=<Number>` in
 `GuruminModern.ini`. Stats and effects follow the equipped costume, as with
 every look. A map script can also equip one with `KaguTest(20070, <Number>)`.
 Without the PSP Outfits DLL, an outfit whose `outfit.ini` or model is missing
-is taken off at the next model load, so a save never loads a missing model.
+is taken off at the next model load. That needs this mod: before you remove
+Gurumin Enhanced Rendering, put on one of the game's own costumes and save, or
+the plain game looks for a model it does not have.
 `GuruminModern.log` lists each outfit file read and why one is not used.
 
 ### Localized lines, motions and scenes
@@ -620,8 +628,12 @@ own, drawn into the game's font.
    lines with:
 
    ```
-   python tools/menu_strings.py "<game>\game.exe" menus.tsv
+   python tools/menu_strings.py "<game folder>" menus.tsv
    ```
+
+   In the download the tool is in `Optional installers\tools`. The GOG game
+   folder works too. Only these menu texts can be translated: the mod skips
+   (and logs) lines with file names or other internal texts of the game.
 
    Fill in the second column; empty lines stay English. Running the tool again
    on the same file after an update adds new lines and keeps yours. Labels in a
@@ -699,6 +711,8 @@ mod's `d3d9.dll` (`LiveSplitBlock` in `src/speedrun.hpp`).
 
 Limits: the end is when Pino's voice line starts, a moment after the final
 input that the rules name; leaderboard times still come from your video.
+With the game's *Play Voice* off, the Steam version takes the end from the
+scene script instead; on GOG the timer then does not end, so keep voices on.
 Stage clear splits and the end were found in the game's scripts and have not
 been checked through a whole run yet. The on-screen timer and LiveSplit also work in VR.
 
@@ -726,7 +740,8 @@ run*, your run time against the ghost's when it entered the same area; in
 ghost's.
 
 Runs are recorded while the speedrun timer runs (from the name entry of a new
-game), also when the timer is off or hidden as long as Ghost Parin is on. The
+game), also when the timer is off or hidden as long as Ghost Parin is on.
+Switched on in the middle of a run, it starts with the next one. The
 `speedrun` folder keeps `ghost recording.ghost` during a run,
 `ghost last run.ghost` once it ends or is abandoned, and
 `ghost best run.ghost` for the fastest finished run. A recording takes about
@@ -756,7 +771,8 @@ Under *Speedrun and progress* in More settings and in the F9 menu:
   together, time playing, enemies defeated, chests opened, damage taken, game
   overs, extra lives used, money earned and spent, areas entered and distance
   walked (outside event scenes, at an estimated 100 units a metre). They are
-  kept in `stats\play statistics.ini`; delete it to start over.
+  kept in `stats\play statistics.ini`; delete it to start over. Nothing is
+  counted while the setting is off.
 
 **F8** opens a larger panel in the middle of the screen with both (and this
 save's own play clock) until you press F8 again.

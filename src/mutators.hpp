@@ -6,7 +6,9 @@
 //   given back to her rising (+0x236c) and falling (+0x237c) speeds.
 // - One-hit kills: the hit callback's enemy health store (0x5c5f62) writes 0
 //   instead of health - damage.
-// - Damage taken: Player_TakeDamage's argument (mutator_rules.hpp).
+// - Damage taken: the final damage inside Player_TakeDamage, after the game's
+//   own rules (the Swimsuit takes 1, a guard item two thirds), just before it
+//   is shown and taken from her health; where the code differs, the argument.
 #include "actor_update.hpp"
 #include "mutator_rules.hpp"
 
@@ -70,9 +72,40 @@ static void afterActorUpdate(char *actor) {
 // Play statistics (collection.hpp) hear about each hit: health before and after.
 static void (*damageListener)(int healthBefore, int healthAfter);
 
+// Where every path of Player_TakeDamage meets with the damage in esi
+// (0x5c9d90: push 2; push esi; push 0; call), as an offset so it also holds for
+// GOG, whose copy of the function is checked before it is hooked.
+constexpr size_t FinalDamageOffset = 0x140;
+constexpr unsigned char FinalDamageCode[] = {0x6a, 0x02, 0x56, 0x6a, 0x00, 0xe8};
+static bool finalDamageHooked;
+extern "C" {
+void *guruminFinalDamageNext __asm__("guruminFinalDamageNext");
+int __cdecl guruminFinalDamage(int damage) __asm__("guruminFinalDamage");
+__attribute__((used)) int __cdecl guruminFinalDamage(int damage) {
+  return gurumin::damageTaken(damage, modernSettings.damageTaken, game<int>(PlayerHealthRva));
+}
+}
+// The code after the join calls a function at once, so only esi is in use.
+__attribute__((naked)) static void finalDamageStub() {
+  __asm__("pushl %esi\n\t"
+          "call guruminFinalDamage\n\t"
+          "addl $4, %esp\n\t"
+          "movl %eax, %esi\n\t"
+          "jmp *guruminFinalDamageNext");
+}
+static bool hookFinalDamage() {
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(TakeDamageRva)) + FinalDamageOffset;
+  return !memcmp(target, FinalDamageCode, sizeof(FinalDamageCode)) &&
+         MH_CreateHook(target, reinterpret_cast<void *>(finalDamageStub), &guruminFinalDamageNext) ==
+             MH_OK &&
+         MH_EnableHook(target) == MH_OK;
+}
+
 static int __cdecl takeDamageHook(int damage) {
   int healthBefore = game<int>(PlayerHealthRva);
-  int result = nativeTakeDamage(gurumin::damageTaken(damage, modernSettings.damageTaken, healthBefore));
+  int result = nativeTakeDamage(
+      finalDamageHooked ? damage
+                        : gurumin::damageTaken(damage, modernSettings.damageTaken, healthBefore));
   if (damageListener)
     damageListener(healthBefore, game<int>(PlayerHealthRva));
   return result;
@@ -102,6 +135,7 @@ static bool installDamageHook() {
     tried = true;
     damageHooked = hookFunction(TakeDamageRva, reinterpret_cast<void *>(takeDamageHook),
                                 reinterpret_cast<void **>(&nativeTakeDamage));
+    finalDamageHooked = damageHooked && hookFinalDamage();
   }
   return damageHooked;
 }
@@ -117,8 +151,8 @@ static void install() {
   // means another program changed it).
   killPatchUsable = !memcmp(reinterpret_cast<const void *>(gameAddress(EnemyHealthSubtractRva)),
                             SubtractDamage, sizeof(SubtractDamage));
-  log("Mutators: size hook=%d gravity hook=%d damage hook=%d one-hit patch site=%d", sizeHooked,
-      updateHooked, damageHooked, killPatchUsable);
+  log("Mutators: size hook=%d gravity hook=%d damage hook=%d (final=%d) one-hit patch site=%d", sizeHooked,
+      updateHooked, damageHooked, finalDamageHooked, killPatchUsable);
 }
 
 // Every frame, from Present.

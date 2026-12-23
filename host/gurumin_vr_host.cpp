@@ -627,6 +627,7 @@ struct Host {
   Channel channel;
   Handle gameProcess;
   bool ownsChannel = false, running = false, quit = false;
+  bool endedByRuntime = false; // the exit code HostEndedByRuntime
   XrInstance instance = XR_NULL_HANDLE;
   XrSystemId system = XR_NULL_SYSTEM_ID;
   XrSession session = XR_NULL_HANDLE;
@@ -974,9 +975,10 @@ struct Host {
           hud.releaseAcquired();
           api.check(api.EndSession(session), "xrEndSession");
           running = false;
-        } else if (state == XR_SESSION_STATE_EXITING ||
-                   state == XR_SESSION_STATE_LOSS_PENDING)
-          quit = true;
+        } else if (state == XR_SESSION_STATE_EXITING)
+          quit = endedByRuntime = true;
+        else if (state == XR_SESSION_STATE_LOSS_PENDING)
+          quit = true; // The runtime may come back: the game tries again.
       }
     }
   }
@@ -1090,12 +1092,15 @@ struct Host {
            game.eyeWidth <= MaxDimension && game.eyeHeight <= MaxDimension &&
            game.hudWidth && game.hudHeight;
   }
-  void ensureChains() {
+  // False when this runtime cannot take the game's images: the game chose its
+  // size before the runtime answered. It has saved the right one for its next
+  // start; a new host would not help.
+  bool ensureChains() {
     const auto &g = systemProperties.graphicsProperties;
     uint32_t w = std::min({game.eyeWidth, g.maxSwapchainImageWidth, viewConfiguration[0].maxImageRectWidth});
     uint32_t h = std::min({game.eyeHeight, g.maxSwapchainImageHeight, viewConfiguration[0].maxImageRectHeight});
     if (w != game.eyeWidth || h != game.eyeHeight)
-      throw std::runtime_error("Game eye size exceeds runtime limits");
+      return false;
     if (eye[0].width != w || eye[0].height != h || !eye[1].handle) {
       invalidate();
       drainGpu();
@@ -1110,17 +1115,19 @@ struct Host {
       hud.destroy();
       hud.create(api, session, game.hudWidth, game.hudHeight);
     }
+    return true;
   }
   // First-person gameplay: the palm panel's pose on the chosen hand while the
   // palm is turned up and faces the eyes, at the eyes' predicted time; the
   // game draws the HUD's palm part there.
   void locatePalm(XrTime time, Input &input) {
-    input.palmShown = 0;
+    input.palmShown = input.palmTracked = 0;
     Pose grip;
     unsigned h = game.palmHand - 1;
     if (game.palmHand < 1 || game.palmHand > 2 || !input.headValid ||
         !actions.locateGrip(api, local, time, h, grip))
       return;
+    input.palmTracked = 1;
     Pose hand = gurumin::vr::palmPanel(grip, h == 1, game.palmLiftMeters);
     hand.q = gurumin::vr::normalize(hand.q);
     // Palm turned up and facing the eyes.
@@ -1400,6 +1407,7 @@ struct Host {
                (unsigned long long)imageTimeouts, int(cachedWorld), int(cachedHud),
                int(cachedScreen));
   }
+  bool reportedSize = false;
   void run() {
     while (!quit && !api.lossPending) {
       if (WaitForSingleObject(gameProcess.h, 0) != WAIT_TIMEOUT)
@@ -1435,9 +1443,16 @@ struct Host {
       XrCompositionLayerProjection projection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
       std::array<XrCompositionLayerProjectionView, 2> projectionViews{};
       XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
-      bool published = publish(input);
-      if (published && frameState.shouldRender && gameReady()) {
-        ensureChains();
+      // When the game holds the lock the last pair is shown again; an empty
+      // frame would flash black.
+      publish(input);
+      bool sized = !quit && frameState.shouldRender && gameReady() && ensureChains();
+      if (!sized && gameReady() && frameState.shouldRender && !quit && !reportedSize) {
+        reportedSize = true;
+        log.format("Game eye size %ux%u exceeds the runtime's limits; restart the game",
+                   game.eyeWidth, game.eyeHeight);
+      }
+      if (sized) {
         // Render whenever visible (e.g. behind the SteamVR dashboard); only
         // the controls wait for input focus.
         if (validViews && input.headValid) {
@@ -1540,7 +1555,7 @@ int wmain(int argc, wchar_t **argv) {
         host.channel.shared->error = 1;
       return 1;
     }
-    return 0;
+    return host.endedByRuntime ? int(gurumin::vr::HostEndedByRuntime) : 0;
   } catch (const std::exception &) {
     return 1;
   }

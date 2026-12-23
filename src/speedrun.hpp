@@ -5,7 +5,10 @@
 // - Start: the name entry (game mode 10) confirms the name.
 // - Split: the clear point script (map.itm #Script:1129, event 8887) sends
 //   KaguTest(20040, 1887), which no other script sends; or every area change.
-// - End: Pino's "great" line (voice d03_056_) in the last cutscene.
+// - End: Pino's "great" line (voice d03_056_) in the last cutscene: its voice
+//   file opens. With the game's Play Voice off the scene skips its voice
+//   commands, so the line is then taken from the scene script's row
+//   (3ddata\gf_3c.itm: ##3307,CS2,50,11,d03_056_) as it runs. Steam only.
 #include "speedrun_rules.hpp"
 #include <atomic>
 
@@ -26,7 +29,15 @@ struct LiveSplitBlock {
 static volatile LiveSplitBlock liveSplitBlock = {
     {'G', 'u', 'r', 'u', 'm', 'i', 'n', 'L', 'i', 'v', 'e', 'S', 'p', 'l', 'i', 't'}, 1, 0, 0, 0, 0};
 
+// The scene script's argument getter (0x733400, thiscall: row, index, text out)
+// and "voices off" (0x166417c, from the sound settings).
+constexpr uintptr_t SceneArgumentRva = 0x333400, VoicesOffRva = 0x126417c;
+constexpr int VoiceFileArgument = 3;
+constexpr size_t SceneMuted = 0x3864, SceneFrames = 0x3868, SceneRunTo = 0xe6e30;
+
 using ValueCommandFn = int(__cdecl *)(int, int);
+using SceneArgumentFn = void *(__thiscall *)(char *, int, int, char *);
+static SceneArgumentFn originalSceneArgument;
 static ValueCommandFn originalValueCommand;
 static bool installed, hooksTried;
 static gurumin::SpeedrunRun run;
@@ -67,18 +78,42 @@ static void fileOpened(const char *path) {
   }
 }
 
+static void *__fastcall sceneArgumentHook(char *scene, void *, int row, int index, char *out) {
+  void *result = originalSceneArgument(scene, row, index, out);
+  // A skipped scene runs to its last frame at once, without voices: no end.
+  if (index == VoiceFileArgument && game<int>(VoicesOffRva) != 0 && gurumin::finalVoiceLine(out) &&
+      *reinterpret_cast<int *>(scene + SceneMuted) == 0 &&
+      *reinterpret_cast<int *>(scene + SceneRunTo) != *reinterpret_cast<int *>(scene + SceneFrames) - 1)
+    fileOpened(out);
+  return result;
+}
+static bool hookSceneArguments() {
+  if (game_build::gog())
+    return false; // its address there is not known
+  auto target = reinterpret_cast<unsigned char *>(gameAddress(SceneArgumentRva));
+  static const unsigned char start[] = {0x55, 0x8b, 0xec, 0x81, 0xec, 0x80, 0, 0, 0, 0x8b, 0x45, 0x08,
+                                        0x81, 0xc1, 0x30, 0x0d, 0x05, 0x00};
+  return !memcmp(target, start, sizeof(start)) &&
+         MH_CreateHook(target, reinterpret_cast<void *>(sceneArgumentHook),
+                       reinterpret_cast<void **>(&originalSceneArgument)) == MH_OK &&
+         MH_EnableHook(target) == MH_OK;
+}
+
 static std::string folder() { return mod_files::gameFolderA() + "speedrun\\"; }
 static std::string bestPath(int splitsMode) {
   return folder() + (splitsMode == gurumin::SpeedrunSplitsAreas ? "best areas.tsv" : "best stage clears.tsv");
 }
 static void writeText(const std::string &path, const std::string &text) {
-  FILE *file = fopen(path.c_str(), "wb");
-  if (!file) {
-    log("Speedrun: cannot write %s", path.c_str());
+  // Written beside the old file first: a full disk must not cost a best run.
+  std::string temporary = path + ".new";
+  FILE *file = fopen(temporary.c_str(), "wb");
+  bool written = file && fwrite(text.data(), 1, text.size(), file) == text.size();
+  written = file && fclose(file) == 0 && written;
+  if (written && MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
     return;
-  }
-  fwrite(text.data(), 1, text.size(), file);
-  fclose(file);
+  log("Speedrun: cannot write %s", path.c_str());
+  if (file)
+    DeleteFileA(temporary.c_str());
 }
 // Rewritten when the mod's text changes; the folder is the mod's own.
 static void writeGuide() {
@@ -162,8 +197,9 @@ static void install() {
   installed = clearHooked && opensWatched;
   CreateDirectoryA(folder().c_str(), nullptr);
   writeGuide();
-  log("Speedrun timer: %s (clear point hook=%d, file opens=%d)", installed ? "on" : "unavailable",
-      clearHooked, opensWatched);
+  bool sceneHooked = hookSceneArguments();
+  log("Speedrun timer: %s (clear point hook=%d, file opens=%d, end without voices=%d)",
+      installed ? "on" : "unavailable", clearHooked, opensWatched, sceneHooked);
 }
 
 // Every frame: the start, area splits, the title reset and the events the

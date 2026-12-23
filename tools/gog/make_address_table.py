@@ -14,7 +14,8 @@ from steam_to_gog import REPOSITORY  # noqa: E402
 
 # Steam code GOG does not have (the Steam on-screen keyboard); the mod skips
 # these on GOG (vr.hpp).
-STEAM_ONLY = {0x246a90, 0x22e5be, 0x1eafd8}
+# and the scene script hook that ends a speedrun with voices off (speedrun.hpp).
+STEAM_ONLY = {0x246a90, 0x22e5be, 0x1eafd8, 0x333400, 0x126417c}
 # Checked by hand: g_game fields the code reaches only through computed
 # addresses. The whole g_game block (0xb445f0, script flags at 0xf32c84) sits
 # 0x2090 lower in GOG; confirmed in game (collection tracker log).

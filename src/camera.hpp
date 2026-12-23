@@ -97,6 +97,7 @@ static void resetCameraControls(bool discardPitch = false) {
   cameraPitchScope = false;
 }
 static void __cdecl cameraInputHook(int *state) {
+  vrInputNeutral(state);
   nativeInput(state);
   vrInputOverlay(state);
   padPollFilters(state);

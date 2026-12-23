@@ -23,7 +23,8 @@ static bool interpolateMotion = true, smoothRhythm = true, borderless = true,
             diagnostics = false;
 static bool windowedDevice;
 static gurumin::ModernSettings modernSettings;
-static gurumin::SceneAA sceneAA;
+// Never destroyed: at exit its Direct3D objects' device may be gone already.
+static gurumin::SceneAA &sceneAA = *new gurumin::SceneAA;
 static void log(const char *fmt, ...) {
   if (!logFile)
     logFile = fopen("GuruminModern.log", "w");
@@ -324,7 +325,8 @@ static unsigned __fastcall shaderDrawHook(void *obj, void *, const float *model,
 struct RenderPose {
   std::vector<float> previous, current, result;
   unsigned tick = ~0u, frame = ~0u, lastSeen = 0, inputHash = 0, outputHash = 0,
-           inputs = 0, outputs = 0, samples = 0, rejected = 0, bypasses = 0;
+           inputs = 0, outputs = 0, samples = 0, rejected = 0, bypasses = 0,
+           mixedFrame = 0; // the last frame it stood for different transforms
   double stamp = 0;
 };
 static std::unordered_map<SkinKey, RenderPose, SkinHash> renderPoses;
@@ -553,6 +555,36 @@ static bool interpolateRenderMatrix(const float *a, const float *b, float alpha,
     out[i] = -out[i];
   return true;
 }
+// A matrix on the stack names no object: the next object drawn has its matrix
+// at the same address.
+static bool onThisStack(const void *p) {
+  auto tib = reinterpret_cast<const NT_TIB *>(NtCurrentTeb());
+  return p >= tib->StackLimit && p < tib->StackBase;
+}
+constexpr unsigned MixedPoseFrames = 120;
+// The smoothed world matrix of a rigid draw. One on the stack belongs to the
+// model being drawn, and is not smoothed while that model draws several with
+// it: motion would be blended between two different parts.
+static float *smoothPacked(const SkinKey &key, const float *data, unsigned n);
+static float *smoothWorld(const float *world, const float *packed) {
+  if (!onThisStack(world))
+    return smoothPacked({nullptr, world, 1}, packed, 3);
+  SkinKey key{reinterpret_cast<const float *>(modelOwner), world, 1};
+  auto known = renderPoses.find(key);
+  if (known != renderPoses.end() && known->second.mixedFrame &&
+      frames - known->second.mixedFrame < MixedPoseFrames) {
+    known->second.lastSeen = frames;
+    // Keep watching: frame and hash tell whether it still mixes.
+    unsigned hash = matrixHash(packed, 12);
+    if (known->second.frame == frames && hash != known->second.inputHash)
+      known->second.mixedFrame = frames;
+    known->second.frame = frames;
+    known->second.inputHash = hash;
+    known->second.current.clear(); // starts afresh when smoothed again
+    return nullptr;
+  }
+  return smoothPacked(key, packed, 3);
+}
 static float *smoothPacked(const SkinKey &key, const float *data, unsigned n) {
   auto &p = renderPoses[key];
   unsigned tick = game<unsigned>(0x1de47f4), h = matrixHash(data, n * 4);
@@ -574,6 +606,7 @@ static float *smoothPacked(const SkinKey &key, const float *data, unsigned n) {
     p.frame = ~0u;
   }
   if (p.frame == frames && h != p.inputHash) {
+    p.mixedFrame = frames;
     if (p.bypasses++ < 3)
       log("Different render pass key=%p/%p frame=%u", key.bones, key.model,
           frames);
@@ -843,7 +876,7 @@ world:
   if (smoothAttachment(packedWorld, attachment))
     unpackAffine(attachment, outWorld);
   else {
-    auto rendered = smoothPacked({nullptr, world, 1}, packedWorld, 3);
+    auto rendered = smoothWorld(world, packedWorld);
     if (rendered)
       unpackAffine(rendered, outWorld);
     else
@@ -1531,9 +1564,23 @@ static void paceAfterPresent(HRESULT result) {
       YieldProcessor();
   }
 }
+// Models come and go with every area; what was not drawn for a while is gone.
+static void forgetOldPoses() {
+  constexpr unsigned KeptFrames = 1200;
+  if (frames % 600)
+    return;
+  auto forget = [](auto &poseMap, auto lastFrame) {
+    for (auto it = poseMap.begin(); it != poseMap.end();)
+      it = frames - lastFrame(it->second) > KeptFrames ? poseMap.erase(it) : std::next(it);
+  };
+  forget(poses, [](const PoseProbe &p) { return p.frame; });
+  forget(renderPoses, [](const RenderPose &p) { return p.lastSeen; });
+  forget(skinBodies, [](const SkinBody &b) { return b.frame; });
+}
 static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
                                   const RECT *b, HWND w, const RGNDATA *r) {
   ++frames;
+  forgetOldPoses();
   if (supported)
     costumeLookFrame();
   if (supported && !windowSized && gameWindow &&
@@ -1544,7 +1591,7 @@ static HRESULT WINAPI presentHook(IDirect3DDevice9 *d, const RECT *a,
     if (GetMonitorInfoA(MonitorFromWindow(gameWindow, MONITOR_DEFAULTTOPRIMARY),
                         &mi)) {
       int width = outputWidth, height = outputHeight;
-      if (supersampling::chain) {
+      if (supersampling::enabled()) { // also when its chain failed: the window's size
         width = int(supersampling::windowWidth);
         height = int(supersampling::windowHeight);
       }

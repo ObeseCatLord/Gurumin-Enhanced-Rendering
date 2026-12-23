@@ -5,10 +5,11 @@
 // width its layout uses. The bitmap font then shows the character, and sharp
 // text draws it with the TrueType font.
 //
-// Font record (144 bytes, game font object at RVA 0x524d68, record table at
-// +0x238c, record index from textGlyphRecord): words 0-3 a header whose word 3
-// holds the glyph width in bits 9-13, then 17 rows of 8 bytes, 16 pixels of
-// 4-bit coverage each, the leftmost pixel in the low nibble.
+// Font record (72 words, game font object at RVA 0x524d68, record table at
+// +0x238c, record index from textGlyphRecord), as the blit (0x7a3720) reads it:
+// 17 rows of 4 words from word 0, 5 pixels of 3-bit coverage in each word, the
+// leftmost pixel in the low bits. Word 3 also holds the glyph width in bits
+// 9-13: the first row's columns 18 and 19, which no glyph reaches.
 #include "sharp_text_layout.hpp"
 #include "mod_file_rules.hpp"
 #include "unicode_text_map.hpp"
@@ -17,7 +18,7 @@
 namespace unicode_text {
 constexpr uintptr_t FontObjectRva = 0x524d68;
 constexpr unsigned FontRecordsOffset = 0x238c;
-constexpr int RecordRows = 17, RecordColumns = 16, RecordHeaderWords = 4;
+constexpr int RecordRows = 17, RecordColumns = 16;
 static std::unordered_map<unsigned, wchar_t> characters;
 // Spare codes given to letters of the language's text scripts that neither
 // Shift-JIS nor characters.tsv has (see gameBytesFor).
@@ -114,8 +115,8 @@ static std::string gameBytesFor(wchar_t c) {
 static int baselineRow(const uint16_t *records) {
   const uint16_t *letter = records + gurumin::textGlyphRecord(0x8260);
   for (int row = RecordRows - 1; row >= 0; --row)
-    for (int word = 0; word < 4; ++word)
-      if (letter[RecordHeaderWords + row * 4 + word])
+    for (int column = 0; column < RecordColumns; ++column)
+      if (gurumin::fontRecordPixel(letter, column, row))
         return row + 1;
   return 13;
 }
@@ -206,12 +207,11 @@ static bool drawIntoRecord(HDC dc, const uint32_t *pixels, uint16_t *record, wch
     int x = column - shift.x, y = row - shift.y;
     if (x < 0 || y < 0 || x >= ScratchSize || y >= ScratchSize)
       return 0;
-    return int(((pixels[y * ScratchSize + x] >> 8) & 0xff) >> 4);
+    return (int((pixels[y * ScratchSize + x] >> 8) & 0xff) * 7 + 127) / 255;
   };
-  auto rows = reinterpret_cast<uint8_t *>(record + RecordHeaderWords);
   for (int row = 0; row < RecordRows; ++row)
-    for (int pair = 0; pair < RecordColumns / 2; ++pair)
-      rows[row * 8 + pair] = uint8_t(level(pair * 2, row) | (level(pair * 2 + 1, row) << 4));
+    for (int column = 0; column < RecordColumns; ++column)
+      gurumin::setFontRecordPixel(record, column, row, level(column, row));
   return true;
 }
 // Once per font record table (the game loads it once; a new table is patched

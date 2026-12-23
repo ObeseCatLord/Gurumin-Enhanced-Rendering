@@ -354,6 +354,18 @@ static void exportAll() {
   log("Textures: export models=%u textures=%u written=%u kept=%u packed=%u (exported when shown)",
       models, unsigned(textureFiles.size()), written, kept, packed);
 }
+// An exception that leaves a thread ends the game: a damaged file or a lack of
+// memory only ends the export.
+static void exportInBackground() {
+  try {
+    exportAll();
+  } catch (const std::exception &error) {
+    log("Textures: export stopped: %s", error.what());
+    std::lock_guard<std::mutex> guard(exportLock);
+    captures.clear();
+    exportDone = true;
+  }
+}
 // Called with exportLock held.
 static bool writeLoaded(const std::string &key, int w, int h, const uint8_t *rgb,
                         const uint8_t *alpha) {
@@ -586,6 +598,22 @@ public:
   MipFilter &operator=(const MipFilter &) = delete;
 };
 
+// The game is a 32-bit program: large packs can use up its address space, and
+// then the game itself fails. Near the limit it keeps its own textures.
+constexpr DWORDLONG MemoryKeptFree = 384ull << 20;
+static bool memoryForReplacement() {
+  MEMORYSTATUSEX memory{};
+  memory.dwLength = sizeof(memory);
+  if (!GlobalMemoryStatusEx(&memory) || memory.ullAvailVirtual >= MemoryKeptFree)
+    return true;
+  static bool logged;
+  if (!logged)
+    log("Textures: only %u MB of the game's %u MB address space left; further textures keep the "
+        "game's own size", unsigned(memory.ullAvailVirtual >> 20), unsigned(memory.ullTotalVirtual >> 20));
+  logged = true;
+  return false;
+}
+
 static gurumin::OutfitColour chosenOutfitColour() {
   const auto &s = modernSettings;
   return gurumin::outfitColourFor(s.outfitColours, s.outfitHue, s.outfitSaturation, s.outfitBrightness);
@@ -597,7 +625,11 @@ static unsigned __fastcall createHook(void *self, void *, int w, int h, const ui
   created = true;
   bool alphaBuffer = uintptr_t(alpha) > 2;
   if (modernSettings.textures == 2 && w > 0 && h > 0)
-    exportLoaded(loading, w, h, rgb, alphaBuffer ? alpha : nullptr);
+    try {
+      exportLoaded(loading, w, h, rgb, alphaBuffer ? alpha : nullptr);
+    } catch (const std::bad_alloc &) {
+      log("Textures: not enough memory to export %s", loading.c_str());
+    }
   std::vector<uint8_t> recoloured;
   gurumin::OutfitColour outfitColour = chosenOutfitColour();
   if (rgb && w > 0 && h > 0 && gurumin::outfitColourChanges(outfitColour) &&
@@ -622,6 +654,8 @@ static unsigned __fastcall createHook(void *self, void *, int w, int h, const ui
   auto stock = reinterpret_cast<IDirect3DTexture9 *>(object[0]);
   auto device = game<IDirect3DDevice9 *>(Device);
   if (!device || !stock || (object[7] != 1 && object[7] != 2))
+    return result;
+  if (!memoryForReplacement())
     return result;
   int iw = 0, ih = 0;
   std::vector<uint8_t> bgra;
@@ -750,7 +784,7 @@ static void install(IDirect3DDevice9 *device) {
   log("Textures: hooks=%d,%d mode=%d max size=%d", a, b, modernSettings.textures, maxTextureSize);
   if (installed && modernSettings.textures == 2) {
     makeFolders(exportFolder);
-    std::thread(exportAll).detach();
+    std::thread(exportInBackground).detach();
   }
 }
 } // namespace textures

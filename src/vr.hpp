@@ -8,6 +8,7 @@
 #include "vr_math.hpp"
 #include <cstdlib>
 #include <cwchar>
+#include <tlhelp32.h>
 
 namespace vrconst {
 constexpr uintptr_t MainVP = 0x9a7900, AltVP = 0x9a9c00, NativeView = 0x9a9b00;
@@ -36,8 +37,7 @@ constexpr uintptr_t PadGuard = 0x1df3804; // PAD01, GUARD (dodges while moving).
 // world map (the island over the clouds, 0x231890: moya*/kumo* models).
 constexpr uintptr_t GameMode = 0x620814;
 constexpr int WorldMapMode = 15;
-constexpr uintptr_t UseGamepad = 0x1df37c8, XInputModule = 0x1e280d4,
-                    DInputDevice = 0x1e280e8;
+constexpr uintptr_t UseGamepad = 0x1df37c8;
 constexpr uintptr_t Tick = 0x1de47f4, Scene = 0xf32c78, MapName = 0x527110;
 constexpr uintptr_t MenuOpen = 0x515ec4, Device = 0x1da3540;
 } // namespace vrconst
@@ -161,6 +161,10 @@ static float vrIniFloat(const char *key, float fallback, float low, float high) 
     return fallback;
   char *end = nullptr;
   float value = std::strtof(text, &end);
+  // Installers up to 1.23.0 could write the resolution into VRPalmWidth (0.32
+  // became 1920.32) and VRDioramaHeight: such a value was never chosen.
+  if (std::abs(value) >= 480 && high < 100)
+    return fallback;
   return end != text && std::isfinite(value) ? std::clamp(value, low, high) : fallback;
 }
 static void loadVrConfig() {
@@ -238,10 +242,55 @@ static bool vrLaunchHost() {
   ++vrHostLaunches;
   return true;
 }
+// Native Windows: whether SteamVR's server runs. Proton cannot see it.
+static bool vrSteamVrRunning() {
+  HANDLE processes = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (processes == INVALID_HANDLE_VALUE)
+    return false;
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  bool found = false;
+  for (BOOL more = Process32FirstW(processes, &entry); more && !found;
+       more = Process32NextW(processes, &entry))
+    found = !_wcsicmp(entry.szExeFile, L"vrserver.exe");
+  CloseHandle(processes);
+  return found;
+}
+// After the runtime ended the VR session: starting a host at once would start
+// SteamVR again. Wait until the player closed SteamVR and started it anew.
+static bool vrEndedByRuntime() {
+  static HANDLE checked;
+  static bool ended, sawItClosed;
+  static ULONGLONG nextLook;
+  if (checked != vrHostProcess) {
+    checked = vrHostProcess;
+    DWORD code = 0;
+    ended = GetExitCodeProcess(vrHostProcess, &code) && code == gurumin::vr::HostEndedByRuntime;
+    sawItClosed = false;
+    if (ended)
+      log("VR ended by the runtime; the game goes on flat. Restart the game (on Windows, or "
+          "SteamVR) to return to VR");
+  }
+  if (!ended)
+    return false;
+  if (runningUnderWine() || GetTickCount64() < nextLook)
+    return true;
+  nextLook = GetTickCount64() + 3000;
+  bool running = vrSteamVrRunning();
+  sawItClosed = sawItClosed || !running;
+  return !(sawItClosed && running);
+}
 // A runtime started after the game (or a host that stopped) gets a new host.
 static void vrSuperviseHost() {
-  if (!vrHostProcess || WaitForSingleObject(vrHostProcess, 0) != WAIT_OBJECT_0 ||
-      GetTickCount64() - vrHostLaunchTick < 10000 || vrHostLaunches > 360)
+  if (!vrHostProcess || WaitForSingleObject(vrHostProcess, 0) != WAIT_OBJECT_0)
+    return;
+  // A host that died without signing off still counts as connected.
+  if (vrChannel.shared && vrChannel.shared->hostPid) {
+    gurumin::vr::Lock lock(vrChannel, 5);
+    if (lock)
+      vrChannel.shared->hostPid = vrChannel.shared->hostReady = 0;
+  }
+  if (vrEndedByRuntime() || GetTickCount64() - vrHostLaunchTick < 10000 || vrHostLaunches > 360)
     return;
   {
     gurumin::vr::Lock lock(vrChannel, 20);
@@ -260,6 +309,29 @@ static void vrSuperviseHost() {
     log("VR host restarted (attempt %u)", vrHostLaunches);
 }
 
+// The runtime's eye size for this and the next start; false until it is known.
+static bool vrSaveRecommendedSize() {
+  static bool saved;
+  if (saved)
+    return true;
+  auto &s = *vrChannel.shared;
+  if (!s.hostReady || !s.recommendedWidth || !s.recommendedHeight)
+    return false;
+  saved = true;
+  char text[24];
+  snprintf(text, sizeof(text), "%u", s.recommendedWidth);
+  WritePrivateProfileStringA("GuruminModern", "VREyeWidth", text, modernIni);
+  snprintf(text, sizeof(text), "%u", s.recommendedHeight);
+  WritePrivateProfileStringA("GuruminModern", "VREyeHeight", text, modernIni);
+  if (vrEyeWidth) { // the pass was sized before the runtime answered
+    auto size = gurumin::vr::fitEye({s.recommendedWidth, s.recommendedHeight},
+                                    unsigned(vrConfig.maxEye), {s.maxEyeWidth, s.maxEyeHeight});
+    if (size.width != vrEyeWidth || size.height != vrEyeHeight)
+      log("VR runtime recommends eye=%ux%u; this start renders %ux%u, the next one uses it",
+          size.width, size.height, vrEyeWidth, vrEyeHeight);
+  }
+  return true;
+}
 // Starts the channel and the host before the D3D device exists so the eye
 // size can follow the runtime's recommendation.
 static void vrStart() {
@@ -325,11 +397,7 @@ static void vrStart() {
   if (recommendedWidth && recommendedHeight) {
     width = recommendedWidth;
     height = recommendedHeight;
-    char text[24];
-    snprintf(text, sizeof(text), "%u", recommendedWidth);
-    WritePrivateProfileStringA("GuruminModern", "VREyeWidth", text, modernIni);
-    snprintf(text, sizeof(text), "%u", recommendedHeight);
-    WritePrivateProfileStringA("GuruminModern", "VREyeHeight", text, modernIni);
+    vrSaveRecommendedSize();
   } else {
     unsigned cachedWidth = GetPrivateProfileIntA("GuruminModern", "VREyeWidth", 0, modernIni);
     unsigned cachedHeight = GetPrivateProfileIntA("GuruminModern", "VREyeHeight", 0, modernIni);
@@ -378,18 +446,29 @@ static void vrReleaseImages() {
   vrImages.ready = vrImages.shared = false;
   vrImages.pending[0] = vrImages.pending[1] = false;
 }
+// The shared image handles the host should have open. When the lock is busy
+// vrPublishGameState writes them on a later frame.
+static gurumin::vr::SharedImages vrWantedImages;
+static bool vrImagesUnwritten;
+static void vrWriteImagesLocked() {
+  vrChannel.shared->images = vrWantedImages;
+  vrImagesUnwritten = false;
+}
 static void vrDeviceLost() {
   if (!vrSession)
     return;
+  vrWantedImages = {};
+  vrImagesUnwritten = true;
   if (vrChannel.shared) {
     gurumin::vr::Lock lock(vrChannel, 50);
     if (lock) {
-      vrChannel.shared->images = {};
+      vrWriteImagesLocked();
       vrChannel.shared->game.rendering = 0;
       if (vrFrameSlot >= 0 &&
           vrChannel.shared->slot[vrFrameSlot].state == gurumin::vr::SlotState::Rendering)
         vrChannel.shared->slot[vrFrameSlot].state = gurumin::vr::SlotState::Empty;
-    }
+    } else if (vrFrameSlot >= 0)
+      vrOrphanSlot = vrFrameSlot; // given back by vrPublishGameState
   }
   vrFrameSlot = -1;
   vrPassRan = vrHudRedirected = false;
@@ -457,20 +536,20 @@ static void vrDeviceCreated(IDirect3DDevice9 *d) {
   }
   vrImages.generation = ++vrGenerations;
   vrImages.ready = true;
+  vrWantedImages = {};
+  if (vrImages.shared) {
+    vrWantedImages.generation = vrImages.generation;
+    vrWantedImages.width = vrEyeWidth;
+    vrWantedImages.height = vrEyeHeight;
+    vrWantedImages.hudWidth = vrHudWidth;
+    vrWantedImages.hudHeight = vrHudHeight;
+    std::memcpy(vrWantedImages.handle, handles, sizeof(handles));
+  }
+  vrImagesUnwritten = true;
   if (vrChannel.shared) {
     gurumin::vr::Lock lock(vrChannel, 100);
-    if (lock) {
-      auto &images = vrChannel.shared->images;
-      images = {};
-      if (vrImages.shared) {
-        images.generation = vrImages.generation;
-        images.width = vrEyeWidth;
-        images.height = vrEyeHeight;
-        images.hudWidth = vrHudWidth;
-        images.hudHeight = vrHudHeight;
-        std::memcpy(images.handle, handles, sizeof(handles));
-      }
-    }
+    if (lock)
+      vrWriteImagesLocked();
   }
   log("VR images generation=%u shared=%d eye=%ux%u hud=%ux%u", vrImages.generation,
       vrImages.shared, vrEyeWidth, vrEyeHeight, vrHudWidth, vrHudHeight);
@@ -655,9 +734,14 @@ static void vrNoteHudQuad(float x0, float y0, float x1, float y1) {
     }
   }
 }
+// Without a tracked controller in that hand (a gamepad, a sleeping controller)
+// there is no palm to look at: the map and money stay on the panel.
 static bool vrHudSplit() {
+  static double tracked = -10;
+  if (vrLastRequest.input.palmTracked)
+    tracked = nowSeconds();
   return vrFaceGameplay && vrConfig.palmHud > 0 && !game<int>(vrconst::MenuOpen) &&
-         nowSeconds() - vrForeignHudTime > .4;
+         nowSeconds() - tracked < 1 && nowSeconds() - vrForeignHudTime > .4;
 }
 static void vrFacePlayerToGaze(double now) {
   bool moving = now - vrMoveTime < .2;
@@ -950,6 +1034,12 @@ static bool vrSceneRoot(void(__cdecl *native)()) {
   }
   if (!vrImages.ready)
     return false;
+  // The headset is gone (SteamVR closed): draw the scene for the window again.
+  if (!vrHostConnected()) {
+    vrHaveRequest = false;
+    vrFaceGameplay = false;
+    return false;
+  }
   vrPollFences();
   if (vrPassFrame != frames && vrFrameSlot < 0)
     vrClaim();
@@ -1550,6 +1640,7 @@ static bool vrCopyPixels(IDirect3DDevice9 *d, IDirect3DSurface9 *source,
 // CPU fallback (native Windows D3D9 cannot export shared handles).
 static bool vrPixelPath(IDirect3DDevice9 *d, unsigned slot, bool world) {
   using namespace gurumin::vr;
+  static bool announced; // the host knows the open sections
   if (!vrPixels.view[0]) {
     PixelSections sections{vrImages.generation, vrEyeWidth, vrEyeHeight, vrHudWidth,
                            vrHudHeight, 0};
@@ -1561,11 +1652,16 @@ static bool vrPixelPath(IDirect3DDevice9 *d, unsigned slot, bool world) {
       }
       return false;
     }
+    announced = false;
+  }
+  if (!announced) {
     Lock lock(vrChannel, 50);
     if (!lock)
-      return false;
-    vrChannel.shared->pixels = sections;
-    log("VR CPU image transfer enabled generation=%u", sections.generation);
+      return false; // tried again next frame
+    vrChannel.shared->pixels = {vrPixels.generation, vrPixels.width, vrPixels.height,
+                                vrPixels.hudWidth, vrPixels.hudHeight, 0};
+    announced = true;
+    log("VR CPU image transfer enabled generation=%u", vrPixels.generation);
   }
   if (!vrImages.readbackEye &&
       FAILED(d->CreateOffscreenPlainSurface(vrEyeWidth, vrEyeHeight, D3DFMT_A8R8G8B8,
@@ -1686,6 +1782,8 @@ static void vrPublishGameState() {
   gurumin::vr::Lock lock(vrChannel, 1);
   if (!lock)
     return;
+  if (vrImagesUnwritten)
+    vrWriteImagesLocked();
   auto &g = vrChannel.shared->game;
   g.tickMs = GetTickCount64();
   g.rendering = vrImages.ready;
@@ -1769,6 +1867,7 @@ static void vrBeforePresent(IDirect3DDevice9 *d) {
   if (vrHostConnected()) {
     if (!vrHostSeenTick)
       vrHostSeenTick = GetTickCount64();
+    vrSaveRecommendedSize(); // a runtime that answered after start-up
     // A pad absent at startup disables native pad polling; VR controllers
     // still need the poll to reach the game.
     game<int>(vrconst::UseGamepad) = 1;
@@ -1869,31 +1968,35 @@ static void vrAfterPresent() {
   vrLastPresentTime = now;
 }
 
+// Before the native input poll: neutral values. A pad that went to sleep makes
+// the poll return without writing, and its XInput path never writes the POV
+// hat, so last poll's VR buttons would stay down.
+static void vrInputNeutral(int *state) {
+  if (!vrSession || !state)
+    return;
+  for (int i = 0; i < 6; ++i)
+    state[i] = 0x8000;
+  state[8] = -1; // POV hat centred
+  memset(reinterpret_cast<unsigned char *>(state) + 0x30, 0, 12);
+}
 // Native input poll (RVA 0x3ae330) DIJOYSTATE: overlay VR controllers as an
 // Xbox pad, detect the both-sticks recenter chord, claim the right stick.
 static void vrInputOverlay(int *state) {
   using namespace gurumin::vr;
   if (!vrSession || !state || !vrChannel.shared)
     return;
-  Input input{};
-  bool fresh = false;
+  // While the host holds the lock the last sample stands: held buttons must
+  // not read as released for a poll.
+  static Input input;
   {
     Lock lock(vrChannel, 0);
-    if (lock) {
+    if (lock)
       input = vrChannel.shared->latest;
-      ULONGLONG now = GetTickCount64();
-      fresh = vrHostConnected() && input.focused && now >= input.tickMs &&
-              now - input.tickMs < 200;
-    }
   }
+  ULONGLONG now = GetTickCount64();
+  bool fresh = vrHostConnected() && input.focused && now >= input.tickMs &&
+               now - input.tickMs < 200;
   auto *bytes = reinterpret_cast<unsigned char *>(state) + 0x30;
-  // Without a native pad nothing refreshes the array: start from neutral.
-  if (!game<int>(vrconst::XInputModule) && !game<void *>(vrconst::DInputDevice)) {
-    for (int i = 0; i < 6; ++i)
-      state[i] = 0x8000;
-    state[8] = -1; // POV hat centred
-    memset(bytes, 0, 12);
-  }
   float px = (state[3] - 0x8000) / 32767.f, py = -(state[4] - 0x8000) / 32767.f;
   float length = std::hypot(px, py);
   if (length > .25f && std::isfinite(length)) {

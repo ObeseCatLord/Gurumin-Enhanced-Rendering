@@ -106,7 +106,7 @@ inline bool musicSmplLoop(const uint8_t *chunk, size_t size, MusicLoop &loop) {
 inline MusicLoop musicTagLoop(const uint8_t *data, size_t size) {
   MusicLoop loop;
   long long start = musicTagNumber(data, size, "LOOPSTART");
-  if (start < 0)
+  if (start < 0 || start >= MusicEndOfTrack)
     return loop;
   long long end = musicTagNumber(data, size, "LOOPEND");
   long long length = musicTagNumber(data, size, "LOOPLENGTH");
@@ -120,6 +120,40 @@ inline MusicLoop musicTagLoop(const uint8_t *data, size_t size) {
 // The game counts music positions in 44.1 kHz samples (the rate of its .de2 files).
 constexpr int GameMusicRate = 44100;
 
+inline int plausibleMusicRate(uint32_t rate) {
+  return rate >= 1000 && rate <= 384000 ? static_cast<int>(rate) : 0;
+}
+// A WAV file's sample rate (0: not a WAV file the game can play) and its smpl
+// loop, whatever comes before them. `read(offset, buffer, bytes)` reads part
+// of the file and says whether it was all there.
+template <class Read> int scanMusicWav(uint64_t fileSize, Read read, MusicLoop &loop) {
+  uint8_t header[16];
+  if (fileSize < 12 || !read(uint64_t(0), header, size_t(12)) || memcmp(header, "RIFF", 4) ||
+      memcmp(header + 8, "WAVE", 4))
+    return 0;
+  int rate = 0;
+  auto u32 = [](const uint8_t *p) {
+    return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+  };
+  for (uint64_t at = 12; at + 8 <= fileSize;) {
+    if (!read(at, header, size_t(8)))
+      break;
+    uint32_t length = u32(header + 4);
+    bool format = !memcmp(header, "fmt ", 4), sampler = !memcmp(header, "smpl", 4);
+    if (format && length >= 16 && !rate) {
+      if (!read(at + 8, header, size_t(16)))
+        break;
+      rate = plausibleMusicRate(u32(header + 4));
+    } else if (sampler && !loop.tagged) {
+      uint8_t body[36 + 24];
+      if (length >= sizeof(body) && read(at + 8, body, sizeof(body)))
+        musicSmplLoop(body, sizeof(body), loop);
+    }
+    at += 8 + uint64_t(length) + (length & 1);
+  }
+  return rate;
+}
+
 // The sample rate of a WAV or MP3 file from its first bytes; 0 when unknown.
 inline int musicSampleRate(const uint8_t *data, size_t size) {
   auto u32 = [&](size_t at) {
@@ -127,11 +161,12 @@ inline int musicSampleRate(const uint8_t *data, size_t size) {
                                  static_cast<uint32_t>(data[at + 3]) << 24);
   };
   if (size >= 12 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WAVE", 4)) {
-    for (size_t at = 12; at + 16 <= size;) {
-      uint32_t length = u32(at + 4);
+    // 64-bit: a damaged length near 4 GB must not wrap round to this chunk.
+    for (uint64_t at = 12; at + 16 <= size;) {
+      uint32_t length = u32(size_t(at) + 4);
       if (!memcmp(data + at, "fmt ", 4))
-        return at + 16 <= size ? static_cast<int>(u32(at + 12)) : 0;
-      at += 8 + length + (length & 1);
+        return plausibleMusicRate(u32(size_t(at) + 12));
+      at += 8 + uint64_t(length) + (length & 1);
     }
     return 0;
   }

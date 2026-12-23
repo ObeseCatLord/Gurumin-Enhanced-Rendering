@@ -35,7 +35,8 @@ static void vrDeviceLost();
 static bool vrSceneRoot(void (__cdecl *native)());
 // Moves the native camera (view build at 0x1a992a) to the VR head.
 static bool vrCullingPose(float *eye, float *target);
-static void vrInputOverlay(int *state);
+static void vrInputNeutral(int *state); // before the native poll
+static void vrInputOverlay(int *state); // after it
 static int vrFadeDepth, vrBarDepth; // Native fullscreen fade / cinematic bars.
 static HRESULT vrFadeEyes(IDirect3DDevice9 *, D3DPRIMITIVETYPE, UINT, const void *, UINT);
 static IDirect3DSurface9 *vrRedirectTarget(DWORD index, IDirect3DSurface9 *target);

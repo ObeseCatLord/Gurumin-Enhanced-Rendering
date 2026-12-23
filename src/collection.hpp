@@ -38,6 +38,7 @@ static std::vector<gurumin::Chest> chests;
 static int chestsFromRows = -1;
 static double areaEnteredAt = -100;
 static bool areaEntryPending;
+static bool statsRunning; // counted in the last frame too
 // GURUMIN_SHOW_PROGRESS (testing aid): start with the F8 panel shown.
 static bool progressShown = getenv("GURUMIN_SHOW_PROGRESS") != nullptr, progressKeyDown;
 static bool havePosition;
@@ -73,11 +74,13 @@ static std::string mapName() {
 }
 
 static int __cdecl enemyDefeatHook(int index) {
-  if (index > 0 && gurumin::freshDefeat(game<int>(CharPhaseRva, size_t(index) * 4)))
+  if (modernSettings.playStatistics && index > 0 && gurumin::freshDefeat(game<int>(CharPhaseRva, size_t(index) * 4)))
     ++stats.enemiesDefeated;
   return nativeEnemyDefeat(index);
 }
 static void heardDamage(int healthBefore, int healthAfter) {
+  if (!modernSettings.playStatistics)
+    return;
   auto outcome = gurumin::damageOutcome(healthBefore, healthAfter);
   stats.damageTaken += outcome.damage;
   stats.gameOvers += outcome.gameOver;
@@ -177,9 +180,14 @@ static void updateStats(double now, int mode, const std::string &map,
     loadStats();
   if (!statsHooksTried)
     installStatsHooks();
+  // Switched on just now: what changed while it was off does not count.
+  bool resumed = !statsRunning;
+  statsRunning = true;
+  if (resumed)
+    lastFrameAt = 0;
   bool playing = mode == PlayMode && !map.empty();
-  bool sameArea = playing && lastMode == PlayMode && map == lastMap;
-  if (playing && lastMode == PlayMode && map != lastMap && !lastMap.empty())
+  bool sameArea = !resumed && playing && lastMode == PlayMode && map == lastMap;
+  if (!resumed && playing && lastMode == PlayMode && map != lastMap && !lastMap.empty())
     ++stats.areasEntered;
   if (playing && lastFrameAt > 0 && now > lastFrameAt)
     stats.secondsPlayed += std::min(now - lastFrameAt, 0.25);
@@ -296,9 +304,11 @@ static void processExit() {
 static void frame(IDirect3DDevice9 *device, bool drawPanels) {
   bool trackerOn = modernSettings.collectionTracker != gurumin::CollectionOff;
   bool statsOn = modernSettings.playStatistics != 0;
+  if (statsRunning && !statsOn) {
+    statsRunning = false;
+    saveStats();
+  }
   if (!supported || (!trackerOn && !statsOn)) {
-    if (statsLoaded)
-      saveStats();
     progressShown = false;
     return;
   }

@@ -60,9 +60,10 @@ struct Replacement {
   bool announced = false;
   bool pspVoice = false; // from a PSP voice folder
   std::string script;    // a text script, encoded into `path` (the temporary folder)
+  unsigned priority = 0; // its place in searchedFolders, the first wins
 };
 static std::map<std::string, Replacement> replacements; // modFileKey -> file
-static std::vector<std::string> folderPaths;            // absolute, by priority
+static unsigned indexingPriority;
 // What is searched, by priority: a mod folder's own files, then its mods
 // (sub-folders) in the mod manager's order, switched-off mods left out.
 struct SearchedFolder {
@@ -111,6 +112,54 @@ static std::string gameFolderA() {
   slash[1] = 0;
   return path;
 }
+static std::wstring widePath(const std::string &path) {
+  wchar_t text[MAX_PATH * 2];
+  if (!MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, text, MAX_PATH * 2))
+    return {};
+  return text;
+}
+struct FolderEntry {
+  std::string name;
+  DWORD attributes;
+};
+// What a folder holds, without "." and "..". The game opens files by names in
+// the system's code page; a name with other characters (a Japanese folder on
+// an English system) would come back from the narrow Windows calls with "?" in
+// it and never open. A folder is then used under its short name, if it has one.
+static std::vector<FolderEntry> listFolder(const std::string &folder) {
+  std::vector<FolderEntry> entries;
+  WIN32_FIND_DATAW found;
+  HANDLE search = FindFirstFileW((widePath(folder) + L"\\*").c_str(), &found);
+  if (search == INVALID_HANDLE_VALUE)
+    return entries;
+  auto narrowName = [](const wchar_t *wide, std::string &name) {
+    char text[MAX_PATH * 4] = {};
+    BOOL lost = FALSE;
+    bool utf8 = GetACP() == CP_UTF8; // takes no flags and loses nothing
+    int n = WideCharToMultiByte(CP_ACP, utf8 ? 0 : WC_NO_BEST_FIT_CHARS, wide, -1, text, sizeof(text),
+                                nullptr, utf8 ? nullptr : &lost);
+    name = text;
+    return n > 1 && !lost;
+  };
+  do {
+    if (!wcscmp(found.cFileName, L".") || !wcscmp(found.cFileName, L".."))
+      continue;
+    bool isFolder = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    std::string name, shortName;
+    if (!narrowName(found.cFileName, name)) {
+      if (!isFolder || !found.cAlternateFileName[0] || !narrowName(found.cAlternateFileName, shortName)) {
+        if (isFolder || !gurumin::modFileIgnored(name))
+          log("Mod files: %s\\%s is not used, its name has characters this system's code page lacks; "
+              "rename it", folder.c_str(), name.c_str());
+        continue;
+      }
+      name = shortName;
+    }
+    entries.push_back({name, found.dwFileAttributes});
+  } while (FindNextFileW(search, &found));
+  FindClose(search);
+  return entries;
+}
 static void noteVoiceLanguage(const std::string &name) {
   if (gurumin::validLanguageName(name.c_str()) && !gurumin::isGameLanguage(name.c_str()) &&
       !gurumin::modNameListed(name, modLanguages))
@@ -127,28 +176,22 @@ static std::vector<std::string> voiceLanguages() {
 static void indexFolder(const std::string &folder, const std::string &root, int depth,
                         unsigned &count, gurumin::PspVoiceFolder voices, bool insideVoices,
                         bool withSubFolders = true, bool lines = false) {
-  WIN32_FIND_DATAA found;
-  HANDLE search = FindFirstFileA((folder + "\\*").c_str(), &found);
-  if (search == INVALID_HANDLE_VALUE)
-    return;
   bool voicesOnly = voices != gurumin::PspVoiceFolder::None;
-  do {
-    std::string name = found.cFileName;
-    if (name == "." || name == "..")
-      continue;
+  for (const FolderEntry &found : listFolder(folder)) {
+    const std::string &name = found.name;
     std::string path = folder + "\\" + name;
-    if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+    if (found.attributes & FILE_ATTRIBUTE_DIRECTORY) {
       if (!withSubFolders)
         continue;
       gurumin::PspVoiceFolder kind = gurumin::pspVoiceFolder(name);
       if (depth == 1 && !_stricmp(name.c_str(), "Voice Lines"))
         continue; // indexed separately by language, never as ordinary files
       if (!voicesOnly && kind == gurumin::PspVoiceFolder::Japanese &&
-          !(found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+          !(found.attributes & FILE_ATTRIBUTE_REPARSE_POINT))
         noteVoiceLanguage("Japanese");
       if (name[0] == '.' || (kind != gurumin::PspVoiceFolder::None && kind != voices))
         continue;
-      if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+      if (found.attributes & FILE_ATTRIBUTE_REPARSE_POINT)
         log("Mod files: %s is a linked folder, not searched", path.c_str());
       else if (depth >= MaxFolderDepth)
         log("Mod files: %s is more than %d folders deep, not searched", path.c_str(),
@@ -159,7 +202,7 @@ static void indexFolder(const std::string &folder, const std::string &root, int 
       continue;
     }
     if (lines && (!gurumin::endsWithNoCase(name, ".itm") || !_stricmp(name.c_str(), "map.itm") ||
-                  !_stricmp(name.c_str(), "sound.itm") || (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)))
+                  !_stricmp(name.c_str(), "sound.itm") || (found.attributes & FILE_ATTRIBUTE_REPARSE_POINT)))
       continue;
     if (voicesOnly && !insideVoices)
       continue;
@@ -192,29 +235,24 @@ static void indexFolder(const std::string &folder, const std::string &root, int 
     entry.script = scriptKey.empty() ? "" : path;
     entry.path = path;
     entry.folder = root;
+    entry.priority = indexingPriority;
     entry.check = gurumin::modFileCheckFor(key);
     entry.pspVoice = voicesOnly;
     ++count;
-  } while (FindNextFileA(search, &found));
-  FindClose(search);
+  }
 }
 // The mods in a mod folder: its sub-folders, except hidden and linked ones.
 static std::vector<std::string> modsIn(const std::string &root) {
   std::vector<std::string> names;
-  WIN32_FIND_DATAA found;
-  HANDLE search = FindFirstFileA((root + "\\*").c_str(), &found);
-  if (search == INVALID_HANDLE_VALUE)
-    return names;
-  do {
-    std::string name = found.cFileName;
-    if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || name[0] == '.')
+  for (const FolderEntry &found : listFolder(root)) {
+    const std::string &name = found.name;
+    if (!(found.attributes & FILE_ATTRIBUTE_DIRECTORY) || name[0] == '.')
       continue;
-    if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+    if (found.attributes & FILE_ATTRIBUTE_REPARSE_POINT)
       log("Mod files: %s\\%s is a linked folder, not searched", root.c_str(), name.c_str());
     else
       names.push_back(name);
-  } while (FindNextFileA(search, &found));
-  FindClose(search);
+  }
   return names;
 }
 static void addSearchedFolders(const std::string &root, bool managed, const char *modOrder,
@@ -294,7 +332,6 @@ static unsigned indexPspVoices(gurumin::PspVoiceFolder voices) {
 static void indexFolders(const std::string &languageList, const char *modList, const char *modOrder,
                          const char *modsOff, gurumin::PspVoiceFolder voices) {
   replacements.clear();
-  folderPaths.clear();
   searchedFolders.clear();
   outfitFiles.clear();
   std::string game = gameFolderA();
@@ -304,7 +341,6 @@ static void indexFolders(const std::string &languageList, const char *modList, c
       DWORD attributes = GetFileAttributesA(root.c_str());
       if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
         continue;
-      folderPaths.push_back(root);
       addSearchedFolders(root, managed, modOrder, modsOff);
     }
   bool follow = voices == gurumin::PspVoiceFolder::None;
@@ -314,6 +350,7 @@ static void indexFolders(const std::string &languageList, const char *modList, c
   unsigned voiceFiles = follow ? 0 : indexPspVoices(voices);
   for (const SearchedFolder &folder : searchedFolders) {
     unsigned count = 0;
+    indexingPriority = unsigned(&folder - searchedFolders.data());
     indexSearchedFolder(folder, count, gurumin::PspVoiceFolder::None);
     if (count || folder.withSubFolders)
       log("Mod files: %u replacement file(s) in %s", count, folder.path.c_str());
@@ -528,12 +565,6 @@ static bool inGameFolder(const char *path) {
 static std::string ansiPath(LPCWSTR path) {
   char text[MAX_PATH * 2];
   if (!path || !WideCharToMultiByte(CP_ACP, 0, path, -1, text, sizeof(text), nullptr, nullptr))
-    return {};
-  return text;
-}
-static std::wstring widePath(const std::string &path) {
-  wchar_t text[MAX_PATH * 2];
-  if (!MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, text, MAX_PATH * 2))
     return {};
   return text;
 }
@@ -836,17 +867,17 @@ static bool hasReplacement(const char *name) {
   return modFilesOn() && replacements.count(gurumin::modFileKey(name));
 }
 // The music file for a game track ("bgm05" -> ...\bgm05.ogg), or "" for the
-// game's own. The first mod folder wins; within a folder .ogg, then .mp3, .wav.
+// game's own. The first mod wins; within a mod the order of MusicExtensions.
 static std::string musicReplacement(const std::string &track) {
   LockedState locked;
   if (!modFilesOn() || replacements.empty())
     return {};
-  for (const std::string &folder : folderPaths)
-    for (const char *extension : gurumin::MusicExtensions) {
-      auto found = replacements.find(track + extension);
-      if (found != replacements.end() && found->second.folder == folder)
-        return found->second.path;
-    }
-  return {};
+  const Replacement *best = nullptr;
+  for (const char *extension : gurumin::MusicExtensions) {
+    auto found = replacements.find(track + extension);
+    if (found != replacements.end() && (!best || found->second.priority < best->priority))
+      best = &found->second;
+  }
+  return best ? best->path : std::string();
 }
 } // namespace mod_files

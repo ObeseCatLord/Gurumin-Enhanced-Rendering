@@ -42,6 +42,15 @@ inline int textGlyphWidth(unsigned code, int stored, int digitWidth) {
 }
 // Index of the 144-byte font record for `code`, as the blit computes it, with
 // its fallback for codes outside the table.
+// One pixel (0-7) of a font record: rows of 4 words, 5 pixels of 3 bits each.
+inline int fontRecordPixel(const uint16_t *record, int column, int row) {
+  return (record[row * 4 + column / 5] >> (column % 5 * 3)) & 7;
+}
+inline void setFontRecordPixel(uint16_t *record, int column, int row, int value) {
+  uint16_t &word = record[row * 4 + column / 5];
+  int shift = column % 5 * 3;
+  word = uint16_t((word & ~(7 << shift)) | (value << shift));
+}
 inline int textGlyphRecord(unsigned code) {
   int words = (code < 0xe040 ? int(code) - 0x8141 : int(code) - 0x4043) * 0x48;
   if (words < 0 || words > 0x108840)

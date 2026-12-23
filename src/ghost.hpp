@@ -75,9 +75,17 @@ static std::string othersFolder() { return folder() + "ghosts\\"; }
 static bool fileExists(const std::string &path) {
   return GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
+static bool outOfMemory; // the last loadRecording failed for lack of memory
 static bool loadRecording(const std::string &path, gurumin::GhostRecording &recording) {
-  auto bytes = textures::readFile(std::wstring(path.begin(), path.end()));
-  return !bytes.empty() && recording.load(std::move(bytes), decompress);
+  outOfMemory = false;
+  try {
+    auto bytes = textures::readFile(std::wstring(path.begin(), path.end()));
+    return !bytes.empty() && recording.load(std::move(bytes), decompress);
+  } catch (const std::bad_alloc &) {
+    outOfMemory = true;
+    log("Ghost: not enough memory for %s", path.c_str());
+    return false;
+  }
 }
 
 // Testing aid: GURUMIN_GHOST_DELAY=<seconds> replays Parin from that long ago,
@@ -99,6 +107,7 @@ static std::vector<GhostMatrix> palette;
 
 // --- Recording
 static FILE *recordingFile;
+static bool recordingFailed; // a write failed (disk full): the file has a gap
 static std::vector<GhostSample> block;
 static std::string lastWrittenMap;
 static double nextSampleTime;
@@ -302,17 +311,23 @@ static void writeBlock() {
     return;
   auto bytes = gurumin::encodeGhostBlock(block, lastWrittenMap, compress);
   block.clear();
-  if (recordingFile) {
-    fwrite(bytes.data(), 1, bytes.size(), recordingFile);
-    fflush(recordingFile);
+  if (recordingFile && !recordingFailed &&
+      (fwrite(bytes.data(), 1, bytes.size(), recordingFile) != bytes.size() ||
+       fflush(recordingFile) != 0)) {
+    recordingFailed = true;
+    log("Ghost: cannot write the recording (disk full?); this run is not kept");
   }
 }
 static void finishRecording(bool finished) {
   if (!recordingFile)
     return;
   writeBlock();
-  fclose(recordingFile);
+  recordingFailed = fclose(recordingFile) != 0 || recordingFailed;
   recordingFile = nullptr;
+  if (recordingFailed) { // the last and best runs stay as they are
+    DeleteFileA(recordingPath().c_str());
+    return;
+  }
   MoveFileExA(recordingPath().c_str(), lastRunPath().c_str(), MOVEFILE_REPLACE_EXISTING);
   log("Ghost: run recorded (%s)", finished ? "finished" : "not finished");
   if (!finished)
@@ -320,9 +335,18 @@ static void finishRecording(bool finished) {
   gurumin::GhostRecording latest, best;
   bool haveLatest = loadRecording(lastRunPath(), latest);
   bool haveBest = loadRecording(bestRunPath(), best);
+  if (!haveBest && outOfMemory)
+    return; // unknown, so the best run stays
   if (haveLatest && (!haveBest || latest.endTime() < best.endTime())) {
-    CopyFileA(lastRunPath().c_str(), bestRunPath().c_str(), FALSE);
-    log("Ghost: new best run kept (%.1f s)", latest.endTime());
+    // Copied beside the old best run first, so a failed copy never costs it.
+    std::string copy = bestRunPath() + ".new";
+    if (CopyFileA(lastRunPath().c_str(), copy.c_str(), FALSE) &&
+        MoveFileExA(copy.c_str(), bestRunPath().c_str(), MOVEFILE_REPLACE_EXISTING))
+      log("Ghost: new best run kept (%.1f s)", latest.endTime());
+    else {
+      log("Ghost: cannot save the best run (error %lu)", (unsigned long)GetLastError());
+      DeleteFileA(copy.c_str());
+    }
   }
 }
 static void startRecording() {
@@ -347,9 +371,10 @@ static void startRecording() {
   }
   log("Ghost: run started, racing %s", havePlayback ? playbackName.c_str() : "nothing yet");
   recordingFile = fopen(recordingPath().c_str(), "wb");
+  recordingFailed = false;
   if (recordingFile) {
     auto header = gurumin::ghostFileHeader();
-    fwrite(header.data(), 1, header.size(), recordingFile);
+    recordingFailed = fwrite(header.data(), 1, header.size(), recordingFile) != header.size();
   }
   block.clear();
   lastWrittenMap.clear();
@@ -430,6 +455,11 @@ static void takeSample(double now) {
 static void frame(IDirect3DDevice9 *device, bool drawPanels) {
   if (!enabled()) {
     finishRecording(false);
+    // Switched on in the middle of a run, the ghost waits for the next one: a
+    // recording without the run's start would look like a very fast run.
+    havePlayback = false;
+    lastRunNumber = speedrun::liveSplitBlock.runNumber;
+    lastRunState = speedrun::liveSplitBlock.state;
     return;
   }
   if (!installedLogged) {

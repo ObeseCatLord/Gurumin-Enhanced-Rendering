@@ -119,9 +119,19 @@ static void __fastcall openHook(void *player, void *, const char *path) {
   log("HD movies: %s is HD x%d (%dx%d)", path ? path : "?", scale, hdMovie.width, hdMovie.height);
 }
 static int __fastcall drawToTextureHook(void *player, void *, MovieTexture *target, int secondPalette) {
-  if (hdMovie.player != player || !target || !swapInHdTexture(target, hdMovie.scale)) {
+  if (hdMovie.player != player || !target) {
     restoreMovieTexture();
     return originalDrawToTexture(player, target, secondPalette);
+  }
+  // Without the HD texture (out of memory) the game's own texture shows the
+  // part of the frame that fits. The frame is copied by its real width in any
+  // case: with the reported one its rows would come apart.
+  if (!swapInHdTexture(target, hdMovie.scale)) {
+    restoreMovieTexture();
+    static bool logged;
+    if (!logged)
+      log("HD movies: no texture for x%d; the movie is shown cropped", hdMovie.scale);
+    logged = true;
   }
   short width = movieWidth(player), height = movieHeight(player);
   movieWidth(player) = short(hdMovie.width);

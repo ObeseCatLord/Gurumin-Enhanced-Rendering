@@ -1576,3 +1576,24 @@ tests/mod_files_test.cpp gained a PSP voice folder test and passes.
 - Checked: panel and flag reads in town with GURUMIN_RANK_METER_DEMO (Steam
   and GOG; GOG addresses from the generator, 43/176/107/8 references agree,
   the model array "weak" by neighbours). Not yet seen in a real dungeon run.
+
+2026-12-22 Whole-code review, addresses and formats found:
+- Font record (ddfont8.dat, 72 words, blit 0x7a3720): 17 rows of 4 words from
+  word 0, 5 pixels of 3-bit coverage a word, leftmost pixel in the low bits;
+  word 3 bits 9-13 are the width. The older "4-word header + 4-bit rows"
+  reading was wrong. Checked by rendering records of the real file.
+- Player AnimModel is 0x1087ff0 (mutators::PlayerActorRva); the rank meter's
+  0x10883f0 pointed 0x400 into it.
+- Player_TakeDamage: both paths join at +0x140 (0x5c9d90, push 2; push esi;
+  push 0; call) with the final damage in esi and no other live volatile
+  register. The damage setting is applied there, after the Swimsuit and guard
+  rules; the bytes are checked at run time, else the argument is scaled.
+- Play Voice off (0x166417c != 0): scene command CS2 (0x70c120 near 0x70e2ea)
+  skips the voice file, so the speedrun never saw d03_056_. The scene script's
+  argument getter 0x733400 (thiscall row, index, out) sees the row
+  ##3307,CS2,50,11,d03_056_ of gf_3c.itm; +0x3864 muted, +0x3868 frame count,
+  +0xe6e30 frame to run to (skipping). No GOG address yet.
+- Rigid draws with the world matrix on the stack share one address between
+  models: keyed by the model, and not smoothed while it has several matrices.
+- WAV chunk sizes near 4 GB wrapped 32-bit offsets: endless loop (seen in Wine).
+- Not checked in game or headset, on native Windows, a Steam Frame or GOG.

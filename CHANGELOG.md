@@ -1,5 +1,58 @@
 # Changelog
 
+## Unreleased
+
+**VR**
+
+- Gamepad input no longer sticks to, or fights with, the VR controllers.
+- First person: without a tracked controller the map and money stay on the HUD
+  panel instead of disappearing.
+- Closing VR from SteamVR no longer starts SteamVR again. The game goes on
+  flat. A VR helper that stops unexpectedly is noticed at once.
+- An eye size too large for the runtime no longer restarts the VR helper over
+  and over. The right size is used at the next start.
+- Short lock misses no longer flash black or lose the shared images.
+
+**Settings, mods and languages**
+
+- The installer no longer writes the resolution into `VRPalmWidth` and
+  `VRDioramaHeight`. Values damaged that way are ignored.
+- *Reset* keeps the settings the launcher does not show (camera speeds, zoom
+  keys, texture packs, mod order) and leaves VR on for the Steam Frame.
+- Long mod lists are no longer cut in the middle of a name (8 times the room).
+- A language or ghost whose files are missing stays selected in More settings.
+- Changing mods in the launcher reloads outfits. Folder and file names that the
+  system's code page lacks no longer become unusable paths. Saves, `.tsv` and
+  `.ghost` files in a mod are ignored.
+- With one track in several formats, the first mod always wins.
+- `menus.tsv` lines that are not menu texts are skipped. Translating them could
+  break the game.
+- Letters added to the game's own font are drawn correctly.
+- A damaged WAV file no longer freezes the game.
+
+**Gameplay extras**
+
+- Speedrun timer: the run now also ends with the game's voices off (Steam).
+  Best times and ghosts survive a full disk or a crash while saving.
+- Switching Ghost Parin on in the middle of a run no longer records a false
+  best run. Damaged ghost files are read up to the damage.
+- Play statistics count only while they are switched on.
+- Damage settings apply after the game's own rules, so *one hit* also works
+  with the Swimsuit and guard items.
+
+**Graphics**
+
+- Models made of several parts no longer jitter with smooth motion.
+- Memory use stays level in long sessions, and large texture packs stop loading
+  before the 32-bit game runs out of memory.
+- A failed texture export or HD movie texture no longer ends the game or
+  scrambles the picture. Exiting with FXAA on is safe.
+
+**Tools**
+
+- `menu_strings.py` and `psp_outfits_to_mod.py` accept the GOG game folder, and
+  the download includes `psp_music.py`.
+
 ## 1.23.0 — 2026-12-16
 
 - **Outfit voices.** Combine English and Japanese PSP downloads in one mod.

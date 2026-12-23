@@ -121,6 +121,10 @@ static void apply(const char *language) {
   auto table = gurumin::parseMenuTable(contents, error);
   int translated = 0, sites = 0;
   for (const auto &line : table) {
+    if (!gurumin::menuTextShown(line.english)) {
+      log("Menus: \"%s\" is not a menu text; line skipped", line.english.c_str());
+      continue;
+    }
     std::wstring missing;
     std::string text = gurumin::menuGameText(line.translation, shiftJisCode, missing);
     if (!missing.empty())

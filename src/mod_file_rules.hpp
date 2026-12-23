@@ -128,6 +128,24 @@ inline std::string joinModNames(const std::vector<std::string> &names) {
     list += (list.empty() ? "" : std::string(1, ModNameSeparator)) + name;
   return list;
 }
+// As much of a list as fits a setting of `capacity` bytes, cut between names.
+inline std::string fitModNames(const std::string &list, size_t capacity) {
+  if (list.size() < capacity)
+    return list;
+  size_t end = list.rfind(ModNameSeparator, capacity - 1);
+  return end == std::string::npos ? std::string() : list.substr(0, end);
+}
+// The bytes of `text` without a UTF-8 character cut off at its end.
+inline size_t wholeUtf8Length(const char *text, size_t size) {
+  size_t lead = size;
+  while (lead > 0 && size - lead < 4 && (uint8_t(text[lead - 1]) & 0xc0) == 0x80)
+    --lead;
+  if (lead == 0 || size - lead >= 4)
+    return size;
+  uint8_t first = uint8_t(text[lead - 1]);
+  size_t needed = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1;
+  return size - (lead - 1) < needed ? lead - 1 : size;
+}
 inline bool modNameListed(const std::string &name, const std::vector<std::string> &list) {
   for (const std::string &listed : list)
     if (sameNoCase(listed.c_str(), name.c_str()))
@@ -165,12 +183,14 @@ inline bool modFolderAbsolute(const std::string &folder) {
 
 // Notes and readmes that come with a mod, hidden files and folders such as
 // .cache, images (no game file is a PNG or JPEG: mod folder images are
-// texture-pack textures instead, see textures.hpp) and programs and logs,
-// which are never game data.
+// texture-pack textures instead, see textures.hpp), programs and logs, tables
+// of the mod itself, and saves and ghosts someone packed by mistake (a .sav
+// here would hide the player's own save).
 inline bool modFileIgnored(const std::string &name) {
   if (name.empty() || name[0] == '.')
     return true;
-  for (const char *ext : {".txt", ".ini", ".md", ".png", ".jpg", ".jpeg", ".dll", ".exe", ".log"})
+  for (const char *ext : {".txt", ".ini", ".md", ".png", ".jpg", ".jpeg", ".dll", ".exe", ".log",
+                          ".sav", ".tsv", ".ghost"})
     if (endsWithNoCase(name, ext))
       return true;
   return false;

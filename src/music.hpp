@@ -57,41 +57,39 @@ static std::vector<uint8_t> readHead(FILE *file, size_t bytes) {
   data.resize(fread(data.data(), 1, bytes, file));
   return data;
 }
-static uint32_t littleEndian32(const uint8_t *p) {
-  return static_cast<uint32_t>(p[0] | p[1] << 8 | p[2] << 16 | static_cast<uint32_t>(p[3]) << 24);
-}
-// Walks a RIFF/WAVE file's chunks for 'smpl'.
-static bool readWavLoop(FILE *file, gurumin::MusicLoop &loop) {
-  uint8_t header[12];
-  if (fseek(file, 0, SEEK_SET) || fread(header, 1, 12, file) != 12 || memcmp(header, "RIFF", 4) ||
-      memcmp(header + 8, "WAVE", 4))
-    return false;
-  uint8_t chunk[8];
-  while (fread(chunk, 1, 8, file) == 8) {
-    uint32_t size = littleEndian32(chunk + 4);
-    if (!memcmp(chunk, "smpl", 4) && size < 0x10000) {
-      std::vector<uint8_t> body = readHead(file, size);
-      return gurumin::musicSmplLoop(body.data(), body.size(), loop);
-    }
-    if (fseek(file, static_cast<long>(size + (size & 1)), SEEK_CUR))
-      break;
-  }
-  return false;
+// Walks a RIFF/WAVE file's chunks for the sample rate and the 'smpl' loop.
+static int scanWav(FILE *file, gurumin::MusicLoop &loop) {
+  if (_fseeki64(file, 0, SEEK_END))
+    return 0;
+  long long size = _ftelli64(file);
+  return gurumin::scanMusicWav(uint64_t(size > 0 ? size : 0),
+                               [&](uint64_t at, uint8_t *out, size_t bytes) {
+                                 return !_fseeki64(file, static_cast<long long>(at), SEEK_SET) &&
+                                        fread(out, 1, bytes, file) == bytes;
+                               },
+                               loop);
 }
 static int readSampleRate(const std::string &path) {
   FILE *file = fopen(path.c_str(), "rb");
   if (!file)
     return 0;
-  std::vector<uint8_t> head = readHead(file, 1 << 16);
+  gurumin::MusicLoop loop;
+  int rate = scanWav(file, loop);
+  if (!rate && !gurumin::endsWithNoCase(path, ".wav")) {
+    fseek(file, 0, SEEK_SET);
+    std::vector<uint8_t> head = readHead(file, 1 << 16);
+    rate = gurumin::musicSampleRate(head.data(), head.size());
+  }
   fclose(file);
-  return gurumin::musicSampleRate(head.data(), head.size());
+  return rate;
 }
 static gurumin::MusicLoop readLoop(const std::string &path) {
   gurumin::MusicLoop loop;
   FILE *file = fopen(path.c_str(), "rb");
   if (!file)
     return loop;
-  if (!readWavLoop(file, loop)) {
+  scanWav(file, loop);
+  if (!loop.tagged) {
     fseek(file, 0, SEEK_SET);
     std::vector<uint8_t> head = readHead(file, TagSearchBytes);
     loop = gurumin::musicTagLoop(head.data(), head.size());
@@ -226,7 +224,11 @@ static int __cdecl playStreamHook(unsigned channel, const char *path, int start,
           unsigned(StreamPathBytes - 1));
     } else {
       entry.sampleRate = readSampleRate(playable);
-      if (entry.loop.tagged)
+      if (!entry.sampleRate && gurumin::endsWithNoCase(playable, ".wav")) {
+        // The game's own reader can hang on such a file.
+        log("Music: %s is not used, it is damaged or not a WAV file", replacement.c_str());
+        entry.path.clear();
+      } else if (entry.loop.tagged)
         log("Music: %s <- %s (%d Hz, loop %d to %d)", track.c_str(), replacement.c_str(),
             entry.sampleRate, entry.loop.start, entry.loop.end);
       else

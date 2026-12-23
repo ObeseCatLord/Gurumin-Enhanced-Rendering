@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 #include "speedrun_rules.hpp"
 #include "mutator_rules.hpp"
@@ -107,7 +108,7 @@ struct ModernSettings {
   char modFolders[128] = "mod";
   // Mod manager: sub-folders of the mod folders, first wins / switched off
   // ('|'-separated names, mod_file_rules.hpp). Unlisted mods follow alphabetically.
-  char modOrder[1024] = "", modsOff[1024] = "";
+  char modOrder[8192] = "", modsOff[8192] = "";
   // Language packs in languages\<name>\ (mod_file_rules.hpp); "English" is the
   // game's own text and voices.
   char textLanguage[32] = "English", voiceLanguage[32] = "English";
@@ -248,6 +249,28 @@ inline bool validVrTurnSpeed(int speed) {
     if (speed == choice)
       return true;
   return false;
+}
+// The launcher's Reset: the launcher's own choices go back to their defaults.
+// What it does not show (INI keys such as the camera speeds, the mod order)
+// stays, and VR returns to this device's default.
+inline ModernSettings resetLauncherSettings(const ModernSettings &current, bool steamFrame) {
+  ModernSettings reset;
+  reset.cameraYawSpeed = current.cameraYawSpeed;
+  reset.cameraPitchSpeed = current.cameraPitchSpeed;
+  reset.cameraDeadzone = current.cameraDeadzone;
+  reset.cameraDistance = current.cameraDistance;
+  reset.cameraStickZoom = current.cameraStickZoom;
+  reset.cameraWheelZoom = current.cameraWheelZoom;
+  reset.cameraZoomInKey = current.cameraZoomInKey;
+  reset.cameraZoomOutKey = current.cameraZoomOutKey;
+  reset.sharpTextBold = current.sharpTextBold;
+  auto keep = [](auto &to, const auto &from) { std::copy(std::begin(from), std::end(from), to); };
+  keep(reset.texturePacks, current.texturePacks);
+  keep(reset.modFolders, current.modFolders);
+  keep(reset.modOrder, current.modOrder);
+  keep(reset.modsOff, current.modsOff);
+  reset.vrEnabled = steamFrame;
+  return reset;
 }
 // Whether a whole command-line token (quote-aware, case-insensitive) is one
 // of `words` (a null-terminated list of lowercase spellings).

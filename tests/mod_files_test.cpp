@@ -203,6 +203,52 @@ static void testModOrder(const std::string &root) {
   updateModFiles(gurumin::ModFilesOff, mod.c_str());
 }
 
+// The first mod with a track wins, whatever its extension; within a mod .ogg
+// comes before .mp3, also when they are in different sub-folders.
+static void testMusicOrder(const std::string &root) {
+  std::string mod = root + "\\music";
+  for (const char *name : {"", "\\A", "\\A\\one", "\\A\\two", "\\B"})
+    CreateDirectoryA((mod + name).c_str(), nullptr);
+  writeText(mod + "\\A\\one\\bgm01.mp3", "a");
+  writeText(mod + "\\A\\two\\bgm01.ogg", "a");
+  writeText(mod + "\\A\\one\\bgm02.wav", "a");
+  writeText(mod + "\\B\\bgm02.ogg", "b");
+  updateModFiles(gurumin::ModFilesOn, mod.c_str());
+  assert(mod_files::musicReplacement("bgm01") == mod + "\\A\\two\\bgm01.ogg");
+  assert(mod_files::musicReplacement("bgm02") == mod + "\\A\\one\\bgm02.wav");
+  assert(mod_files::musicReplacement("bgm03").empty());
+  updateModFiles(gurumin::ModFilesOn, mod.c_str(), gurumin::PspVoiceFolder::None, "B");
+  assert(mod_files::musicReplacement("bgm02") == mod + "\\B\\bgm02.ogg");
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
+}
+
+// Names the system's code page cannot hold never reach the game as "?".
+static void testForeignNames(const std::string &root) {
+  std::string mod = root + "\\foreign";
+  CreateDirectoryA(mod.c_str(), nullptr);
+  std::wstring wide = mod_files::widePath(mod), folder = wide + L"\\\u8863\u88c5";
+  assert(CreateDirectoryW(folder.c_str(), nullptr));
+  auto write = [](const std::wstring &path) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    assert(file != INVALID_HANDLE_VALUE);
+    CloseHandle(file);
+  };
+  write(folder + L"\\inside.dat");
+  write(wide + L"\\\u8863.dat");
+  write(wide + L"\\plain.dat");
+  updateModFiles(gurumin::ModFilesOn, mod.c_str());
+  assert(mod_files::hasReplacement("plain.dat"));
+  for (const auto &entry : mod_files::replacements) {
+    assert(entry.second.path.find('?') == std::string::npos);
+    assert(GetFileAttributesA(entry.second.path.c_str()) != INVALID_FILE_ATTRIBUTES);
+  }
+  printf("foreign folder %s\n", mod_files::hasReplacement("inside.dat") ? "used" : "skipped");
+  updateModFiles(gurumin::ModFilesOff, mod.c_str());
+  DeleteFileW((folder + L"\\inside.dat").c_str());
+  RemoveDirectoryW(folder.c_str());
+  DeleteFileW((wide + L"\\\u8863.dat").c_str());
+}
+
 // A replacement that cannot be opened falls back to the game's file.
 static void testUnreadableReplacement(const std::string &root) {
   std::string game = root + "\\game", mod = root + "\\gone";
@@ -342,6 +388,8 @@ int main() {
   testPspVoiceFolders(root);
   testVoiceLanguage(root);
   testModOrder(root);
+  testMusicOrder(root);
+  testForeignNames(root);
   testUnreadableReplacement(root);
   testReadOnlyRedirect(root);
   testSettingChangesDuringReads(root);

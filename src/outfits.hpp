@@ -6,6 +6,7 @@
 namespace outfits {
 static gurumin::Outfit table[gurumin::OutfitLast + 1];
 static bool loaded;
+static std::vector<std::string> loadedFrom; // the outfit.ini files the table was read from
 // The separate PSP Outfits mod (dinput8.dll next to the game) is loaded: it
 // then does the PSP outfits' work and psp_outfits.hpp stays off.
 static bool pspOutfitsDll;
@@ -51,11 +52,12 @@ static void load() {
   if (loaded)
     return;
   loaded = true;
+  loadedFrom = mod_files::outfitDefinitions();
   pspOutfitsDll = isPspOutfitsDll(GetModuleHandleA("dinput8.dll"));
   for (int number = gurumin::OutfitFirstPsp; number <= gurumin::OutfitLastPsp; ++number)
     table[number] = gurumin::pspOutfit(number);
   bool custom[gurumin::OutfitLast + 1] = {};
-  for (const std::string &path : mod_files::outfitDefinitions()) {
+  for (const std::string &path : loadedFrom) {
     std::string error;
     gurumin::Outfit outfit = gurumin::parseOutfit(readTextFile(path), error);
     if (outfit.number < 0) {
@@ -74,6 +76,16 @@ static void load() {
         !outfit.refusesHelmets, outfit.hasVoices);
   }
   log("Outfits: PSP Outfits dinput8.dll=%d", pspOutfitsDll);
+}
+
+// After the mod files changed (the launcher's mod manager): read again.
+static void modFilesChanged() {
+  if (!loaded || loadedFrom == mod_files::outfitDefinitions())
+    return;
+  for (auto &outfit : table)
+    outfit = {};
+  loaded = false;
+  load();
 }
 
 // The outfit with this costume number, or null for the game's own costumes

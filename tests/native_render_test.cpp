@@ -24,6 +24,43 @@ static unsigned __thiscall verifyNativeDraw(void *, const float *world,
   assert(!memcmp(view,cameraRendered,64));
   return 123;
 }
+// Stands for the rest of Player_TakeDamage after the final damage hook: gives
+// back esi, where the game keeps the damage.
+__attribute__((naked)) static void afterFinalDamage() {
+  __asm__("movl %esi, %eax\n\tpopl %esi\n\tret");
+}
+__attribute__((naked)) static int __cdecl runFinalDamage(int) {
+  __asm__("pushl %esi\n\tmovl 8(%esp), %esi\n\tjmp *finalDamageEntry");
+}
+extern "C" {
+void *finalDamageEntry __asm__("finalDamageEntry") = reinterpret_cast<void *>(mutators::finalDamageStub);
+}
+// Two parts of one model drawn through one stack matrix are left alone; a
+// matrix in the heap is smoothed by its address.
+static void testStackMatrix() {
+  float world[16], packed[12];
+  assert(onThisStack(world) && !onThisStack(&frames));
+  char model[] = "mixed";
+  char *owner = modelOwner;
+  modelOwner = model;
+  SkinKey key{reinterpret_cast<const float *>(model), world, 1};
+  renderPoses.erase(key);
+  auto draw = [&](float x) {
+    identity(world, x);
+    pack(world, packed);
+    return smoothWorld(world, packed);
+  };
+  draw(1);
+  draw(50); // another part, same address, same frame
+  assert(renderPoses.at(key).mixedFrame == frames);
+  frames += 1;
+  assert(!draw(1) && !draw(50));
+  frames += MixedPoseFrames + 1;
+  draw(1); // only one part left: watched from the start again
+  assert(renderPoses.at(key).lastSeen == frames);
+  renderPoses.erase(key);
+  modelOwner = owner;
+}
 static char *updated;
 static uintptr_t __thiscall recordActorUpdate(char *actor, uintptr_t, uintptr_t, uintptr_t,
                                               uintptr_t, uintptr_t) {
@@ -361,6 +398,8 @@ int main() {
   game<unsigned>(0x1de47f4) = 1;
   QueryPerformanceFrequency(&frequency);
   vrFaceGameplay = true;
+  assert(!vrHudSplit()); // No tracked hand: the map stays on the panel.
+  vrLastRequest.input.palmTracked = 1;
   assert(vrHudSplit());
   vrNoteHudQuad(7, 387, 120, 471); // Minimap fits inside its own corner.
   vrNoteHudQuad(0, 0, 640, 480); // Full-screen backdrop.
@@ -1447,6 +1486,15 @@ int main() {
     assert(!vrGameplayView(200.8) && vrGameplayView(201.1));
     vrHeadValid = hudSeen = false;
   }
+  testStackMatrix();
+  mutators::guruminFinalDamageNext = reinterpret_cast<void *>(afterFinalDamage);
+  game<int>(mutators::PlayerHealthRva) = 100;
+  for (int mode = 0; mode < 5; ++mode) {
+    modernSettings.damageTaken = mode;
+    for (int damage : {0, 1, 12, 500})
+      assert(runFinalDamage(damage) == gurumin::damageTaken(damage, mode, 100));
+  }
+  modernSettings.damageTaken = 0;
   DeleteFileA(iniFile);
   puts(
       "Native rendering, camera ABI/reset and accepted settings checks passed");

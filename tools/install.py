@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import struct
 import tempfile
 from pathlib import Path
@@ -51,6 +52,13 @@ def modified(original, w, h):
   struct.pack_into('<I', b, off, value)
  b[LABEL:LABEL + 13] = f"{w:4d}  x  {h:4d}".encode()
  return bytes(b)
+
+
+def with_resolution(ini, width, height):
+ # Whole lines only: VRPalmWidth=0.32 and VRDioramaHeight=0.25 also contain "Width=0" and "Height=0".
+ for key, value in ((b'Width', width), (b'Height', height)):
+  ini = re.sub(rb'(?m)^' + key + rb'=0(?=\r?$)', key + b'=' + str(value).encode(), ini)
+ return ini
 
 
 def is_gog_manifest(manifest):
@@ -264,7 +272,7 @@ def install(root, width, height, writer=write):
  template = Path(__file__).resolve().parents[1] / 'dist' / INI
  if template.exists():
   try:
-   candidates[INI] = template.read_bytes().replace(b'Width=0', f'Width={width}'.encode()).replace(b'Height=0', f'Height={height}'.encode())
+   candidates[INI] = with_resolution(template.read_bytes(), width, height)
   except OSError as exc:
    raise SystemExit(f'{INI}: cannot read installer template: {exc}')
  for name in PAYLOAD:

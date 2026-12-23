@@ -13,7 +13,7 @@
 namespace rank_meter {
 constexpr uintptr_t MapRecordsRva = 0x527210;   // g_mapRecords[], 0x100 bytes each
 constexpr uintptr_t CharKindsRva = 0x635bc8;    // kind byte of each character slot
-constexpr uintptr_t CharModelsRva = 0x10883f0;  // AnimModel per character slot, 0x249c bytes
+constexpr uintptr_t CharModelsRva = mutators::PlayerActorRva; // AnimModel per character slot, 0x249c bytes
 constexpr uintptr_t GimmicksRva = 0x11b9688;    // 64 gimmicks of 0xfc bytes
 constexpr uintptr_t MaxHealthRva = 0xb381e8;    // Parin's maximum health
 constexpr int ThresholdRecord = 90, RecordSize = 0x100;

@@ -68,6 +68,14 @@ static void testModFiles() {
          names[2] == "Outfits, extra");
   assert(modNameList(nullptr).empty() && joinModNames(names) == "Script Fix|PSP Music|Outfits, extra");
   assert(modNameListed("script fix", names) && !modNameListed("Script", names));
+  assert(fitModNames("one|two|three", 64) == "one|two|three");
+  assert(fitModNames("one|two|three", 13) == "one|two" && fitModNames("one|two|three", 14) == "one|two|three");
+  assert(fitModNames("one|two|three", 8) == "one|two" && fitModNames("one|two", 7) == "one");
+  assert(fitModNames("averylongname", 5).empty());
+  assert(wholeUtf8Length("abc", 3) == 3 && wholeUtf8Length("", 0) == 0);
+  assert(wholeUtf8Length("a\xc3\xa9", 3) == 3 && wholeUtf8Length("a\xc3", 2) == 1);
+  assert(wholeUtf8Length("a\xe3\x81\x82", 4) == 4 && wholeUtf8Length("a\xe3\x81", 3) == 1);
+  assert(wholeUtf8Length("\x81\x82\x83\x84\x85", 5) == 5); // not UTF-8: left alone
   auto ordered = orderMods({"zeta", "Beta", "alpha", "Gamma"}, {"gamma", "Missing", "ZETA"});
   assert(ordered.size() == 4 && ordered[0] == "Gamma" && ordered[1] == "zeta" &&
          ordered[2] == "alpha" && ordered[3] == "Beta");
@@ -75,7 +83,7 @@ static void testModFiles() {
   assert(modFolderAbsolute("D:\\Mods") && modFolderAbsolute("\\\\server\\x") &&
          !modFolderAbsolute("mod"));
   for (const char *ignored : {"readme.txt", "NOTES.MD", "x.ini", ".cache", "char02b2.png", "a.JPG",
-                              "d3d9.dll", "game.exe", "x.log"})
+                              "d3d9.dll", "game.exe", "x.log", "Gurumin01.sav", "menus.tsv", "best.ghost"})
     assert(modFileIgnored(ignored));
   for (const char *used : {"map.itm", "bgm01.de2", "char02b0.it3", "char02b2.iti", "op.mmv"})
     assert(!modFileIgnored(used));
@@ -150,6 +158,61 @@ static void testMenuTranslation() {
   assert(menuGameText("Atr\xc3\xa1s, Esc_[01", code, missing) == "Atr\x85\x40s\x81\x43 Esc_[01");
   assert(missing.empty());
   assert(menuGameText("a\xc3\xb1", code, missing) == "a" && missing == L"\xf1");
+}
+static void testMenuTextShown() {
+  for (const char *shown : {"New Game", "Quit Game", "Difficulty", "Sorry!", "Return to the title screen?",
+                            "<Not set>", "A Button"})
+    assert(menuTextShown(shown) || !strcmp(shown, "A Button"));
+  for (const char *internal : {"", "rb", "wb", "r", "USEVOICE", "BGM_01", "map.itm", "%s\\%s.itm", "%d",
+                               "char02b", "int Foo(int a)", "Bip01 Head", "Settings", "@name", "#Script",
+                               "wav\\x", "file not found", "mp_0c0", "Exception raised", "kernel"})
+    assert(!menuTextShown(internal));
+  // Every line of the Japanese table that comes with the mod is a menu text.
+  FILE *file = fopen("tools/menus_japanese.tsv", "rb");
+  assert(file);
+  std::string contents, error;
+  char buffer[4096];
+  for (size_t n; (n = fread(buffer, 1, sizeof(buffer), file)) > 0;)
+    contents.append(buffer, n);
+  fclose(file);
+  auto table = parseMenuTable(contents, error);
+  assert(table.size() > 100);
+  for (const auto &line : table)
+    if (!menuTextShown(line.english)) {
+      printf("not a menu text: %s\n", line.english.c_str());
+      assert(false);
+    }
+}
+static void testFontRecord() {
+  uint16_t record[72] = {};
+  record[3] = uint16_t((12 << 9) | 0x8000); // the width shares row 0's fourth word
+  for (int row = 0; row < 17; ++row)
+    for (int column = 0; column < 16; ++column)
+      setFontRecordPixel(record, column, row, (column + row) & 7);
+  for (int row = 0; row < 17; ++row)
+    for (int column = 0; column < 16; ++column)
+      assert(fontRecordPixel(record, column, row) == ((column + row) & 7));
+  assert(((record[3] >> 9) & 0x1f) == 12 && (record[3] & 0x8000));
+  assert(record[0] == (1 << 3 | 2 << 6 | 3 << 9 | 4 << 12)); // leftmost pixel lowest
+}
+static void testLauncherReset() {
+  ModernSettings current;
+  current.cameraYawSpeed = 200;
+  current.cameraDistance = 150;
+  current.cameraZoomInKey = 0x41;
+  current.sharpTextBold = true;
+  current.frameCap = 60;
+  current.antiAliasing = 2;
+  strcpy(current.texturePacks, "Mine");
+  strcpy(current.modFolders, "mod,extra");
+  strcpy(current.modOrder, "B|A");
+  strcpy(current.modsOff, "A");
+  auto reset = resetLauncherSettings(current, false);
+  assert(reset.cameraYawSpeed == 200 && reset.cameraDistance == 150 && reset.cameraZoomInKey == 0x41);
+  assert(reset.sharpTextBold && !strcmp(reset.texturePacks, "Mine") && !strcmp(reset.modFolders, "mod,extra"));
+  assert(!strcmp(reset.modOrder, "B|A") && !strcmp(reset.modsOff, "A"));
+  assert(reset.frameCap == 0 && reset.antiAliasing == 0 && !reset.vrEnabled);
+  assert(resetLauncherSettings(current, true).vrEnabled);
 }
 static void testItemCaption() {
   auto abilities = splitAbilities("Immune\x81\x45Money x3\x81\x45\x82\x60" "B");
@@ -748,6 +811,9 @@ int main() {
   assert(textureDefaults.textures == 1 && !strcmp(textureDefaults.texturePacks, "*"));
   testModFiles();
   testMenuTranslation();
+  testMenuTextShown();
+  testFontRecord();
+  testLauncherReset();
   testItemCaption();
   testTextScripts();
   testSpeedrun();

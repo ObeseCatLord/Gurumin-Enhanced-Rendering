@@ -2,6 +2,7 @@
 #include "../src/music_rules.hpp"
 #include <cassert>
 #include <string>
+#include <vector>
 using namespace gurumin;
 
 static MusicLoop loopOf(const std::string &bytes) {
@@ -56,5 +57,34 @@ int main() {
   mp3Head[14] = 0x94; // rate index 1
   assert(musicSampleRate(mp3Head, sizeof(mp3Head)) == 24000);
   assert(musicSampleRate(smpl, 8) == 0);
+
+  // A chunk length near 4 GB before "fmt " used to loop for ever in 32 bits.
+  uint8_t damaged[64] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'J', 'U', 'N', 'K', 0xf8, 0xff, 0xff, 0xff};
+  assert(musicSampleRate(damaged, sizeof(damaged)) == 0);
+  auto scan = [](const std::vector<uint8_t> &file, MusicLoop &loop) {
+    return scanMusicWav(file.size(), [&](uint64_t at, uint8_t *out, size_t bytes) {
+      if (at + bytes > file.size())
+        return false;
+      memcpy(out, file.data() + at, bytes);
+      return true;
+    }, loop);
+  };
+  MusicLoop found;
+  assert(scan(std::vector<uint8_t>(damaged, damaged + sizeof(damaged)), found) == 0 && !found.tagged);
+  // The format after a large chunk, then a smpl loop, then a damaged chunk.
+  std::vector<uint8_t> file(wavHead, wavHead + 12);
+  auto chunk = [&](const char *name, uint32_t length, const std::vector<uint8_t> &body) {
+    file.insert(file.end(), name, name + 4);
+    for (int i = 0; i < 4; ++i)
+      file.push_back(uint8_t(length >> (8 * i)));
+    file.insert(file.end(), body.begin(), body.end());
+  };
+  chunk("bext", 100001, std::vector<uint8_t>(100002));
+  chunk("fmt ", 16, std::vector<uint8_t>(wavHead + 20, wavHead + 36));
+  smpl[28] = 1;
+  chunk("smpl", 60, std::vector<uint8_t>(smpl, smpl + 60));
+  chunk("data", 0xfffffff8u, {});
+  assert(scan(file, found) == 48000 && found.tagged && found.start == 16 && found.end == 0x201);
+  assert(!loopOf("LOOPSTART=99999999999 LOOPLENGTH=5").tagged);
   return 0;
 }

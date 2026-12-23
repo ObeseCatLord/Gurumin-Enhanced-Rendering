@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,7 @@ constexpr size_t GhostSamplesPerBlock = 30;
 constexpr unsigned GhostMaxBones = 26;
 constexpr size_t GhostMapNameLength = 16;
 constexpr unsigned GhostMaxNodes = 255;
+constexpr size_t GhostMaxVisits = 65536; // area changes in one run; more is a damaged file
 // Count, then up to 30 full samples. A full sample stores its time, map,
 // node count and delta flag, followed by node keys, bone counts and matrices.
 // A matrix packs nine 16-bit elements and three 32-bit translations.
@@ -380,7 +382,8 @@ public:
       return false;
     GhostReader in(file_.data(), file_.size());
     in.skip(8);
-    std::vector<std::pair<std::string, int>> counts;
+    std::map<std::string, int> counts;
+    double latest = 0;
     for (;;) {
       Block block;
       uint8_t changes;
@@ -391,22 +394,28 @@ public:
           block.storedSize == 0 || block.compressed > 1 ||
           (block.compressed ? block.storedSize >= block.rawSize : block.storedSize != block.rawSize))
         break;
+      // Times only go forward; playback searches by them.
+      if (!std::isfinite(block.first) || !std::isfinite(block.last) || block.first < latest ||
+          block.last < block.first || visits_.size() + changes > GhostMaxVisits)
+        break;
       bool ok = true;
+      size_t visitsBefore = visits_.size();
       for (unsigned c = 0; c < changes && ok; ++c) {
         GhostAreaVisit visit;
         ok = in.get(visit.time) && in.getMap(visit.map);
+        ok = ok && std::isfinite(visit.time) && visit.time >= latest && visit.time <= block.last;
         if (!ok)
           break;
-        auto found = std::find_if(counts.begin(), counts.end(),
-                                  [&](auto &entry) { return entry.first == visit.map; });
-        if (found == counts.end())
-          found = counts.insert(counts.end(), {visit.map, 0});
-        visit.visit = ++found->second;
+        latest = visit.time;
+        visit.visit = ++counts[visit.map];
         visits_.push_back(visit);
       }
       block.offset = in.position();
-      if (!ok || !in.skip(block.storedSize))
+      if (!ok || !in.skip(block.storedSize)) {
+        visits_.resize(visitsBefore); // a block cut off by a crash
         break;
+      }
+      latest = block.last;
       blocks_.push_back(block);
     }
     return !blocks_.empty();

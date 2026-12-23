@@ -50,7 +50,8 @@ struct Fov {
 // Sampled by the host every XR frame. Poses are in the runtime's LOCAL space.
 struct Input {
   uint64_t sequence = 0, tickMs = 0;
-  uint32_t session = 0, focused = 0, headValid = 0, reserved = 0;
+  // palmTracked: the hand carrying the palm HUD has a tracked controller.
+  uint32_t session = 0, focused = 0, headValid = 0, palmTracked = 0;
   Pose head;
   uint32_t pad0 = 0;
   float stick[2][2]{};   // [hand][x,y], -1..1, +y up
@@ -142,6 +143,9 @@ constexpr unsigned pixelBuffer(unsigned slot, unsigned image) {
   return slot * ImageCount + image;
 }
 constexpr unsigned PixelBufferCount = 2 * ImageCount;
+// The host's exit code when the runtime (or the player, in its menu) asked the
+// app to end: the game then does not start it again by itself.
+constexpr uint32_t HostEndedByRuntime = 3;
 // Requests older than this are not rendered; pairs older than it are dropped.
 constexpr uint64_t FrameAgeMs = 150, GameStateAgeMs = 250;
 } // namespace gurumin::vr

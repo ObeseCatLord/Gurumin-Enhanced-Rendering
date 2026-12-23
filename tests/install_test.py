@@ -161,7 +161,15 @@ class InstallTest(unittest.TestCase):
   self.run_install(1600, 1200)
   migrated = json.loads(manifest.read_text())
   self.assertIn(installer.INI, migrated['files'])
-  self.assertEqual(config.read_bytes(), template.read_bytes().replace(b'Width=0',b'Width=1600').replace(b'Height=0',b'Height=1200'))
+  self.assertEqual(config.read_bytes(), installer.with_resolution(template.read_bytes(), 1600, 1200))
+
+ def test_resolution_changes_only_its_own_lines(self):
+  for end in (b'\n', b'\r\n'):
+   ini = end.join([b'[GuruminModern]', b'Width=0', b'Height=0', b'VRPalmWidth=0.32', b'VRDioramaHeight=0.25', b''])
+   expected = end.join([b'[GuruminModern]', b'Width=1600', b'Height=1200', b'VRPalmWidth=0.32', b'VRDioramaHeight=0.25', b''])
+   self.assertEqual(installer.with_resolution(ini, 1600, 1200), expected)
+  template = (ROOT / 'packaging' / installer.INI).read_bytes()
+  self.assertIn(b'VRPalmWidth=0.32', installer.with_resolution(template, 1600, 1200))
 
  def test_legacy_three_file_manifest_restores(self):
   self.run_install()

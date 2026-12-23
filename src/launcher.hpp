@@ -19,14 +19,28 @@ static bool steamFrame();
 // The costume unlock word the game last reported (written by costume.hpp
 // when it changes); -1 until the game has run once with this mod.
 static long long knownCostumeUnlocks = -1;
+// A mod list into its setting; one too long is cut between two names.
+static void keepModNames(char (&names)[sizeof(gurumin::ModernSettings::modOrder)],
+                         const std::string &list, const char *key) {
+  std::string fitting = gurumin::fitModNames(list, sizeof(names));
+  if (fitting.size() < list.size())
+    log("Mod files: %s is longer than %u characters, its last mods are left out", key,
+        unsigned(sizeof(names) - 1));
+  snprintf(names, sizeof(names), "%s", fitting.c_str());
+}
 static void readModFileSettings(gurumin::ModernSettings &s, const char *ini) {
   int mode = int(GetPrivateProfileIntA("GuruminModern", "ModFiles", gurumin::ModFilesOn, ini));
   s.modFiles = gurumin::validModFiles(mode) ? mode : gurumin::ModFilesOn;
   char folders[sizeof(s.modFolders)] = {};
   GetPrivateProfileStringA("GuruminModern", "ModFolders", "mod", folders, sizeof(folders), ini);
   snprintf(s.modFolders, sizeof(s.modFolders), "%s", folders);
-  GetPrivateProfileStringA("GuruminModern", "ModOrder", "", s.modOrder, sizeof(s.modOrder), ini);
-  GetPrivateProfileStringA("GuruminModern", "ModsOff", "", s.modsOff, sizeof(s.modsOff), ini);
+  auto readNames = [&](const char *key, char (&names)[sizeof(s.modOrder)]) {
+    std::vector<char> text(sizeof(names) * 4);
+    GetPrivateProfileStringA("GuruminModern", key, "", text.data(), DWORD(text.size()), ini);
+    keepModNames(names, text.data(), key);
+  };
+  readNames("ModOrder", s.modOrder);
+  readNames("ModsOff", s.modsOff);
   int voices = int(GetPrivateProfileIntA("GuruminModern", "PspOutfitVoices",
                                          gurumin::PspOutfitVoicesMod, ini));
   s.pspOutfitVoices = gurumin::validPspOutfitVoices(voices) ? voices : gurumin::PspOutfitVoicesMod;
@@ -61,6 +75,7 @@ static void applyReplacementFiles(const gurumin::ModernSettings &s, bool textLan
   mod_files::apply(s.modFiles, s.modFolders, s.modOrder, s.modsOff,
                    gurumin::languageFolders(runningTextLanguage, s.voiceLanguage),
                    chosenPspVoiceFolder(s.pspOutfitVoices), mod_files::executableMatches(), s.voiceLanguage);
+  outfits::modFilesChanged();
   if (textLanguageToo)
     menu_text::apply(runningTextLanguage);
 }
@@ -429,6 +444,7 @@ static std::wstring modDescription(const std::string &folder) {
     DWORD read = 0;
     ReadFile(file, text, sizeof(text) - 1, &read, nullptr);
     CloseHandle(file);
+    text[gurumin::wholeUtf8Length(text, read)] = 0; // the limit can cut a character
     const char *start = read >= 3 && !memcmp(text, "\xef\xbb\xbf", 3) ? text + 3 : text;
     UINT codePage =
         MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, start, -1, nullptr, 0) ? CP_UTF8 : CP_ACP;
@@ -768,10 +784,17 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     choice(6135,"Race the whole run",gurumin::GhostWholeRun,launcherDraft.ghostParin);
     choice(6135,"Race each area",gurumin::GhostEachArea,launcherDraft.ghostParin);
     otherGhosts=installedGhosts();
+    // A saved choice whose files are missing stays in its list: Apply must not
+    // change what the player did not touch.
+    auto choices = [&](int id,std::vector<std::string> &names,const char *saved,const char *missing) {
+      size_t found=names.size();
+      if(*saved && !gurumin::modNameListed(saved,names)) names.push_back(saved);
+      for(size_t i=0;i<names.size();++i)
+        choice(id,(i<found?names[i]:names[i]+missing).c_str(),int(i)+1,
+               gurumin::sameNoCase(names[i].c_str(),saved)?int(i)+1:-1);
+    };
     choice(6136,"Your best or last run (default)",0,0);
-    for(size_t i=0;i<otherGhosts.size();++i)
-      choice(6136,otherGhosts[i].c_str(),int(i)+1,
-             gurumin::sameNoCase(otherGhosts[i].c_str(),launcherDraft.ghostFile)?int(i)+1:-1);
+    choices(6136,otherGhosts,launcherDraft.ghostFile," (not found)");
     choice(6137,"Off (default)",gurumin::CollectionOff,launcherDraft.collectionTracker);
     choice(6137,"Show at each area entry",gurumin::CollectionAtAreaEntry,launcherDraft.collectionTracker);
     choice(6137,"Always shown",gurumin::CollectionAlways,launcherDraft.collectionTracker);
@@ -805,9 +828,7 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
     for(auto [id,names,current] : {std::tuple{6127,&textLanguages,launcherDraft.textLanguage},
                                    std::tuple{6128,&voiceLanguages,launcherDraft.voiceLanguage}}) {
       choice(id,"English (game files)",0,0);
-      for(size_t i=0;i<names->size();++i)
-        choice(id,(*names)[i].c_str(),int(i)+1,
-               gurumin::sameNoCase((*names)[i].c_str(),current)?int(i)+1:-1);
+      choices(id,*names,gurumin::isGameLanguage(current)?"":current," (not installed)");
     }
     control("STATIC","Costume looks and outfit colours change how Parin looks, not her stats. "
             "Supersampling is for flat play. Set VR resolution in OpenXR or SteamVR. "
@@ -894,8 +915,8 @@ static INT_PTR CALLBACK moreGraphicsProc(HWND window, UINT message,
              values[17] ? textLanguages[values[17]-1].c_str() : gurumin::GameLanguage);
     snprintf(launcherDraft.voiceLanguage,sizeof(launcherDraft.voiceLanguage),"%s",
              values[18] ? voiceLanguages[values[18]-1].c_str() : gurumin::GameLanguage);
-    snprintf(launcherDraft.modOrder,sizeof(launcherDraft.modOrder),"%s",modManagerOrder.c_str());
-    snprintf(launcherDraft.modsOff,sizeof(launcherDraft.modsOff),"%s",modManagerOff.c_str());
+    keepModNames(launcherDraft.modOrder,modManagerOrder,"ModOrder");
+    keepModNames(launcherDraft.modsOff,modManagerOff,"ModsOff");
     if(values[10]>0)
       snprintf(launcherDraft.sharpTextFont,sizeof(launcherDraft.sharpTextFont),"%s",
                sharpTextFonts[values[10]-1].c_str());
@@ -1064,16 +1085,16 @@ static LRESULT CALLBACK modernLauncherProc(HWND window, UINT message,
       HIWORD(wParam) == BN_CLICKED) {
     // Native Reset remains responsible for its original controls. The added
     // controls are a draft until the original dialog accepts.
-    launcherDraft = {};
+    launcherDraft = gurumin::resetLauncherSettings(launcherDraft, steamFrame());
     SendMessageA(capCombo, CB_SETCURSEL, 0, 0);
     SendMessageA(freeCameraCheck, BM_SETCHECK, BST_UNCHECKED, 0);
     SendMessageA(outOfTownOnlyCheck, BM_SETCHECK, BST_CHECKED, 0);
     EnableWindow(outOfTownOnlyCheck, FALSE);
     SendMessageA(invertXCheck, BM_SETCHECK, BST_CHECKED, 0);
     SendMessageA(invertYCheck, BM_SETCHECK, BST_UNCHECKED, 0);
-    SendMessageA(vrCheck, BM_SETCHECK, BST_UNCHECKED, 0);
+    SendMessageA(vrCheck, BM_SETCHECK, launcherDraft.vrEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageA(vrScaleCombo, CB_SETCURSEL, 0, 0);
-    EnableWindow(vrScaleCombo, FALSE);
+    EnableWindow(vrScaleCombo, launcherDraft.vrEnabled);
   }
   if (message == WM_NCDESTROY)
     launcherWindow = nullptr;

@@ -86,8 +86,8 @@ def safe_relative(name):
 
 def copy_outfits(source, game, with_map=False, voices=None, *, voices_only=False):
     source, game = Path(source), Path(game)
-    if not (game / 'game.exe').is_file():
-        raise SystemExit(f'{game} has no game.exe; give the Gurumin game folder')
+    if not any((game / name).is_file() for name in ('game.exe', 'gurumin.exe')):
+        raise SystemExit(f'{game} has no game.exe or gurumin.exe; give the Gurumin game folder')
     target = game / TARGET
     is_zip = source.is_file() and zipfile.is_zipfile(source)
     if not is_zip and not source.is_dir():
@@ -142,7 +142,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('source', help='the PSP Outfits zip, or the folder it was extracted to')
-    parser.add_argument('game', help='the Gurumin game folder (with game.exe)')
+    parser.add_argument('game', help='the Gurumin game folder (with game.exe or gurumin.exe)')
     parser.add_argument('--with-map', action='store_true',
                         help=f"also copy the download's {SCRIPT_NAME} (replaces the game's script)")
     parser.add_argument('--voices', choices=sorted(VOICE_FOLDERS),
